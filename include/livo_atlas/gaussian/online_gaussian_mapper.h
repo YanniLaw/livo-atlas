@@ -285,6 +285,7 @@ class OnlineGaussianMapper {
   std::string_view free_camera_wait_reason_;
   std::uint64_t last_free_camera_request_id_ = 0;
   std::uint64_t last_free_camera_accepted_id_ = 0;
+  std::uint64_t last_deferred_preview_id_ = 0;
   int free_camera_sync_attempts_ = 0;
   std::uint64_t free_camera_sync_pose_version_ = 0;
   bool free_camera_in_flight_ = false;

@@ -194,6 +194,10 @@ void OnlineGaussianMapper::DispatchSubmaps() {
   // confirmation. Otherwise continuous input can hide every render boundary.
   if ((options_.joint_render_enabled || options_.free_camera_enabled) &&
       !submap_work_ && unsaved_) {
+    if (!options_.joint_render_enabled && !options_.online_evaluation_enabled &&
+        unsaved_->job_id != last_deferred_preview_id_ &&
+        DispatchFreeCamera(map))
+      return;
     command.kind = CommandKind::kSave;
     command.preview = unsaved_;
     QueueSubmapCommand(std::move(command));

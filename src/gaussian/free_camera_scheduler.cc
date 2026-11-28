@@ -151,8 +151,8 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
   const bool shares_render_turns =
       options_.joint_render_enabled || options_.online_evaluation_enabled;
   const int content_attempts = shares_render_turns ? 2 : 1;
-  if (unsaved_ || (content && render_attempts_ < content_attempts)) {
-    TraceFreeCameraWait(unsaved_ ? "storage" : "content");
+  if (content && render_attempts_ < content_attempts) {
+    TraceFreeCameraWait("content");
     return false;
   }
   const auto poses = map_index_.GetPoseSnapshot();
@@ -171,10 +171,13 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
     const bool can_resync = !shares_render_turns &&
                             map.pose_version == free_camera_sync_pose_version_;
     const int sync_budget = can_resync ? kMaxSyncAttempts : 1;
-    if (content && free_camera_sync_attempts_ >= sync_budget) {
+    if ((content || unsaved_) && free_camera_sync_attempts_ >= sync_budget) {
       TraceFreeCameraSync("yield", map);
-      render_attempts_ = 0;
-      free_camera_sync_attempts_ = 0;
+      // A pending preview must also make progress under continuous map updates.
+      if (!unsaved_) {
+        render_attempts_ = 0;
+        free_camera_sync_attempts_ = 0;
+      }
       return false;
     }
     command.kind = CommandKind::kWriteMap;
@@ -196,6 +199,14 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
   const auto request_id = pending_free_camera_->request_id;
   if (QueueSubmapCommand(std::move(command))) {
     TraceFreeCamera("dispatch", request_id, "camera");
+    if (unsaved_) {
+      last_deferred_preview_id_ = unsaved_->job_id;
+      VLOG(1) << "livo_atlas camera preview turn: steady_us=" << SteadyMicros()
+              << " request=" << request_id << " preview=" << unsaved_->job_id
+              << " map_sequence=" << map.map_sequence
+              << " acknowledged_map=" << acknowledged_map_
+              << " pose_version=" << map.pose_version;
+    }
   } else {
     TraceFreeCameraWait("mailbox");
   }

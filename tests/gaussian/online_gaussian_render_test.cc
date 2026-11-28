@@ -32,6 +32,8 @@ namespace {
 std::atomic<bool> fail_joint_publication{false};
 std::atomic<bool> hold_joint_publication{false};
 std::atomic<bool> joint_publication_waiting{false};
+std::atomic<bool> hold_preview_publication{false};
+std::atomic<bool> preview_publication_waiting{false};
 }  // namespace
 
 // Exercise a real local publication failure without modifying the GPU worker.
@@ -50,6 +52,13 @@ extern "C" int rename(const char* from, const char* to) noexcept {
       name.find(".tmp.json") != std::string::npos) {
     errno = EIO;
     return -1;
+  }
+  if (hold_preview_publication && name.find("/preview-") != std::string::npos &&
+      name.find(".tmp.json") != std::string::npos) {
+    preview_publication_waiting = true;
+    while (hold_preview_publication) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
   }
   return static_cast<int>(syscall(SYS_rename, from, to));
 }
@@ -156,6 +165,7 @@ class OnlineGaussianRenderTest : public testing::Test {
   void TearDown() override {
     fail_joint_publication = false;
     hold_joint_publication = joint_publication_waiting = false;
+    hold_preview_publication = preview_publication_waiting = false;
     if (peer_) peer_->hold_free_camera = false;
     if (peer_)
       peer_->hold_candidate = peer_->hold_commit = peer_->hold_checkpoint =
@@ -1006,11 +1016,11 @@ class OnlineGaussianFreeCameraTest : public OnlineGaussianRenderTest {
     return camera;
   }
 
-  void HoldFirstCameraMapReply() {
+  void HoldFirstCameraMapReply(bool queue_training = true) {
     peer_->hold_commit = true;
     Append();
     ASSERT_TRUE(Wait([&] { return peer_->decisions == 1; }));
-    Append();
+    if (queue_training) Append();
     ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(1)));
 
     const int acknowledged = peer_->acknowledgements;
@@ -1021,6 +1031,89 @@ class OnlineGaussianFreeCameraTest : public OnlineGaussianRenderTest {
     ASSERT_EQ(peer_->free_camera_views, 0);
   }
 };
+
+TEST_F(OnlineGaussianFreeCameraTest, OneCameraCanPrecedePendingPreviewSave) {
+  ASSERT_NO_FATAL_FAILURE(HoldFirstCameraMapReply(/*queue_training=*/false));
+  const auto preview = mapper_->GetLatestPreview();
+  ASSERT_TRUE(preview);
+  const auto stem = "preview-" + std::to_string(preview->job_id);
+  const auto png = options_.output_directory / (stem + ".png");
+  const auto json = options_.output_directory / (stem + ".json");
+  const auto status = options_.output_directory / "status.json";
+  ASSERT_FALSE(fs::exists(png));
+  ASSERT_FALSE(fs::exists(json));
+
+  peer_->hold_free_camera = true;
+  peer_->hold_map_reply = false;
+  ASSERT_TRUE(Wait([&] { return peer_->free_camera_views == 1; }));
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(2)));
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(3)));
+  OnlineGaussianMapperTestPeer::ExpireFreeCameraInterval(*mapper_);
+  hold_preview_publication = true;
+  peer_->hold_free_camera = false;
+  ASSERT_TRUE(Wait([&] {
+    return preview_publication_waiting || peer_->free_camera_views == 2;
+  }));
+  ASSERT_TRUE(preview_publication_waiting);
+  EXPECT_EQ(peer_->free_camera_views, 1);
+  ASSERT_TRUE(mapper_->GetLatestFreeCamera());
+  EXPECT_EQ(mapper_->GetLatestFreeCamera()->map_sequence,
+            mapper_->GetMapSnapshot()->map_sequence);
+  EXPECT_FALSE(fs::exists(json));
+  if (fs::exists(status)) {
+    const cv::FileStorage current(status.string(), cv::FileStorage::READ);
+    EXPECT_NE(Text(current["preview"]), png.filename().string());
+  }
+
+  hold_preview_publication = false;
+  ASSERT_TRUE(Wait([&] {
+    if (!fs::exists(status)) return false;
+    const cv::FileStorage current(status.string(), cv::FileStorage::READ);
+    return static_cast<int>(current["ready"]) == 1 &&
+           Text(current["preview"]) == png.filename().string();
+  }));
+  EXPECT_TRUE(fs::exists(png));
+  EXPECT_TRUE(fs::exists(json));
+  ASSERT_TRUE(mapper_->GetLatestFreeCamera());
+  EXPECT_EQ(mapper_->GetLatestFreeCamera()->camera.request_id, 3u);
+}
+
+TEST_F(OnlineGaussianFreeCameraTest,
+       PreviewSaveBreaksRepeatedMapSyncWithoutTraining) {
+  ASSERT_NO_FATAL_FAILURE(HoldFirstCameraMapReply(/*queue_training=*/false));
+  const auto preview = mapper_->GetLatestPreview();
+  ASSERT_TRUE(preview);
+  const auto file = options_.output_directory /
+                    ("preview-" + std::to_string(preview->job_id) + ".json");
+  ASSERT_FALSE(fs::exists(file));
+  const int first_ack = peer_->acknowledgements;
+
+  // Advance the map sequence without queuing a new training view.
+  mapper_->Observe({{}, {}, poses_, {}});
+  peer_->hold_map_reply = false;
+  ASSERT_TRUE(Wait(
+      [&] { return OnlineGaussianMapperTestPeer::HasReply(*mapper_); },
+      /*poll=*/false));
+  peer_->hold_map_reply = true;
+  ASSERT_TRUE(Wait([&] { return peer_->acknowledgements == first_ack + 1; }));
+  mapper_->Observe({{}, {}, poses_, {}});
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(2)));
+  hold_preview_publication = true;
+  peer_->hold_map_reply = false;
+  ASSERT_TRUE(Wait([&] {
+    return preview_publication_waiting ||
+           peer_->acknowledgements > first_ack + 1;
+  }));
+  ASSERT_TRUE(preview_publication_waiting);
+  EXPECT_EQ(peer_->acknowledgements, first_ack + 1);
+  EXPECT_EQ(peer_->views, 1);
+  EXPECT_EQ(peer_->free_camera_views, 0);
+
+  hold_preview_publication = false;
+  ASSERT_TRUE(Wait([&] { return mapper_->GetLatestFreeCamera() != nullptr; }));
+  EXPECT_TRUE(fs::exists(file));
+  EXPECT_EQ(mapper_->GetLatestFreeCamera()->camera.request_id, 2u);
+}
 
 TEST_F(OnlineGaussianFreeCameraTest, MapAdvanceReportsExpiryOnce) {
   Append();
