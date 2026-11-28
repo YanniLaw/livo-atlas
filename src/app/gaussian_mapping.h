@@ -31,6 +31,8 @@ class GaussianRenderPublisher;
 
 namespace app {
 
+class GaussianViewBridge;
+
 #if LIVO_ATLAS_ROS_VERSION == 1
 using RosNode = ::ros::NodeHandle;
 using GaussianRenderPublisher = ros1::GaussianRenderPublisher;
@@ -62,6 +64,7 @@ class GaussianMapping {
   // The publisher outlives the output worker, including stack unwinding.
   std::unique_ptr<GaussianRenderPublisher> publisher_;
   std::unique_ptr<GaussianRenderOutput> publication_;
+  std::unique_ptr<GaussianViewBridge> free_camera_;
   std::uint64_t reported_render_job_ = 0;
   std::uint64_t reported_render_wait_ = 0;
 #endif

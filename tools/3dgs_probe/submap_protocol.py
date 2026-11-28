@@ -90,6 +90,10 @@ def _frame_ids(header):
 
 
 def validate_message(header, body):
+    from free_camera_protocol import CAPABILITY as FREE_CAMERA, MESSAGE_TYPES, validate_free_camera_message
+
+    if header.get('type') in MESSAGE_TYPES:
+        return validate_free_camera_message(header, body)
     if header.get('type') in ('heldout_evaluate', 'heldout_evaluation_ok', 'heldout_evaluation_error'):
         from evaluation_protocol import validate_evaluation_message
         return validate_evaluation_message(header, body)
@@ -102,12 +106,18 @@ def validate_message(header, body):
     names = header.get('capabilities', [])
     if not isinstance(names, list):
         raise ValueError('Gaussian capabilities must be a list')
+    free_camera = bool(names and names[-1] == FREE_CAMERA)
+    if free_camera:
+        names = names[:-1]
     evaluation = EVALUATION in names
     capabilities = names[:-1] if evaluation and names[-1] == EVALUATION else names
     if 'capabilities' in header:
-        if (header.get('type') not in ('hello', 'hello_ok') or capabilities not in (
+        known = (
                 ['joint_render_v1'], ['joint_render_v1', 'joint_render_spatial_v1'], [CAPABILITY],
-                ['joint_render_v1', CAPABILITY], ['joint_render_v1', 'joint_render_spatial_v1', CAPABILITY]) or
+                ['joint_render_v1', CAPABILITY], ['joint_render_v1', 'joint_render_spatial_v1', CAPABILITY])
+        if free_camera:
+            known += ([],)
+        if (header.get('type') not in ('hello', 'hello_ok') or capabilities not in known or
                 (evaluation and (names[-1] != EVALUATION or CAPABILITY not in capabilities or
                                  'joint_render_v1' not in capabilities))):
             raise ValueError('Invalid requested Gaussian capabilities')

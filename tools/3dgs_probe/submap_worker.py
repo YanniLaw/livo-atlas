@@ -1,5 +1,6 @@
 """One GPU working set, a confirmed CPU rollback state and immutable disk assets."""
 
+from collections import OrderedDict
 import copy
 import gc
 import hashlib
@@ -82,7 +83,7 @@ class GaussianSubmapWorker:
 
     def __init__(self, session_id, state_directory, model, software, *, joint_render_enabled=False,
                  spatial_render_enabled=False, seed_policy=DEFAULT_SEED_POLICY, split=None,
-                 evaluation_limits=None):
+                 evaluation_limits=None, free_camera_enabled=False):
         if seed_policy not in SEED_POLICIES:
             raise ValueError("Unknown Gaussian seed policy")
         if spatial_render_enabled and not joint_render_enabled:
@@ -107,6 +108,9 @@ class GaussianSubmapWorker:
         self.software = dict(software)
         self.joint_render_enabled = joint_render_enabled
         self.spatial_render_enabled = spatial_render_enabled
+        self.free_camera_enabled = free_camera_enabled
+        self.confirmed_sketch = None
+        self.free_camera_parameters = OrderedDict()
         self._seed_policy = seed_policy
         self._split = split
         self.evaluation = None
@@ -124,6 +128,7 @@ class GaussianSubmapWorker:
         self.assets = {}
         self.references = set()
         self.map_sequence = 0
+        self.map_pose_version = '0'
         self.checkpoint_id = None
         self.pending_checkpoint = None
         self.failed = False
@@ -244,6 +249,7 @@ class GaussianSubmapWorker:
             self.current_target = target
             self.confirmed_state = self.confirmed_binding = self.content = None
             self.confirmed_metadata = None
+            self.confirmed_sketch = None
             self.checkpoint_id = None
             return self._reply("activated", request), b""
         state, content, checkpoint = self._source(request)
@@ -331,6 +337,7 @@ class GaussianSubmapWorker:
             raise ValueError("Decision does not match the pending candidate")
         accept = request["action"] == "accept"
         if accept:
+            previous_content = self.content
             if pending["operation"] == "reuse":
                 self.confirmed_state = pending["state"]
                 self.content = dict(pending["content"])
@@ -347,6 +354,14 @@ class GaussianSubmapWorker:
                 self.checkpoint_id = None
             if self.spatial_render_enabled:
                 self.confirmed_metadata = pending['render_metadata']
+            if self.free_camera_enabled and previous_content != self.content:
+                if self.checkpoint_id is not None:
+                    self.confirmed_sketch = self.assets[self.checkpoint_id]['free_camera_sketch']
+                else:
+                    from online_free_camera import local_sketch
+
+                    self.confirmed_sketch = local_sketch(int(self.content['submap_id']),
+                                                        self.confirmed_state.parameters)
             self.confirmed_binding = copy.deepcopy(pending["target"])
             # Reuse can advance the binding while preserving this exact asset.
             if self.checkpoint_id is not None:
@@ -392,6 +407,8 @@ class GaussianSubmapWorker:
             # This cache follows the existing checkpoint/prune lifetime. The
             # persisted state schema and checkpoint reply stay unchanged.
             self.assets[asset_id]['render_metadata'] = copy.deepcopy(self.confirmed_metadata)
+        if self.free_camera_enabled:
+            self.assets[asset_id]['free_camera_sketch'] = self.confirmed_sketch
         self.checkpoint_id = asset_id
         self.pending_checkpoint = asset_id
         return self._reply("checkpoint_ok", request, **description), b""
@@ -411,6 +428,7 @@ class GaussianSubmapWorker:
             raise ValueError('Evaluation binding proof was not negotiated')
         self.references = references
         self.map_sequence = sequence
+        self.map_pose_version = request['pose_version']
         self.pending_checkpoint = None
         return self._reply("map_committed_ok", request, map_sequence=request["map_sequence"],
                            asset_ids=request["asset_ids"]), b""
@@ -422,6 +440,7 @@ class GaussianSubmapWorker:
             raise ValueError("Prune requires a durable map that no longer references the asset")
         shutil.rmtree(self.directory / str(asset_id))
         del self.assets[asset_id]
+        self.free_camera_parameters.pop(asset_id, None)
         return self._reply("prune_ok", request, map_sequence=request["map_sequence"],
                            asset_id=request["asset_id"]), b""
 
@@ -454,6 +473,12 @@ class GaussianSubmapWorker:
                     raise ValueError('Spatial render capability was not negotiated')
                 from online_render import render_operation
                 return render_operation(self, header, body)
+            if kind == 'free_camera':
+                if not self.free_camera_enabled:
+                    raise ValueError('Free-camera capability was not negotiated')
+                from online_free_camera import free_camera_operation
+
+                return free_camera_operation(self, header)
             if kind == "activate":
                 return self._activate(header, body)
             if kind == "view":

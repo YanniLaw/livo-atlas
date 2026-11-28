@@ -266,6 +266,35 @@ TEST_F(GlobalOutputOptionsTest, GaussianSpatialPolicyIsCheckedBeforeOutputIo) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
+TEST_F(GlobalOutputOptionsTest, GaussianFreeCameraRequiresPersistence) {
+  GlobalParameters parameters(directory_);
+  const auto defaults = LoadLivoConfig(parameters).gaussian;
+  EXPECT_FALSE(defaults.free_camera_enabled);
+  EXPECT_EQ(defaults.free_camera_interval.count(), 250);
+
+  parameters.booleans_["gaussian.free_camera_enabled"] = true;
+  EXPECT_THROW(LoadLivoConfig(parameters), std::invalid_argument);
+  parameters.booleans_["gaussian.enabled"] = true;
+  parameters.strings_["gaussian.socket_path"] = "/tmp/free-camera.sock";
+  parameters.strings_["gaussian.output_directory"] = "/tmp/free-camera-output";
+  parameters.EnableOnlineStorage();
+  EXPECT_THROW(LoadLivoConfig(parameters), std::invalid_argument);
+
+  parameters.booleans_["gaussian.persist_submaps"] = true;
+  for (int interval : {0, 99, 60001}) {
+    parameters.integers_["gaussian.free_camera_interval_ms"] = interval;
+    EXPECT_THROW(LoadLivoConfig(parameters), std::invalid_argument);
+  }
+  parameters.integers_["gaussian.free_camera_interval_ms"] = 321;
+  parameters.integers_["gaussian.joint_render_timeout_ms"] = 1200;
+  const auto options = LoadLivoConfig(parameters).gaussian;
+  EXPECT_TRUE(options.free_camera_enabled);
+  EXPECT_FALSE(options.joint_render_enabled);
+  EXPECT_EQ(options.free_camera_interval.count(), 321);
+  EXPECT_EQ(options.joint_render_timeout.count(), 1200);
+  EXPECT_FALSE(fs::exists(directory_));
+}
+
 TEST_F(GlobalOutputOptionsTest,
        GaussianFinalizationRequiresPersistenceAndBudget) {
   GlobalParameters parameters(directory_);

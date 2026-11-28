@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,8 @@
 #include "gaussian/evaluation_protocol.h"
 #include "gaussian/render_metadata_protocol.h"
 #include "gaussian/render_protocol.h"
+#include "gaussian/render_validation.h"
+#include "livo_atlas/gaussian/gaussian_free_camera.h"
 #include "mapping/pose_math.h"
 
 namespace livo_atlas {
@@ -188,6 +191,87 @@ void View(const cv::FileNode& root, const std::vector<std::uint8_t>& body,
   }
 }
 
+void FreeCameraMessage(const cv::FileNode& root,
+                       const std::vector<std::uint8_t>& body,
+                       const std::string& kind) {
+  Require(Hex(String(root, "session_id"), 32), "Invalid free camera session");
+  Fields fields = Base(false);
+  fields.insert({"job_id", "request_id", "map_sequence", "pose_version",
+                 "parent_frame", "width", "height"});
+  Require(Id(root, "job_id") && Id(root, "request_id") &&
+              Id(root, "map_sequence"),
+          "Invalid free camera identity");
+  const auto version = Id(root, "pose_version");
+  Require(String(root, "parent_frame") == (version ? "map" : "odom"),
+          "Free camera pose version and frame differ");
+  const auto pixels = Pixels(root);
+  if (kind == "free_camera") {
+    fields.insert({"K", "camera_from_parent", "sources"});
+    Keys(root, fields);
+    Require(body.empty(), "Unexpected free camera request body");
+    GaussianFreeCameraRequest camera;
+    camera.request_id = Id(root, "request_id");
+    camera.parent_frame = version ? PoseFrame::kMap : PoseFrame::kOdom;
+    camera.width = root["width"];
+    camera.height = root["height"];
+    camera.camera_from_parent = Pose(root["camera_from_parent"]);
+    const auto intrinsic = root["K"];
+    Require(intrinsic.isSeq() && intrinsic.size() == 9,
+            "Invalid free camera intrinsic matrix");
+    for (int i = 0; i < 9; ++i) camera.K(i / 3, i % 3) = Number(intrinsic[i]);
+    Require(IsValidGaussianFreeCameraRequest(camera), "Invalid free camera");
+    const auto sources = root["sources"];
+    Require(sources.isSeq() && sources.size() <= 32,
+            "Invalid free camera source budget");
+    std::set<std::uint64_t> assets;
+    std::optional<std::uint64_t> previous;
+    for (const auto& source : sources) {
+      Keys(source, {"submap_id", "source_generation", "content_job_id",
+                    "asset_id", "gaussian_count", "parent_from_submap"});
+      const auto id = Id(source, "submap_id");
+      Require(id < 512 && (!previous || id > *previous) &&
+                  Id(source, "source_generation") &&
+                  Id(source, "content_job_id") &&
+                  assets.insert(Id(source, "asset_id")).second,
+              "Invalid free camera source identity");
+      (void)Integer(source, "gaussian_count", 1, 10000);
+      ValidateRenderPose(Pose(source["parent_from_submap"]));
+      previous = id;
+    }
+    return;
+  }
+  if (kind == "free_camera_error") {
+    fields.insert("message");
+    Keys(root, fields);
+    const auto message = String(root, "message");
+    Require(body.empty() && !message.empty() && message.size() <= 1024,
+            "Invalid free camera failure");
+    return;
+  }
+  fields.insert({"selected_ids", "gaussian_count", "covered_pixels",
+                 "selection_seconds", "render_seconds",
+                 "gpu_peak_allocated_bytes"});
+  Keys(root, fields);
+  const auto ids = root["selected_ids"];
+  Require(ids.isSeq() && ids.size() <= 2, "Invalid free camera selection");
+  std::optional<std::uint64_t> previous;
+  for (const auto& value : ids) {
+    const auto id = UnsignedNode(value);
+    Require(id < 512 && (!previous || id > *previous),
+            "Free camera selection is not unique and ordered");
+    previous = id;
+  }
+  const int count = Integer(root, "gaussian_count", 0, 10000 * ids.size());
+  const int covered = Integer(root, "covered_pixels", 0, pixels);
+  Require(!ids.size() ? count == 0 && covered == 0 && body.empty()
+                      : count >= static_cast<int>(ids.size()) &&
+                            body.size() == pixels * 3,
+          "Free camera result differs from its image budget");
+  for (const char* name : {"selection_seconds", "render_seconds"})
+    Require(Number(root[name]) >= 0., "Invalid free camera timing");
+  (void)Id(root, "gpu_peak_allocated_bytes");
+}
+
 }  // namespace
 
 std::vector<std::uint8_t> EncodeGaussianPrimaryPoses(
@@ -284,6 +368,11 @@ GaussianTarget DecodeGaussianTarget(const cv::FileNode& header,
 void ValidateGaussianSubmapMessage(const cv::FileNode& root,
                                    const std::vector<std::uint8_t>& body) {
   const auto kind = String(root, "type");
+  if (kind == "free_camera" || kind == "free_camera_ok" ||
+      kind == "free_camera_error") {
+    FreeCameraMessage(root, body, kind);
+    return;
+  }
   if (kind == "heldout_evaluate" || kind == "heldout_evaluation_ok" ||
       kind == "heldout_evaluation_error") {
     ValidateGaussianEvaluationMessage(root, body);
@@ -301,6 +390,8 @@ void ValidateGaussianSubmapMessage(const cv::FileNode& root,
     for (const auto& value : capabilities)
       names.push_back(static_cast<std::string>(value));
     auto render = names;
+    const bool free_camera = !render.empty() && render.back() == "free_camera_v1";
+    if (free_camera) render.pop_back();
     evaluation = !render.empty() && render.back() == "heldout_evaluation_v1";
     if (evaluation) render.pop_back();
     holdout = !render.empty() && render.back() == "holdout_split_v1";
@@ -309,7 +400,7 @@ void ValidateGaussianSubmapMessage(const cv::FileNode& root,
             "Evaluation requires holdout and render capabilities");
     Require((kind == "hello" || kind == "hello_ok") && capabilities.isSeq() &&
                 !names.empty() &&
-                ((holdout && render.empty()) ||
+                (((holdout || free_camera) && render.empty()) ||
                  render == std::vector<std::string>{"joint_render_v1"} ||
                  render == std::vector<std::string>{"joint_render_v1",
                                                     "joint_render_spatial_v1"}),

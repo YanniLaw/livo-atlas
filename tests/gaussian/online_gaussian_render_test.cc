@@ -120,6 +120,8 @@ using test::Text;
 
 class OnlineGaussianRenderTest : public testing::Test {
  protected:
+  virtual bool UsesFreeCamera() const { return false; }
+
   void SetUp() override {
     root_ = fs::temp_directory_path() /
             ("gs-map-" + std::to_string(getpid()) + "-" +
@@ -134,7 +136,8 @@ class OnlineGaussianRenderTest : public testing::Test {
     options_.enabled = options_.persist_submaps = true;
     options_.socket_path = root_ / "peer.sock";
     options_.output_directory = root_ / "output";
-    options_.joint_render_enabled = true;
+    options_.joint_render_enabled = !UsesFreeCamera();
+    options_.free_camera_enabled = UsesFreeCamera();
     options_.joint_render_interval = 100ms;
     options_.joint_render_timeout = 1s;
     options_.shutdown_timeout = 2s;
@@ -149,6 +152,7 @@ class OnlineGaussianRenderTest : public testing::Test {
   void TearDown() override {
     fail_joint_publication = false;
     hold_joint_publication = joint_publication_waiting = false;
+    if (peer_) peer_->hold_free_camera = false;
     if (peer_)
       peer_->hold_candidate = peer_->hold_commit = peer_->hold_checkpoint =
           peer_->hold_map_ack = peer_->hold_map_reply = peer_->hold_empty =
@@ -654,7 +658,10 @@ TEST_F(OnlineGaussianRenderTest,
        UnchangedUnavailableQueryReasonIsDeduplicated) {
   Append(false, false);
   ASSERT_TRUE(Wait([&] {
-    return mapper_->GetStats().skipped_no_image == 1 &&
+    const auto stats = mapper_->GetStats();
+    // Map synchronization can briefly replace the wait reason during Poll.
+    return stats.skipped_no_image == 1 &&
+           stats.map_sequence == mapper_->GetMapSnapshot()->map_sequence &&
            mapper_->GetRenderStats().wait_reason == "no_confirmation";
   }));
   const auto waiting = mapper_->GetRenderStats();
@@ -980,6 +987,44 @@ TEST_F(OnlineGaussianRenderTest, RealWorkerContinuesAfterPreviewRenameFailure) {
   EXPECT_TRUE(Entry(0).asset_current);
   for (const auto& path : fs::directory_iterator(options_.output_directory))
     EXPECT_NE(path.path().filename().string().rfind("joint-render-", 0), 0u);
+}
+
+class OnlineGaussianFreeCameraTest : public OnlineGaussianRenderTest {
+ protected:
+  bool UsesFreeCamera() const override { return true; }
+};
+
+TEST_F(OnlineGaussianFreeCameraTest, CoalescesAndDropsPriorLoopReply) {
+  Append();
+  Confirm();
+  GaussianFreeCameraRequest camera;
+  camera.request_id = 1;
+  camera.width = 8;
+  camera.height = 6;
+  camera.K << 4., 0., 3.5, 0., 4., 2.5, 0., 0., 1.;
+  peer_->hold_free_camera = true;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(camera));
+  ASSERT_TRUE(Wait([&] { return peer_->free_camera_views == 1; }));
+  Correct();
+  camera.parent_frame = PoseFrame::kMap;
+  camera.request_id = 2;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(camera));
+  camera.request_id = 3;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(camera));
+  camera.request_id = 2;
+  EXPECT_FALSE(mapper_->RequestFreeCamera(camera));
+  peer_->hold_free_camera = false;
+  ASSERT_TRUE(Wait([&] { return mapper_->GetLatestFreeCamera() != nullptr; }));
+  const auto result = mapper_->GetLatestFreeCamera();
+  EXPECT_EQ(result->camera.request_id, 3u);
+  EXPECT_EQ(result->pose_version, 1u);
+  EXPECT_EQ(result->map_sequence, mapper_->GetMapSnapshot()->map_sequence);
+  const auto stats = mapper_->GetFreeCameraStats();
+  EXPECT_EQ(stats.requested, 3u);
+  EXPECT_EQ(stats.coalesced, 1u);
+  EXPECT_EQ(stats.submitted, 2u);
+  EXPECT_EQ(stats.stale, 1u);
+  EXPECT_EQ(stats.accepted, 1u);
 }
 
 }  // namespace

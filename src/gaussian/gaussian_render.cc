@@ -6,6 +6,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "gaussian/free_camera_protocol.h"
 #include "gaussian/render_validation.h"
 #include "livo_atlas/gaussian/gaussian_projection.h"
 #include "mapping/pose_math.h"
@@ -164,6 +165,22 @@ void SelectSpatialNeighbor(const GaussianMapSnapshot& map,
 }
 
 }  // namespace
+
+std::vector<GaussianFreeCameraSource> CollectFreeCameraSources(
+    const GaussianMapSnapshot& map, const PoseSnapshot& poses) {
+  Require(map.pose_version == poses.version &&
+              map.frame_count == poses.frame_count &&
+              map.parent_frame == poses.parent_frame,
+          "Free camera map and poses must share a frontier");
+  std::vector<GaussianFreeCameraSource> sources;
+  for (const auto& entry : map.entries) {
+    if (!Usable(entry, poses)) continue;
+    ValidateBinding(entry, poses);
+    sources.push_back({*entry.content, entry.resident ? 0 : entry.asset->asset_id,
+                       entry.gaussian_count, entry.binding.parent_from_submap});
+  }
+  return sources;
+}
 
 void ValidateGaussianSourceRequest(const GaussianRenderRequest& request) {
   const bool spatial = request.policy == GaussianRenderPolicy::kSpatial;

@@ -2,6 +2,7 @@
 #include <stdexcept>
 
 #include "gaussian/evaluation_protocol.h"
+#include "gaussian/free_camera_protocol.h"
 #include "gaussian/mapper_io.h"
 #include "gaussian/render_metadata_protocol.h"
 #include "gaussian/render_protocol.h"
@@ -112,6 +113,27 @@ OnlineGaussianMapper::Reply OnlineGaussianMapper::RunSubmapCommand(
           DecodeGaussianRenderReply(response, request));
       reply.kind = ReplyKind::kRendered;
     }
+    return reply;
+  }
+  if (command.kind == CommandKind::kFreeCamera) {
+    const auto started = Clock::now();
+    const auto& camera = *command.free_camera_request;
+    WriteGaussianMessage(
+        fd, EncodeFreeCameraRequest(
+                session_id_, command.job_id, camera,
+                command.free_camera_map_sequence, command.pose_version,
+                command.free_camera_sources),
+        options_.transfer_timeout);
+    reply.free_camera = std::make_shared<GaussianFreeCameraResult>(
+        DecodeFreeCameraReply(
+            ReadGaussianMessage(fd, options_.joint_render_timeout),
+            session_id_, command.job_id, camera,
+            command.free_camera_map_sequence, command.pose_version,
+            command.free_camera_sources, &reply.detail));
+    reply.free_camera->worker_seconds =
+        std::chrono::duration<double>(Clock::now() - started).count();
+    reply.kind = reply.detail.empty() ? ReplyKind::kFreeCameraRendered
+                                      : ReplyKind::kFreeCameraError;
     return reply;
   }
   if (command.kind == CommandKind::kWriteMap) {

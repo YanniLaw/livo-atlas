@@ -1,6 +1,7 @@
 add_message_files(FILES TrajectoryKeyframe.msg KeyframeTrajectory.msg
   GeometryMapSource.msg GeometryMapParameters.msg GeometryMap.msg
-  GaussianRenderSource.msg GaussianRenderFrame.msg)
+  GaussianRenderSource.msg GaussianRenderFrame.msg
+  GaussianViewRequest.msg GaussianView.msg)
 generate_messages(DEPENDENCIES std_msgs geometry_msgs sensor_msgs)
 
 set(livo_atlas_runtime_libraries ${CMAKE_THREAD_LIBS_INIT})

@@ -17,6 +17,7 @@
 #include "livo_atlas/camera/camera_config.h"
 #include "livo_atlas/core/online_gaussian_options.h"
 #include "livo_atlas/core/online_submap_update.h"
+#include "livo_atlas/gaussian/gaussian_free_camera.h"
 #include "livo_atlas/gaussian/gaussian_map_index.h"
 #include "livo_atlas/gaussian/gaussian_render.h"
 #include "livo_atlas/gaussian/gaussian_render_snapshot.h"
@@ -93,6 +94,9 @@ class OnlineGaussianMapper {
   std::shared_ptr<const GaussianRender> GetLatestRender() const;
   GaussianRenderStats GetRenderStats() const;
   GaussianRenderSnapshot GetRenderSnapshot() const;
+  bool RequestFreeCamera(const GaussianFreeCameraRequest& camera) noexcept;
+  std::shared_ptr<const GaussianFreeCameraResult> GetLatestFreeCamera() const;
+  GaussianFreeCameraStats GetFreeCameraStats() const;
   std::shared_ptr<const GaussianMapSnapshot> GetMapSnapshot() const;
   std::vector<GaussianEvaluationStatus> GetEvaluationStatus() const;
 
@@ -122,6 +126,7 @@ class OnlineGaussianMapper {
     kMapCommitted,
     kPrune,
     kRender,
+    kFreeCamera,
     kSaveRender,
     kEvaluate,
     kEvaluationStatus
@@ -144,6 +149,9 @@ class OnlineGaussianMapper {
     std::vector<std::uint64_t> frame_ids, asset_ids;
     int gaussian_count = 0;
     std::optional<GaussianRenderRequest> render_request;
+    std::optional<GaussianFreeCameraRequest> free_camera_request;
+    std::vector<GaussianFreeCameraSource> free_camera_sources;
+    std::uint64_t free_camera_map_sequence = 0;
     std::shared_ptr<const GaussianRender> render;
     std::optional<GaussianRenderMetadata> render_metadata;
     std::optional<GaussianEvaluationRequest> evaluation;
@@ -168,6 +176,8 @@ class OnlineGaussianMapper {
     kRendered,
     kRenderError,
     kRenderSaved,
+    kFreeCameraRendered,
+    kFreeCameraError,
     kEvaluated,
     kEvaluationError,
     kEvaluationStatus,
@@ -183,6 +193,7 @@ class OnlineGaussianMapper {
     std::string evaluation_error_code;
     std::optional<GaussianAssetReference> asset;
     std::shared_ptr<GaussianRender> render;
+    std::shared_ptr<GaussianFreeCameraResult> free_camera;
   };
 
   void Run() noexcept;
@@ -200,6 +211,9 @@ class OnlineGaussianMapper {
   bool DispatchRender(const GaussianMapSnapshot& map);
   void HandleRenderReply(Reply reply);
   void StopRendering();
+  bool DispatchFreeCamera(const GaussianMapSnapshot& map);
+  void HandleFreeCameraReply(Reply reply);
+  void StopFreeCamera();
   void RefreshEvaluationDemand();
   bool DispatchEvaluation(const GaussianMapSnapshot& map);
   void HandleEvaluationReply(const Reply& reply);
@@ -258,6 +272,15 @@ class OnlineGaussianMapper {
   Clock::time_point render_dispatched_at_;
   std::shared_ptr<const GaussianRender> latest_render_, unsaved_render_;
   GaussianRenderStats render_stats_;
+  std::optional<GaussianFreeCameraRequest> pending_free_camera_;
+  Clock::time_point free_camera_received_at_, free_camera_dispatched_at_;
+  std::uint64_t last_free_camera_request_id_ = 0;
+  std::uint64_t last_free_camera_accepted_id_ = 0;
+  bool free_camera_sync_attempted_ = false;
+  bool free_camera_in_flight_ = false;
+  bool free_camera_turn_ = true;
+  std::shared_ptr<const GaussianFreeCameraResult> latest_free_camera_;
+  GaussianFreeCameraStats free_camera_stats_;
   std::vector<GaussianEvaluationStatus> evaluation_status_;
   std::uint64_t evaluation_sequence_ = 0, evaluation_saved_sequence_ = 0;
   int evaluation_content_attempts_ = 0;

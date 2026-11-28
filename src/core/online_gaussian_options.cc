@@ -51,12 +51,21 @@ void ValidateOnlineGaussianOptions(const OnlineGaussianOptions& options) {
       (!options.enabled || !options.persist_submaps))
     throw std::invalid_argument(
         "Joint rendering requires Gaussian persistence");
+  if (options.free_camera_enabled &&
+      (!options.enabled || !options.persist_submaps))
+    throw std::invalid_argument("Free camera requires Gaussian persistence");
   if (options.joint_render_enabled &&
       (options.joint_render_interval.count() < 100 ||
-       options.joint_render_interval.count() > 60000 ||
-       options.joint_render_timeout.count() < 1 ||
+       options.joint_render_interval.count() > 60000))
+    throw std::invalid_argument("Invalid joint render interval");
+  if (options.free_camera_enabled &&
+      (options.free_camera_interval.count() < 100 ||
+       options.free_camera_interval.count() > 60000))
+    throw std::invalid_argument("Invalid free camera interval");
+  if ((options.joint_render_enabled || options.free_camera_enabled) &&
+      (options.joint_render_timeout.count() < 1 ||
        options.joint_render_timeout.count() > 60000))
-    throw std::invalid_argument("Invalid joint render interval or timeout");
+    throw std::invalid_argument("Invalid Gaussian render timeout");
   if (!options.enabled) return;
   if (options.socket_path.empty() || options.output_directory.empty() ||
       options.connect_timeout.count() <= 0 ||

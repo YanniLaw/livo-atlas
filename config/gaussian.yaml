@@ -27,6 +27,10 @@ gaussian:
   publish_preview: false
   preview_frame_id: gaussian_camera_optical
 
+  # Independent camera requests use gaussian_view/request and the same timeout.
+  free_camera_enabled: false
+  free_camera_interval_ms: 250
+
   # Python worker settings. Device indices are relative to CUDA_VISIBLE_DEVICES.
   worker:
     seed_policy: uniform  # coverage requires persistent submaps

@@ -6,7 +6,11 @@ target_compile_definitions(fastlivo_mapping PRIVATE
   LIVO_ATLAS_HAS_LINUX_GAUSSIAN_BRIDGE=$<TARGET_EXISTS:livo_atlas_online_gaussian>)
 target_link_libraries(fastlivo_mapping PRIVATE livo_atlas::core
   $<TARGET_NAME_IF_EXISTS:livo_atlas::online_gaussian>)
+if(TARGET livo_atlas_online_gaussian)
+  target_sources(fastlivo_mapping PRIVATE src/app/gaussian_view_bridge.cc)
+endif()
 if(LIVO_ATLAS_ROS_VERSION STREQUAL "1")
+  add_dependencies(fastlivo_mapping ${PROJECT_NAME}_generate_messages_cpp)
   target_link_libraries(fastlivo_mapping PRIVATE livo_atlas_ros1_node)
   find_package(mimalloc QUIET)
   if(mimalloc_FOUND)

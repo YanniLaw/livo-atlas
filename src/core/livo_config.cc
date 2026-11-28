@@ -78,6 +78,8 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
       reader.Boolean("gaussian.finalize_on_shutdown", false);
   gaussian.joint_render_enabled =
       reader.Boolean("gaussian.joint_render_enabled", false);
+  gaussian.free_camera_enabled =
+      reader.Boolean("gaussian.free_camera_enabled", false);
   auto& gaussian_output = config.gaussian_output;
   gaussian_output.enabled = reader.Boolean("gaussian.publish_preview", false);
   gaussian_output.optical_frame =
@@ -103,6 +105,10 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
       (!gaussian.enabled || !gaussian.persist_submaps))
     throw std::invalid_argument(
         "Joint rendering requires Gaussian persistence");
+  if (gaussian.free_camera_enabled &&
+      (!gaussian.enabled || !gaussian.persist_submaps))
+    throw std::invalid_argument(
+        "Free camera requires Gaussian persistence");
   if (gaussian.finalize_on_shutdown &&
       (!gaussian.enabled || !gaussian.persist_submaps))
     throw std::invalid_argument("Gaussian finalization requires persistence");
@@ -144,6 +150,12 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
     if (gaussian.joint_render_enabled) {
       gaussian.joint_render_interval = std::chrono::milliseconds(
           reader.Integer("gaussian.joint_render_interval_ms", 1000));
+    }
+    if (gaussian.free_camera_enabled) {
+      gaussian.free_camera_interval = std::chrono::milliseconds(
+          reader.Integer("gaussian.free_camera_interval_ms", 250));
+    }
+    if (gaussian.joint_render_enabled || gaussian.free_camera_enabled) {
       gaussian.joint_render_timeout = std::chrono::milliseconds(
           reader.Integer("gaussian.joint_render_timeout_ms", 5000));
     }

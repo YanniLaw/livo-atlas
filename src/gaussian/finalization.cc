@@ -142,6 +142,7 @@ GaussianFinalizationResult OnlineGaussianMapper::Finalize(
   pending_.reset();
   stats_.pending = 0;
   StopRendering();
+  StopFreeCamera();
   StopEvaluation();
   finalization_phase_ = FinalizationPhase::kQuiescing;
   bool repaired = false;

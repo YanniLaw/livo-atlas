@@ -29,6 +29,8 @@ struct OnlineGaussianOptions {
   bool online_evaluation_enabled = false;
   int evaluation_max_output_mib = 256;
   int evaluation_min_free_disk_mib = 1024;
+  bool free_camera_enabled = false;
+  std::chrono::milliseconds free_camera_interval{250};
 };
 
 void ValidateOnlineGaussianOptions(const OnlineGaussianOptions& options);

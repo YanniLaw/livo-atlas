@@ -108,6 +108,18 @@ bool OnlineGaussianMapper::QueueSubmapCommand(Command command) {
     render_dispatched_at_ = Clock::now();
     evaluation_content_attempts_ = 0;
     evaluation_turn_ = true;
+    free_camera_turn_ = true;
+  }
+  if (command.kind == CommandKind::kFreeCamera) {
+    ++free_camera_stats_.submitted;
+    free_camera_in_flight_ = true;
+    free_camera_turn_ = false;
+    pending_free_camera_.reset();
+    free_camera_sync_attempted_ = false;
+    free_camera_dispatched_at_ = Clock::now();
+    render_attempts_ = 0;
+    evaluation_content_attempts_ = 0;
+    evaluation_turn_ = true;
   }
   if (render_pending_ && command.map &&
       (command.kind == CommandKind::kWriteMap ||
@@ -126,9 +138,11 @@ void OnlineGaussianMapper::EndSubmapWork(bool retry) {
     pending_ = submap_work_->source;
     stats_.pending = stats_.peak_pending = 1;
   }
-  if (submap_work_ && options_.joint_render_enabled) {
+  if (submap_work_ &&
+      (options_.joint_render_enabled || options_.free_camera_enabled)) {
     render_attempts_ = std::min(2, render_attempts_ + 1);
     render_sync_attempted_ = false;
+    free_camera_sync_attempted_ = false;
   }
   if (submap_work_ && options_.online_evaluation_enabled) {
     evaluation_content_attempts_ =
@@ -176,14 +190,17 @@ void OnlineGaussianMapper::DispatchSubmaps() {
                    [](const auto& entry) { return entry.resident; });
   // Do not reserve the next content attempt while publishing the previous
   // confirmation. Otherwise continuous input can hide every render boundary.
-  if (options_.joint_render_enabled && !submap_work_ && unsaved_) {
+  if ((options_.joint_render_enabled || options_.free_camera_enabled) &&
+      !submap_work_ && unsaved_) {
     command.kind = CommandKind::kSave;
     command.preview = unsaved_;
     QueueSubmapCommand(std::move(command));
     return;
   }
   if (!submap_work_ && evaluation_turn_ && DispatchEvaluation(map)) return;
+  if (!submap_work_ && free_camera_turn_ && DispatchFreeCamera(map)) return;
   if (!submap_work_ && DispatchRender(map)) return;
+  if (!submap_work_ && !free_camera_turn_ && DispatchFreeCamera(map)) return;
   if (!submap_work_ && !evaluation_turn_ && DispatchEvaluation(map)) return;
   const bool quiescing = finalization_phase_ == FinalizationPhase::kQuiescing;
   const bool repairing = finalization_phase_ == FinalizationPhase::kRepairing;
@@ -478,6 +495,10 @@ void OnlineGaussianMapper::HandleSubmapReply(Reply reply) {
     case ReplyKind::kRenderError:
     case ReplyKind::kRenderSaved:
       HandleRenderReply(std::move(reply));
+      break;
+    case ReplyKind::kFreeCameraRendered:
+    case ReplyKind::kFreeCameraError:
+      HandleFreeCameraReply(std::move(reply));
       break;
     case ReplyKind::kError:
       Fail(reply.detail);

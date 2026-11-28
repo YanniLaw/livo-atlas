@@ -119,7 +119,10 @@ void OnlineGaussianMapper::Fail(const std::string& message) noexcept {
   if (failed_) return;
   failed_ = true;
   if (render_stats_.in_flight) ++render_stats_.failed;
+  if (free_camera_in_flight_) ++free_camera_stats_.failed;
+  free_camera_in_flight_ = false;
   StopRendering();
+  StopFreeCamera();
   render_stats_.in_flight = 0;
   render_stats_.pending_storage = 0;
   ++stats_.failed;
@@ -337,6 +340,8 @@ void OnlineGaussianMapper::HandleReply(Reply reply) {
     case ReplyKind::kRendered:
     case ReplyKind::kRenderError:
     case ReplyKind::kRenderSaved:
+    case ReplyKind::kFreeCameraRendered:
+    case ReplyKind::kFreeCameraError:
     case ReplyKind::kEvaluated:
     case ReplyKind::kEvaluationError:
     case ReplyKind::kEvaluationStatus:
@@ -469,6 +474,7 @@ OnlineGaussianMapper::GetMapSnapshot() const {
 void OnlineGaussianMapper::Finish() noexcept {
   if (finished_) return;
   StopRendering();
+  StopFreeCamera();
   StopEvaluation();
   if (options_.persist_submaps) {
     finishing_ = true;
@@ -619,13 +625,15 @@ void OnlineGaussianMapper::Run() noexcept {
         fd,
         {Json([&](auto& out) {
            Base(out, "hello", session_id_, options_.persist_submaps ? 2 : 1);
-           if (options_.joint_render_enabled || evaluation_split_) {
+           if (options_.joint_render_enabled || evaluation_split_ ||
+               options_.free_camera_enabled) {
              out << "capabilities" << "[";
              if (options_.joint_render_enabled) out << "joint_render_v1";
              if (spatial) out << "joint_render_spatial_v1";
              if (evaluation_split_) out << "holdout_split_v1";
              if (options_.online_evaluation_enabled)
                out << "heldout_evaluation_v1";
+             if (options_.free_camera_enabled) out << "free_camera_v1";
              out << "]";
            }
            if (evaluation_split_)
@@ -663,6 +671,7 @@ void OnlineGaussianMapper::Run() noexcept {
       if (evaluation_split_) expected.push_back("holdout_split_v1");
       if (options_.online_evaluation_enabled)
         expected.push_back("heldout_evaluation_v1");
+      if (options_.free_camera_enabled) expected.push_back("free_camera_v1");
       const auto capabilities = greeting["capabilities"];
       std::vector<std::string> actual;
       for (const auto& value : capabilities)

@@ -13,6 +13,7 @@ import sys
 
 import torch
 
+from free_camera_protocol import CAPABILITY as FREE_CAMERA
 from online_model import OnlineGaussianModel
 from online_protocol import decode_view, read_message, write_message
 from worker_config import (DEFAULT_CONFIG, DEFAULT_SEED_POLICY, DEFAULT_TRANSFER_TIMEOUT_MS,
@@ -53,7 +54,8 @@ def _read_when_ready(sock, transfer_timeout):
 
 def _serve_submaps(sock, session, directory, model, metadata, transfer_timeout,
                    joint_render_enabled=False, spatial_render_enabled=False, *,
-                   seed_policy=DEFAULT_SEED_POLICY, split=None, evaluation_limits=None):
+                   seed_policy=DEFAULT_SEED_POLICY, split=None, evaluation_limits=None,
+                   free_camera_enabled=False):
     from gaussian_state import CommitUncertainError
     from submap_worker import GaussianCapacityError, GaussianSubmapWorker
 
@@ -63,7 +65,8 @@ def _serve_submaps(sock, session, directory, model, metadata, transfer_timeout,
         actor = GaussianSubmapWorker(session, Path(directory), model, metadata,
                                      joint_render_enabled=joint_render_enabled,
                                      spatial_render_enabled=spatial_render_enabled,
-                                     seed_policy=seed_policy, split=split, evaluation_limits=evaluation_limits)
+                                     seed_policy=seed_policy, split=split, evaluation_limits=evaluation_limits,
+                                     free_camera_enabled=free_camera_enabled)
         capabilities = dict(capabilities=["joint_render_v1"]) if joint_render_enabled else {}
         if spatial_render_enabled:
             capabilities['capabilities'].append('joint_render_spatial_v1')
@@ -76,6 +79,8 @@ def _serve_submaps(sock, session, directory, model, metadata, transfer_timeout,
             from evaluation_protocol import CAPABILITY
             capabilities['capabilities'].append(CAPABILITY)
             capabilities['evaluation_limits'] = dict(evaluation_limits)
+        if free_camera_enabled:
+            capabilities.setdefault('capabilities', []).append(FREE_CAMERA)
         write_message(sock, dict(_base("hello_ok", session, 2), **actor.software, **capabilities,
                                  mode="persistent_submaps", state_schema=2 if split is not None else 1), b"", transfer_timeout)
         while True:
@@ -147,7 +152,8 @@ def serve_connection(sock, model_factory=create_model,
                                   transfer_timeout, 'joint_render_v1' in hello.get('capabilities', []),
                                   'joint_render_spatial_v1' in hello.get('capabilities', []),
                                   seed_policy=seed_policy, split=split,
-                                  evaluation_limits=hello.get('evaluation_limits'))
+                                  evaluation_limits=hello.get('evaluation_limits'),
+                                  free_camera_enabled=FREE_CAMERA in hello.get('capabilities', []))
         write_message(sock, dict(_base("hello_ok", session), **metadata), b"",
                       transfer_timeout)
         current = None

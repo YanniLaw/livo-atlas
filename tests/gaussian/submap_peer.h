@@ -76,6 +76,8 @@ class SubmapPeer {
       alter_candidate_extrinsic{false}, alter_rebuild_camera{false};
   std::atomic<int> renders{0};
   std::atomic<std::uint64_t> render_job{0};
+  std::atomic<bool> hold_free_camera{false};
+  std::atomic<int> free_camera_views{0};
   std::atomic<int> views{0}, checkpoints{0}, acknowledgements{0}, prunes{0},
       discards{0}, reuses{0}, rebuilds{0}, commits{0}, decisions{0};
   std::atomic<bool> stopping{false};
@@ -122,13 +124,14 @@ class SubmapPeer {
               (input["submap_id"].empty() ? "" : Text(input["submap_id"])));
         }
         if (kind == "hello") {
-          bool joint = false, holdout = false;
+          bool joint = false, holdout = false, free_camera = false;
           spatial = false;
           for (const auto& capability : input["capabilities"]) {
             const auto name = Text(capability);
             joint |= name == "joint_render_v1";
             spatial |= name == "joint_render_spatial_v1";
             holdout |= name == "holdout_split_v1";
+            free_camera |= name == "free_camera_v1";
           }
           spatial &= !no_spatial_capability;
           holdout |= unsolicited_holdout;
@@ -138,6 +141,7 @@ class SubmapPeer {
             if (joint) out << "joint_render_v1";
             if (spatial) out << "joint_render_spatial_v1";
             if (holdout) out << "holdout_split_v1";
+            if (free_camera) out << "free_camera_v1";
             out << "]";
           }
           if (holdout)
@@ -163,6 +167,25 @@ class SubmapPeer {
           ++renders;
           Hold(hold_render);
           WriteGaussianMessage(client_, RenderReply(message, oom_render), 3s);
+          continue;
+        } else if (kind == "free_camera") {
+          ++free_camera_views;
+          Hold(hold_free_camera);
+          const int width = input["width"];
+          const int height = input["height"];
+          const auto source = input["sources"][0];
+          out << "type" << "free_camera_ok" << "width" << width << "height"
+              << height;
+          for (const auto* field : {"request_id", "map_sequence", "parent_frame"})
+            out << field << Text(input[field]);
+          out << "selected_ids" << "[" << Text(source["submap_id"]) << "]"
+              << "gaussian_count" << static_cast<int>(source["gaussian_count"])
+              << "covered_pixels" << width * height << "selection_seconds"
+              << .001 << "render_seconds" << .001
+              << "gpu_peak_allocated_bytes" << "1024";
+          WriteGaussianMessage(
+              client_, {out.releaseAndGetString(),
+                        std::vector<std::uint8_t>(3 * width * height, 50)}, 3s);
           continue;
         } else if (kind == "activate" || kind == "view") {
           const auto action = kind == "view" ? "view" : Text(input["action"]);

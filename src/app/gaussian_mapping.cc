@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string_view>
 
+#include "app/gaussian_view_bridge.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/gaussian/gaussian_render_output.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
@@ -128,6 +129,9 @@ GaussianMapping::GaussianMapping(RosNode& node, LivoSystem& system,
 
   mapper_ = std::make_unique<OnlineGaussianMapper>(
       system, config.system.frontend.calibration.camera, config.gaussian);
+  if (config.gaussian.free_camera_enabled) {
+    free_camera_ = std::make_unique<GaussianViewBridge>(node);
+  }
   if (config.gaussian_output.enabled) {
     publisher_ = std::make_unique<GaussianRenderPublisher>(
         node, config.gaussian_output.optical_frame,
@@ -147,7 +151,15 @@ void GaussianMapping::ObserveDelta(const OnlineSubmapDelta& update) {
 void GaussianMapping::Poll() {
   if (!mapper_) return;
 
+  if (free_camera_) {
+    if (const auto request = free_camera_->TakeRequest())
+      mapper_->RequestFreeCamera(*request);
+  }
   mapper_->Poll();
+  if (free_camera_) {
+    if (const auto result = mapper_->GetLatestFreeCamera())
+      free_camera_->Publish(*result);
+  }
   const auto stats = mapper_->GetRenderStats();
   if (stats.wait_changes != reported_render_wait_) {
     LOG(INFO) << "livo_atlas gaussian joint waiting: reason="
@@ -165,6 +177,7 @@ void GaussianMapping::Poll() {
 }
 
 void GaussianMapping::FinishPublication() {
+  free_camera_.reset();
   if (!publication_) return;
 
   // A closed ROS context is counted as unavailable.
@@ -235,6 +248,14 @@ bool GaussianMapping::Finish(const OnlineGaussianOptions& options) {
     if (!r.error.empty()) {
       LOG(WARNING) << "Joint render: " << r.error.substr(0, 4096);
     }
+  }
+  if (options.free_camera_enabled) {
+    const auto r = mapper_->GetFreeCameraStats();
+    LOG(INFO) << "livo_atlas gaussian free camera: requested=" << r.requested
+              << " coalesced=" << r.coalesced
+              << " submitted=" << r.submitted << " accepted=" << r.accepted
+              << " stale=" << r.stale << " failed=" << r.failed
+              << " wrong_frame=" << r.wrong_frame;
   }
   const auto s = mapper_->GetStats();
   if (options.online_evaluation_enabled && (s.failed || s.incomplete_shutdown))

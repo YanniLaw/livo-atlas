@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "gaussian/free_camera_protocol.h"
 #include "gaussian/render_test_helpers.h"
 #include "livo_atlas/core/online_gaussian_options.h"
 
@@ -249,6 +250,75 @@ TEST(RenderProtocol, FutureBindingFailsSdkAndHeaderOnlyValidation) {
                           cv::FileStorage::READ | cv::FileStorage::MEMORY);
   EXPECT_THROW(ValidateGaussianRenderMessage(changed.root(), message.body),
                std::invalid_argument);
+}
+
+GaussianFreeCameraRequest FreeCamera() {
+  GaussianFreeCameraRequest camera;
+  camera.request_id = 7;
+  camera.parent_frame = PoseFrame::kMap;
+  camera.width = 4;
+  camera.height = 3;
+  camera.K << 4., 0., 1.5, 0., 4., 1., 0., 0., 1.;
+  return camera;
+}
+
+TEST(FreeCameraProtocol, RequestChecksCalibrationAndSourceOrder) {
+  const std::string session(32, 'a');
+  auto camera = FreeCamera();
+  const GaussianFreeCameraSource source{{session, 3, 2, 4}, 0, 7, {}};
+  EXPECT_TRUE(IsValidGaussianFreeCameraRequest(camera));
+  EXPECT_NO_THROW(EncodeGaussianMessage(
+      EncodeFreeCameraRequest(session, 9, camera, 11, 2, {source})));
+  EXPECT_THROW(EncodeGaussianMessage(EncodeFreeCameraRequest(
+                   session, 9, camera, 11, 2, {source, source})),
+               std::invalid_argument);
+  camera.K(0, 1) = .5;
+  EXPECT_FALSE(IsValidGaussianFreeCameraRequest(camera));
+}
+
+TEST(FreeCameraProtocol, ReplyRejectsAnUnknownSourceOrMismatchedEcho) {
+  const std::string session(32, 'a');
+  const auto camera = FreeCamera();
+  const GaussianFreeCameraSource source{{session, 3, 2, 4}, 0, 7, {}};
+  const auto response = [&](int id) {
+    return GaussianMessage{
+        gaussian_mapper_io::Json([&](auto& out) {
+          gaussian_mapper_io::Base(out, "free_camera_ok", session, 2);
+          out << "job_id" << "9" << "request_id" << "7" << "map_sequence"
+              << "11" << "pose_version" << "2" << "parent_frame" << "map"
+              << "width" << 4 << "height" << 3 << "selected_ids" << "["
+              << std::to_string(id) << "]" << "gaussian_count" << 7
+              << "covered_pixels" << 2 << "selection_seconds" << .004
+              << "render_seconds" << .005 << "gpu_peak_allocated_bytes" << "64";
+        }),
+        std::vector<std::uint8_t>(36)};
+  };
+  std::string error;
+  const auto result =
+      DecodeFreeCameraReply(response(3), session, 9, camera, 11, 2, {source},
+                            &error);
+  EXPECT_EQ(result.selected_ids, std::vector<std::uint64_t>{3});
+  EXPECT_THROW(DecodeFreeCameraReply(response(4), session, 9, camera, 11, 2,
+                                     {source}, &error),
+               std::invalid_argument);
+  EXPECT_THROW(DecodeFreeCameraReply(response(3), session, 9, camera, 12, 2,
+                                     {source}, &error),
+               std::invalid_argument);
+}
+
+TEST(FreeCameraProtocol, OldRepliesCannotOverwritePostLoopResults) {
+  GaussianFreeCameraResult result;
+  result.camera = FreeCamera();
+  result.map_sequence = 11;
+  result.pose_version = 2;
+  PoseFrontier poses;
+  poses.version = 2;
+  poses.parent_frame = PoseFrame::kMap;
+  EXPECT_TRUE(IsCurrentFreeCameraReply(result, 11, poses, 6));
+  EXPECT_FALSE(IsCurrentFreeCameraReply(result, 11, poses, 7));
+  EXPECT_FALSE(IsCurrentFreeCameraReply(result, 12, poses, 6));
+  ++poses.version;
+  EXPECT_FALSE(IsCurrentFreeCameraReply(result, 11, poses, 6));
 }
 
 }  // namespace
