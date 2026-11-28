@@ -115,7 +115,7 @@ bool OnlineGaussianMapper::QueueSubmapCommand(Command command) {
     free_camera_in_flight_ = true;
     free_camera_turn_ = false;
     pending_free_camera_.reset();
-    free_camera_sync_attempted_ = false;
+    free_camera_sync_attempts_ = 0;
     free_camera_dispatched_at_ = Clock::now();
     render_attempts_ = 0;
     evaluation_content_attempts_ = 0;
@@ -144,7 +144,7 @@ void OnlineGaussianMapper::EndSubmapWork(bool retry) {
       (options_.joint_render_enabled || options_.free_camera_enabled)) {
     render_attempts_ = std::min(2, render_attempts_ + 1);
     render_sync_attempted_ = false;
-    free_camera_sync_attempted_ = false;
+    free_camera_sync_attempts_ = 0;
   }
   if (submap_work_ && options_.online_evaluation_enabled) {
     evaluation_content_attempts_ =

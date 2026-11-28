@@ -26,6 +26,16 @@ void OnlineGaussianMapper::TraceFreeCamera(const char* event,
           << " detail=" << detail;
 }
 
+void OnlineGaussianMapper::TraceFreeCameraSync(
+    const char* detail, const GaussianMapSnapshot& map) const {
+  VLOG(1) << "livo_atlas camera trace: steady_us=" << SteadyMicros()
+          << " event=map_sync request=" << pending_free_camera_->request_id
+          << " detail=" << detail << " map_sequence=" << map.map_sequence
+          << " acknowledged_map=" << acknowledged_map_
+          << " pose_version=" << map.pose_version
+          << " attempts=" << free_camera_sync_attempts_;
+}
+
 void OnlineGaussianMapper::TraceFreeCameraWait(const char* reason) {
   if (!VLOG_IS_ON(1) || free_camera_wait_reason_ == reason) return;
   free_camera_wait_reason_ = reason;
@@ -155,15 +165,26 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
   Command command;
   if (map.map_sequence != acknowledged_map_) {
     TraceFreeCameraWait("map_sync");
-    if (free_camera_sync_attempted_ && content) {
+    // Acknowledgement can trail a new keyframe even within one pose version.
+    // Bound the extra write by the content turn so coalescing cannot renew it.
+    constexpr int kMaxSyncAttempts = 2;
+    const bool can_resync = !shares_render_turns &&
+                            map.pose_version == free_camera_sync_pose_version_;
+    const int sync_budget = can_resync ? kMaxSyncAttempts : 1;
+    if (content && free_camera_sync_attempts_ >= sync_budget) {
+      TraceFreeCameraSync("yield", map);
       render_attempts_ = 0;
-      free_camera_sync_attempted_ = false;
+      free_camera_sync_attempts_ = 0;
       return false;
     }
     command.kind = CommandKind::kWriteMap;
     command.map = std::make_shared<GaussianMapSnapshot>(map);
-    if (QueueSubmapCommand(std::move(command)))
-      free_camera_sync_attempted_ = true;
+    if (QueueSubmapCommand(std::move(command))) {
+      free_camera_sync_attempts_ =
+          std::min(kMaxSyncAttempts, free_camera_sync_attempts_ + 1);
+      free_camera_sync_pose_version_ = map.pose_version;
+      TraceFreeCameraSync("queued", map);
+    }
     return true;
   }
   command.kind = CommandKind::kFreeCamera;

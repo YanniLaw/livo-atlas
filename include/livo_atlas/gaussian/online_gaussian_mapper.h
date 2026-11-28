@@ -218,6 +218,8 @@ class OnlineGaussianMapper {
   void StopFreeCamera();
   void TraceFreeCamera(const char* event, std::uint64_t request_id,
                        const char* detail) const;
+  void TraceFreeCameraSync(const char* detail,
+                           const GaussianMapSnapshot& map) const;
   void TraceFreeCameraWait(const char* reason);
   void TraceFreeCameraWork(const char* event, CommandKind kind) const;
   void RefreshEvaluationDemand();
@@ -283,7 +285,8 @@ class OnlineGaussianMapper {
   std::string_view free_camera_wait_reason_;
   std::uint64_t last_free_camera_request_id_ = 0;
   std::uint64_t last_free_camera_accepted_id_ = 0;
-  bool free_camera_sync_attempted_ = false;
+  int free_camera_sync_attempts_ = 0;
+  std::uint64_t free_camera_sync_pose_version_ = 0;
   bool free_camera_in_flight_ = false;
   bool free_camera_turn_ = true;
   std::shared_ptr<const GaussianFreeCameraResult> latest_free_camera_;

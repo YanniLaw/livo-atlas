@@ -221,10 +221,10 @@ class OnlineGaussianRenderTest : public testing::Test {
     mapper_->Observe({{}, {}, poses_, {}});
   }
 
-  bool Wait(const std::function<bool()>& predicate) {
+  bool Wait(const std::function<bool()>& predicate, bool poll = true) {
     const auto deadline = std::chrono::steady_clock::now() + 8s;
     while (std::chrono::steady_clock::now() < deadline) {
-      mapper_->Poll();
+      if (poll) mapper_->Poll();
       if (predicate()) return true;
       if (mapper_->GetStats().failed) {
         ADD_FAILURE() << mapper_->GetStats().error
@@ -1005,6 +1005,21 @@ class OnlineGaussianFreeCameraTest : public OnlineGaussianRenderTest {
     camera.K << 4., 0., 3.5, 0., 4., 2.5, 0., 0., 1.;
     return camera;
   }
+
+  void HoldFirstCameraMapReply() {
+    peer_->hold_commit = true;
+    Append();
+    ASSERT_TRUE(Wait([&] { return peer_->decisions == 1; }));
+    Append();
+    ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(1)));
+
+    const int acknowledged = peer_->acknowledgements;
+    peer_->hold_map_reply = true;
+    peer_->hold_commit = false;
+    ASSERT_TRUE(Wait([&] { return peer_->acknowledgements > acknowledged; }));
+    ASSERT_EQ(peer_->views, 1);
+    ASSERT_EQ(peer_->free_camera_views, 0);
+  }
 };
 
 TEST_F(OnlineGaussianFreeCameraTest, MapAdvanceReportsExpiryOnce) {
@@ -1116,6 +1131,61 @@ TEST_F(OnlineGaussianFreeCameraTest, OneContentTurnYieldsThenTrainingResumes) {
   EXPECT_EQ(second->pose_version, 0u);
   EXPECT_EQ(second->map_sequence, mapper_->GetMapSnapshot()->map_sequence);
   EXPECT_GT(second->map_sequence, first->map_sequence);
+}
+
+TEST_F(OnlineGaussianFreeCameraTest, ResyncsObsoleteMapBeforeNextContentTurn) {
+  ASSERT_NO_FATAL_FAILURE(HoldFirstCameraMapReply());
+  const int first_ack = peer_->acknowledgements;
+  const auto bound = mapper_->GetMapSnapshot();
+  Append();
+  const auto current = mapper_->GetMapSnapshot();
+  ASSERT_GT(current->map_sequence, bound->map_sequence);
+  ASSERT_EQ(current->pose_version, bound->pose_version);
+
+  peer_->hold_free_camera = true;
+  peer_->hold_map_reply = false;
+  ASSERT_TRUE(Wait([&] {
+    return peer_->free_camera_views == 1 || peer_->views == 2;
+  }));
+  ASSERT_EQ(peer_->free_camera_views, 1)
+      << testing::PrintToString(peer_->Events());
+  EXPECT_EQ(peer_->acknowledgements, first_ack + 1);
+  EXPECT_EQ(peer_->views, 1);
+
+  peer_->hold_free_camera = false;
+  ASSERT_TRUE(Wait([&] { return mapper_->GetLatestFreeCamera() != nullptr; }));
+  const auto result = mapper_->GetLatestFreeCamera();
+  EXPECT_EQ(result->map_sequence, current->map_sequence);
+  EXPECT_EQ(result->pose_version, current->pose_version);
+  ASSERT_TRUE(Wait([&] { return peer_->views == 2; }));
+}
+
+TEST_F(OnlineGaussianFreeCameraTest, CoalescedRequestsCannotExtendResyncBudget) {
+  ASSERT_NO_FATAL_FAILURE(HoldFirstCameraMapReply());
+  const int first_ack = peer_->acknowledgements;
+  Append();
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(2)));
+  peer_->hold_map_reply = false;
+  // Re-arm the peer before the owner dispatches the second synchronization.
+  ASSERT_TRUE(Wait([&] { return OnlineGaussianMapperTestPeer::HasReply(*mapper_); },
+                   /*poll=*/false));
+  peer_->hold_map_reply = true;
+  ASSERT_TRUE(Wait([&] {
+    return peer_->acknowledgements > first_ack || peer_->views == 2;
+  }));
+  ASSERT_EQ(peer_->views, 1) << testing::PrintToString(peer_->Events());
+  ASSERT_EQ(peer_->acknowledgements, first_ack + 1);
+
+  Append();
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(3)));
+  peer_->hold_map_reply = false;
+  ASSERT_TRUE(Wait([&] {
+    return peer_->views == 2 || peer_->acknowledgements > first_ack + 1;
+  }));
+  EXPECT_EQ(peer_->views, 2) << testing::PrintToString(peer_->Events());
+  EXPECT_EQ(peer_->acknowledgements, first_ack + 1);
+  EXPECT_EQ(peer_->free_camera_views, 0);
+  EXPECT_EQ(mapper_->GetFreeCameraStats().coalesced, 2u);
 }
 
 TEST_F(OnlineGaussianFreeCameraTest, CoalescesAndDropsPriorLoopReply) {
