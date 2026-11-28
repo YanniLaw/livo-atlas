@@ -11,6 +11,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -214,6 +215,10 @@ class OnlineGaussianMapper {
   bool DispatchFreeCamera(const GaussianMapSnapshot& map);
   void HandleFreeCameraReply(Reply reply);
   void StopFreeCamera();
+  void TraceFreeCamera(const char* event, std::uint64_t request_id,
+                       const char* detail) const;
+  void TraceFreeCameraWait(const char* reason);
+  void TraceFreeCameraWork(const char* event, CommandKind kind) const;
   void RefreshEvaluationDemand();
   bool DispatchEvaluation(const GaussianMapSnapshot& map);
   void HandleEvaluationReply(const Reply& reply);
@@ -274,6 +279,7 @@ class OnlineGaussianMapper {
   GaussianRenderStats render_stats_;
   std::optional<GaussianFreeCameraRequest> pending_free_camera_;
   Clock::time_point free_camera_received_at_, free_camera_dispatched_at_;
+  std::string_view free_camera_wait_reason_;
   std::uint64_t last_free_camera_request_id_ = 0;
   std::uint64_t last_free_camera_accepted_id_ = 0;
   bool free_camera_sync_attempted_ = false;

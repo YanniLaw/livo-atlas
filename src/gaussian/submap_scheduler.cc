@@ -125,9 +125,11 @@ bool OnlineGaussianMapper::QueueSubmapCommand(Command command) {
       (command.kind == CommandKind::kWriteMap ||
        command.kind == CommandKind::kMapCommitted))
     SetRenderWait("synchronization", command.map->map_sequence);
+  const auto kind = command.kind;
   command_ = std::move(command);
   busy_ = true;
   lock.unlock();
+  TraceFreeCameraWork("work_start", kind);
   condition_.notify_one();
   return true;
 }
@@ -395,6 +397,8 @@ void OnlineGaussianMapper::ConfirmPreview(
 void OnlineGaussianMapper::HandleSubmapReply(Reply reply) {
   busy_ = false;
   const auto& command = reply.command;
+  if (reply.kind != ReplyKind::kConnected && reply.kind != ReplyKind::kError)
+    TraceFreeCameraWork("work_finish", command.kind);
   switch (reply.kind) {
     case ReplyKind::kConnected:
       connected_ = true;

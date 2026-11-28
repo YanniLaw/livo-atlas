@@ -8,6 +8,82 @@
 #include "livo_atlas/common/logging.h"
 
 namespace livo_atlas {
+namespace {
+
+auto SteadyMicros() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+}  // namespace
+
+void OnlineGaussianMapper::TraceFreeCamera(const char* event,
+                                           std::uint64_t request_id,
+                                           const char* detail) const {
+  VLOG(1) << "livo_atlas camera trace: steady_us=" << SteadyMicros()
+          << " event=" << event << " request=" << request_id
+          << " detail=" << detail;
+}
+
+void OnlineGaussianMapper::TraceFreeCameraWait(const char* reason) {
+  if (!VLOG_IS_ON(1) || free_camera_wait_reason_ == reason) return;
+  free_camera_wait_reason_ = reason;
+  TraceFreeCamera("wait", pending_free_camera_->request_id, reason);
+}
+
+void OnlineGaussianMapper::TraceFreeCameraWork(const char* event,
+                                               CommandKind kind) const {
+  if (!options_.free_camera_enabled || !VLOG_IS_ON(1)) return;
+  const char* detail = "maintenance";
+  switch (kind) {
+    case CommandKind::kView:
+      detail = "train";
+      break;
+    case CommandKind::kActivate:
+      detail = "activate";
+      break;
+    case CommandKind::kDecision:
+      detail = "decision";
+      break;
+    case CommandKind::kSave:
+      detail = "save";
+      break;
+    case CommandKind::kCheckpoint:
+      detail = "checkpoint";
+      break;
+    case CommandKind::kPrune:
+      detail = "prune";
+      break;
+    case CommandKind::kWriteMap:
+      detail = "write_map";
+      break;
+    case CommandKind::kMapCommitted:
+      detail = "commit_map";
+      break;
+    case CommandKind::kStatus:
+      detail = "status";
+      break;
+    case CommandKind::kFreeCamera:
+      detail = "camera";
+      break;
+    case CommandKind::kRender:
+      detail = "joint_render";
+      break;
+    case CommandKind::kSaveRender:
+      detail = "save_render";
+      break;
+    case CommandKind::kEvaluate:
+      detail = "evaluate";
+      break;
+    case CommandKind::kEvaluationStatus:
+      detail = "evaluation_status";
+      break;
+    case CommandKind::kReset:
+      break;
+  }
+  TraceFreeCamera(event, 0, detail);
+}
 
 bool OnlineGaussianMapper::RequestFreeCamera(
     const GaussianFreeCameraRequest& camera) noexcept {
@@ -18,23 +94,38 @@ bool OnlineGaussianMapper::RequestFreeCamera(
       !IsValidGaussianFreeCameraRequest(camera))
     return false;
   ++free_camera_stats_.requested;
-  if (pending_free_camera_) ++free_camera_stats_.coalesced;
+  if (pending_free_camera_) {
+    ++free_camera_stats_.coalesced;
+    TraceFreeCamera("drop", pending_free_camera_->request_id, "coalesced");
+  }
   pending_free_camera_ = camera;
   free_camera_received_at_ = Clock::now();
+  free_camera_wait_reason_ = {};
   last_free_camera_request_id_ = camera.request_id;
+  TraceFreeCamera("request", camera.request_id, "queued");
   return true;
 }
 
 bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
   if (!pending_free_camera_ || failed_ || finishing_ || finished_ ||
-      finalization_phase_ != FinalizationPhase::kNone || !map.map_sequence ||
-      Clock::now() - free_camera_dispatched_at_ < options_.free_camera_interval)
+      finalization_phase_ != FinalizationPhase::kNone)
     return false;
+  if (!map.map_sequence) {
+    TraceFreeCameraWait("no_map");
+    return false;
+  }
+  if (Clock::now() - free_camera_dispatched_at_ < options_.free_camera_interval) {
+    TraceFreeCameraWait("interval");
+    return false;
+  }
   if (pending_free_camera_->parent_frame != map.parent_frame) {
     if (map.parent_frame == PoseFrame::kMap) {
       // An odom camera can no longer name the current map frame.
+      TraceFreeCamera("drop", pending_free_camera_->request_id, "wrong_frame");
       pending_free_camera_.reset();
       ++free_camera_stats_.wrong_frame;
+    } else {
+      TraceFreeCameraWait("parent_frame");
     }
     return false;
   }
@@ -44,13 +135,20 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
   const bool content = pending_ || map_index_.NextRepair() ||
       (resident && (!remote_target_ ||
                     remote_target_->pose_version != map.pose_version));
-  if (unsaved_ || (content && render_attempts_ < 2)) return false;
+  if (unsaved_ || (content && render_attempts_ < 2)) {
+    TraceFreeCameraWait(unsaved_ ? "storage" : "content");
+    return false;
+  }
   const auto poses = map_index_.GetPoseSnapshot();
   if (!poses) return false;
   auto sources = CollectFreeCameraSources(map, *poses);
-  if (sources.empty()) return false;
+  if (sources.empty()) {
+    TraceFreeCameraWait("no_sources");
+    return false;
+  }
   Command command;
   if (map.map_sequence != acknowledged_map_) {
+    TraceFreeCameraWait("map_sync");
     if (free_camera_sync_attempted_ && content) {
       render_attempts_ = 0;
       free_camera_sync_attempted_ = false;
@@ -68,22 +166,30 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
   command.free_camera_map_sequence = map.map_sequence;
   command.pose_version = map.pose_version;
   command.source.observed_at = free_camera_received_at_;
-  QueueSubmapCommand(std::move(command));
+  const auto request_id = pending_free_camera_->request_id;
+  if (QueueSubmapCommand(std::move(command))) {
+    TraceFreeCamera("dispatch", request_id, "camera");
+  } else {
+    TraceFreeCameraWait("mailbox");
+  }
   return true;
 }
 
 void OnlineGaussianMapper::HandleFreeCameraReply(Reply reply) {
   free_camera_in_flight_ = false;
+  const auto request_id = reply.free_camera->camera.request_id;
   if (failed_ || finishing_ || finished_ ||
       finalization_phase_ != FinalizationPhase::kNone ||
       !IsCurrentFreeCameraReply(*reply.free_camera, map_index_.sequence(),
                                 map_index_.frontier(),
                                 last_free_camera_accepted_id_)) {
     ++free_camera_stats_.stale;
+    TraceFreeCamera("reply", request_id, "stale");
     return;
   }
   if (reply.kind == ReplyKind::kFreeCameraError) {
     ++free_camera_stats_.failed;
+    TraceFreeCamera("reply", request_id, "failed");
     LOG_FIRST_N(WARNING, 5) << "Gaussian free camera failed: " << reply.detail;
     return;
   }
@@ -91,10 +197,13 @@ void OnlineGaussianMapper::HandleFreeCameraReply(Reply reply) {
       Clock::now() - reply.command.source.observed_at).count();
   last_free_camera_accepted_id_ = reply.free_camera->camera.request_id;
   ++free_camera_stats_.accepted;
+  TraceFreeCamera("reply", request_id, "accepted");
   latest_free_camera_ = std::move(reply.free_camera);
 }
 
 void OnlineGaussianMapper::StopFreeCamera() {
+  if (pending_free_camera_)
+    TraceFreeCamera("drop", pending_free_camera_->request_id, "stopped");
   pending_free_camera_.reset();
   latest_free_camera_.reset();
 }
