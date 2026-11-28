@@ -77,3 +77,5 @@ gsplat GPU 环境。[SDK 构建](core-build.md) · [GPU 环境](p6-03b-gpu-probe
 脚本接收 `--selector-executable` 和一个尚未创建的 `--output`。
 `cbd-existing-pair-coverage.json` 记录同相机旧选块的覆盖及源文件摘要。
 在验证目录执行 `sha256sum -c study-files.sha256` 可核对保留文件。
+
+[两块覆盖对照](gaussian-pair-coverage.md)记录了相同轨迹上的互补选块结果和真实覆盖上限。
