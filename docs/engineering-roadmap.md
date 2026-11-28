@@ -83,7 +83,7 @@ C4c 对照基准为 `2318335`。该阶段已用 Noetic 跑通几何回环、在�
 | 方向 | 交付和验收 |
 | --- | --- |
 | 在线留出画质与指定相机渲染 | 基础链路已实现，见[完整对照](spatial-heldout-comparison.md)。[设计](superpowers/specs/2026-11-26-online-heldout-evaluation-design.md)：训练前冻结 manifest，普通训练、重建及恢复均禁止使用留出数据；对在线封口快照与最终模型评分，按同源查询对比 `uniform`/`coverage`。首轮沿用 Retail_Street |
-| 自由视角浏览与高斯地图导出 | 用已确认快照和指定相机驱动查看。导出训练后高斯参数，并用实际查看器验证子地图位姿、尺度、颜色和不透明度。现有 COLMAP 导出继续提供重建观测 |
+| 自由视角浏览与高斯地图导出 | 已支持 CPU 导出整个封口快照的 SH0 PLY。Retail 和 CBD 均完成同相机读回对照与 SuperSplat 自由浏览验收。在线自由相机可复用指定相机渲染。[导出说明与验证](gaussian-ply-export.md) |
 | 画质和几何一致性 | 从留出视角定位空洞、重影和跨块接缝。测得有效密度不足时，试验定额内增密与裁剪，同时核对共同深度误差、显存和训练延迟 |
 | 跨场景与真值复验 | 有合适数据时补测不同光照、动态物体及重访。使用有真值的路线评估轨迹误差、回环误检和留出视角画质 |
 | Humble GPU 全链路 | 已完成本机共用 worker 的完整 bag 训练、回环修正、ROS2 接收及封口，[记录](gpu-slam-validation.md)包含复现步骤；[正常退出通知](graceful-shutdown-validation.md)也已验证，后续补其他电脑复验 |

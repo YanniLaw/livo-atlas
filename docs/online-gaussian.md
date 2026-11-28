@@ -483,7 +483,8 @@ GPU 峰值仅指 PyTorch allocator，RSS 为进程历史峰值。离线启动耗
 OOM、设备/扩展或文件错误返回非零；创建输出后的失败尽量留下至多 4 KiB 的 `failure.json`，
 不会发布成功报告或覆盖旧输出。完成标记不新增 fsync 承诺，也不能由文件自证原 Finalize 的
 持久提交。来源变化检测不提供并发事务隔离，不能传入仍在更新的在线目录。
-实际结果与复现见 [C3b 验证记录](p6-03c3b-validation.md)。自动选块、在线显示、跨块去重、
-自由相机与外观修正留待后续设计。
+实际结果与复现见 [C3b 验证记录](p6-03c3b-validation.md)。自动选块、在线显示、跨块去重
+与外观修正留待后续设计。封口地图可通过 CPU 工具导出完整 SH0 PLY，在外部查看器自由浏览。
+[高斯地图 PLY 导出](gaussian-ply-export.md)
 
 封口后的独立留出相机评分见[在线留出评估](gaussian-online-evaluation.md)，默认关闭。

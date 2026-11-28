@@ -24,6 +24,17 @@ def _require(condition, message):
 
 
 @dataclass
+class FinalizedMap:
+    directory: Path
+    keyframes: Path
+    document: dict
+    finalization: dict
+    map_report: dict
+    poses: list[np.ndarray]
+    fingerprint: dict
+
+
+@dataclass
 class RenderSnapshot:
     directory: Path
     keyframes: Path
@@ -115,24 +126,18 @@ def _fingerprint(directory, keyframes, document):
             'digests': {str(path): _small_digest(path) for path in small}}
 
 
-def verify_snapshot(snapshot: RenderSnapshot) -> None:
+def verify_snapshot(snapshot: FinalizedMap | RenderSnapshot) -> None:
     for name, expected in snapshot.fingerprint['stamps'].items():
         _require(_stamp(Path(name)) == expected, 'Snapshot source changed: ' + name)
     for name, expected in snapshot.fingerprint['digests'].items():
         _require(_small_digest(Path(name)) == expected, 'Snapshot source changed: ' + name)
 
 
-def load_snapshot(directory: Path, keyframes: Path, keyframe_id: int,
-                  submap_ids: list[int]) -> RenderSnapshot:
+def _read_finalized_map(directory, keyframes, query_id=None):
     # Snapshot inspection is offline-only; the online worker needs neither
     # YAML nor the finalized-dataset reader.
     from gaussian_map import _inspect_gaussian_map, inspect_gaussian_finalization
 
-    keyframe_id = _id(keyframe_id)
-    _require(isinstance(submap_ids, (list, tuple)) and 1 <= len(submap_ids) <= 2,
-             'Select one or two submaps')
-    selected = tuple(sorted(_id(value) for value in submap_ids))
-    _require(len(set(selected)) == len(selected), 'Duplicate submap IDs')
     directory, keyframes = Path(directory).resolve(strict=True), Path(keyframes).resolve(strict=True)
     map_path = directory / 'map.json'
     with _open_file(map_path, 512 * 1024) as stream:
@@ -140,38 +145,56 @@ def load_snapshot(directory: Path, keyframes: Path, keyframe_id: int,
     document = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_object,
                           parse_constant=_reject_constant)
     frames, version = (_unsigned(document[key]) for key in ('frame_count', 'pose_version'))
-    _require(keyframe_id < frames <= 512, 'Query frame is outside the snapshot frontier')
+    if query_id is not None:
+        _require(query_id < frames <= 512, 'Query frame is outside the snapshot frontier')
     fingerprint = _fingerprint(directory, keyframes, document)
     _require(fingerprint['digests'][str(map_path)] == hashlib.sha256(raw).hexdigest(),
              'Snapshot map changed while collecting its file identities')
     _check_frontier(keyframes, frames, version)
     # The legacy inspector also serves older exports without grouping records.
-    # Rendering needs the authoritative directories so membership is monitored.
+    # The authoritative directories let readers monitor the sealed membership.
     records = keyframes / 'online_submaps/records'
     _real_directory(records)
     for row in document['entries']:
         _real_directory(records / str(_unsigned(row['submap_id'])))
     summary, data, poses, query = _inspect_gaussian_map(directory, keyframes, version, frames,
-                                                       query_id=keyframe_id)
+                                                       query_id=query_id)
     _require(data == document, 'Snapshot map changed during validation')
     finalization = inspect_gaussian_finalization(directory, summary)
     _require(summary['verified_assets'] > 0, 'Snapshot has no confirmed content')
+    snapshot = FinalizedMap(directory, keyframes, data, finalization, summary, poses, fingerprint)
+    verify_snapshot(snapshot)
+    return snapshot, query
+
+
+def load_finalized_map(directory: Path, keyframes: Path) -> FinalizedMap:
+    """Verify the sealed map and its keyframe frontier without selecting a view."""
+    return _read_finalized_map(directory, keyframes)[0]
+
+
+def load_snapshot(directory: Path, keyframes: Path, keyframe_id: int,
+                  submap_ids: list[int]) -> RenderSnapshot:
+    keyframe_id = _id(keyframe_id)
+    _require(isinstance(submap_ids, (list, tuple)) and 1 <= len(submap_ids) <= 2,
+             'Select one or two submaps')
+    selected = tuple(sorted(_id(value) for value in submap_ids))
+    _require(len(set(selected)) == len(selected), 'Duplicate submap IDs')
+    finalized, query = _read_finalized_map(directory, keyframes, query_id=keyframe_id)
+    entries = finalized.document['entries']
     for submap in selected:
-        _require(submap < len(data['entries']) and 'asset' in data['entries'][submap] and
-                 data['entries'][submap]['availability'] == 'current', 'Selected submap is missing')
+        _require(submap < len(entries) and 'asset' in entries[submap] and
+                 entries[submap]['availability'] == 'current', 'Selected submap is missing')
     _require(query is not None, 'Query frame is not retained in the snapshot')
     owner, view = query
     # The saved camera_from_parent is local to its capture submap. Keep the
     # final global camera separately so a caller cannot accidentally reuse it.
     view.pop('camera_from_parent')
-    camera = view['camera_from_body'] @ np.linalg.inv(poses[keyframe_id])
-    snapshot = RenderSnapshot(directory, keyframes, data, finalization, summary, poses, view,
-                              owner, selected, camera, fingerprint)
-    verify_snapshot(snapshot)
-    return snapshot
+    camera = view['camera_from_body'] @ np.linalg.inv(finalized.poses[keyframe_id])
+    return RenderSnapshot(finalized.directory, finalized.keyframes, finalized.document, finalized.finalization,
+                          finalized.map_report, finalized.poses, view, owner, selected, camera, finalized.fingerprint)
 
 
-def load_block(snapshot: RenderSnapshot, submap_id: int) -> tuple:
+def load_current_parameters(snapshot: FinalizedMap | RenderSnapshot, submap_id: int) -> tuple:
     submap_id = _id(submap_id)
     _require(submap_id < len(snapshot.document['entries']), 'Unknown submap')
     verify_snapshot(snapshot)
@@ -184,9 +207,14 @@ def load_block(snapshot: RenderSnapshot, submap_id: int) -> tuple:
     parameters = state.parameters
     # Only the small parameter arrays survive; views never reach CUDA.
     del state
+    verify_snapshot(snapshot)
+    return row, parameters
+
+
+def load_block(snapshot: RenderSnapshot, submap_id: int) -> tuple:
+    row, parameters = load_current_parameters(snapshot, submap_id)
     camera_from_submap = snapshot.camera_from_parent @ np.asarray(
         row['binding']['parent_from_submap'], dtype=np.float64).reshape(4, 4)
-    verify_snapshot(snapshot)
     return submap_id, parameters, camera_from_submap
 
 
@@ -216,8 +244,8 @@ def _rotation_quaternion(rotation):
                      (r[1, 2] + r[2, 1]) / divisor, value])
 
 
-def transform_parameters(parameters: dict, camera_from_submap: np.ndarray) -> dict:
-    """Own a temporary SH0 parameter set in camera coordinates; leave raw data intact."""
+def transform_parameters(parameters: dict, target_from_submap: np.ndarray) -> dict:
+    """Copy SH0 parameters and express their geometry in the target frame."""
     _require(isinstance(parameters, dict) and parameters.keys() == _PARAMETERS.keys(),
              'Unknown or missing Gaussian parameters')
     means = parameters['means']
@@ -231,7 +259,7 @@ def transform_parameters(parameters: dict, camera_from_submap: np.ndarray) -> di
     scales = parameters['log_scales']
     _require(np.all(scales >= np.log(.001) - 1e-6) and
              np.all(scales <= np.log(.2) + 1e-6), 'Gaussian scales exceed model bounds')
-    pose = _pose(camera_from_submap)
+    pose = _pose(target_from_submap)
     left, _, right = np.linalg.svd(pose[:3, :3])
     correction = np.diag([1, 1, np.linalg.det(left @ right)])
     rotation = left @ correction @ right
@@ -246,7 +274,7 @@ def transform_parameters(parameters: dict, camera_from_submap: np.ndarray) -> di
     result = {name: value.copy() for name, value in parameters.items()}
     result['means'] = (means.astype(np.float64) @ rotation.T + pose[:3, 3]).astype('<f4')
     result['quats'] = quats.astype('<f4')
-    _require(np.isfinite(result['means']).all(), 'Camera-relative means exceed float32')
+    _require(np.isfinite(result['means']).all(), 'Transformed means exceed float32')
     return result
 
 
