@@ -29,6 +29,9 @@ gaussian:
 空视野保留结果元数据，图像为空。图像尺寸至多 1,000,000 像素，每次渲染最多两块和
 20,000 个高斯。
 
+`gaussian_view/expired` 上的 `livo_atlas/GaussianViewExpiry` 携带 `request_id` 和
+`pose_version`。Noetic 发布队列深度为 1，Humble 使用 reliable、volatile、深度为 1。
+
 `latency_seconds` 从 mapper 接收请求计至接受回执，`worker_seconds` 还包含该作业的
 socket 收发。`render_seconds` 包含选中参数的读取、光栅化和 RGB 打包。显存字段为
 worker 的 PyTorch 分配峰值。
@@ -38,6 +41,11 @@ worker 的 PyTorch 分配峰值。
 ROS 回调只交付最新待处理请求，映射 owner 在派发时绑定已同步的地图。训练、持久化、
 修复和渲染使用同一个 worker 邮箱。多个相机请求积压时合并，位姿或地图序列已过期的
 回执被拒绝。回环从 `odom` 切到 `map` 后，使用当前坐标系提交新请求。
+
+Mapper 在最新请求的渲染结果仅因地图序列变化过期时，发布对应请求号和位姿版本。
+通知通过单槽交接，新请求、停止或位姿版本更新会使尚未发布的旧通知失效。
+查看器可用匹配的通知提前重试一次，仍遵守发送间隔。没有匹配通知时使用 500 ms
+超时触发重试。[查看器重试行为](gaussian-interactive-viewer.md)
 
 worker 在内容确认后预建局部高斯摘要，位姿变化时直接用新绑定投影。资产被裁剪时回收
 关联摘要和参数缓存。每次只渲染按互补覆盖选中的资产，最近两份校验过的磁盘参数可复用。

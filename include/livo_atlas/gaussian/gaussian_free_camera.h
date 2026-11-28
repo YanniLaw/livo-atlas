@@ -37,6 +37,12 @@ struct GaussianFreeCameraResult {
   std::uint64_t gpu_peak_allocated_bytes = 0;
 };
 
+// A render discarded after the map advanced within its pose version.
+struct GaussianFreeCameraExpiry {
+  std::uint64_t request_id = 0;
+  std::uint64_t pose_version = 0;
+};
+
 struct GaussianFreeCameraStats {
   std::uint64_t requested = 0;
   std::uint64_t coalesced = 0;

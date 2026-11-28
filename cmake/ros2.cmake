@@ -16,7 +16,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   msg/TrajectoryKeyframe.msg msg/KeyframeTrajectory.msg
   msg/GeometryMapSource.msg msg/GeometryMapParameters.msg msg/GeometryMap.msg
   msg/GaussianRenderSource.msg msg/GaussianRenderFrame.msg
-  msg/GaussianViewRequest.msg msg/GaussianView.msg
+  msg/GaussianViewRequest.msg msg/GaussianView.msg msg/GaussianViewExpiry.msg
   DEPENDENCIES std_msgs geometry_msgs sensor_msgs)
 set(BUILD_SHARED_LIBS ${livo_atlas_algorithm_shared})
 unset(livo_atlas_algorithm_shared)

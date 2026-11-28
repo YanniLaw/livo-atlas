@@ -97,6 +97,7 @@ class OnlineGaussianMapper {
   GaussianRenderSnapshot GetRenderSnapshot() const;
   bool RequestFreeCamera(const GaussianFreeCameraRequest& camera) noexcept;
   std::shared_ptr<const GaussianFreeCameraResult> GetLatestFreeCamera() const;
+  std::optional<GaussianFreeCameraExpiry> TakeFreeCameraExpiry() noexcept;
   GaussianFreeCameraStats GetFreeCameraStats() const;
   std::shared_ptr<const GaussianMapSnapshot> GetMapSnapshot() const;
   std::vector<GaussianEvaluationStatus> GetEvaluationStatus() const;
@@ -286,6 +287,7 @@ class OnlineGaussianMapper {
   bool free_camera_in_flight_ = false;
   bool free_camera_turn_ = true;
   std::shared_ptr<const GaussianFreeCameraResult> latest_free_camera_;
+  std::optional<GaussianFreeCameraExpiry> free_camera_expiry_;
   GaussianFreeCameraStats free_camera_stats_;
   std::vector<GaussianEvaluationStatus> evaluation_status_;
   std::uint64_t evaluation_sequence_ = 0, evaluation_saved_sequence_ = 0;

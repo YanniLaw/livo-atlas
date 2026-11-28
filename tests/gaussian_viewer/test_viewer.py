@@ -1,6 +1,7 @@
 from collections import deque
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -16,9 +17,10 @@ class Transport:
         self.requests = []
         self.closed = 0
 
-    def bind(self, receive_trajectory, receive_reply):
+    def bind(self, receive_trajectory, receive_reply, receive_expiry):
         self.receive_trajectory = receive_trajectory
         self.receive_reply = receive_reply
+        self.receive_expiry = receive_expiry
 
     def ok(self):
         return not self.closed
@@ -79,3 +81,40 @@ class ViewerTest(unittest.TestCase):
         self.viewer.stop()
         self.assertEqual(self.transport.closed, 1)
         self.assertFalse(self.viewer._timer.isActive())
+
+    def test_tick_uses_latest_expiry_for_an_early_retry(self):
+        self.viewer.controller.update_trajectory('producer', 1, 0, {7: np.eye(4)})
+        self.viewer.controller.finish_interaction()
+        with patch('tools.gaussian_viewer.__main__.time.monotonic', return_value=2.):
+            self.viewer._tick()
+        final, = self.transport.requests
+        self.transport.receive_expiry(SimpleNamespace(
+            request_id=final.request_id, pose_version=final.pose_version))
+        self.transport.receive_expiry(SimpleNamespace(
+            request_id=final.request_id - 1, pose_version=final.pose_version))
+
+        with patch('tools.gaussian_viewer.__main__.time.monotonic', return_value=2.25):
+            self.viewer._tick()
+
+        _, retry = self.transport.requests
+        self.assertEqual(retry.retry_of, final.request_id)
+
+    def test_valid_reply_takes_priority_over_expiry_in_the_same_tick(self):
+        self.viewer.controller.update_trajectory('producer', 1, 0, {7: np.eye(4)})
+        self.viewer.controller.finish_interaction()
+        with patch('tools.gaussian_viewer.__main__.time.monotonic', return_value=2.):
+            self.viewer._tick()
+        final, = self.transport.requests
+        expiry = SimpleNamespace(request_id=final.request_id, pose_version=final.pose_version)
+        reply = SimpleNamespace(
+            request_id=final.request_id, pose_version=final.pose_version, map_sequence=1,
+            parent_frame='odom', width=8, height=6, submap_ids=[],
+            image=SimpleNamespace(width=0, height=0, data=b''))
+        self.transport.receive_expiry(expiry)
+        self.transport.receive_reply(reply)
+
+        with patch('tools.gaussian_viewer.__main__.time.monotonic', return_value=2.25):
+            self.viewer._tick()
+
+        self.assertEqual(self.viewer.controller.latest_frame.request_id, final.request_id)
+        self.assertEqual(len(self.transport.requests), 1)

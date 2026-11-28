@@ -159,6 +159,8 @@ void GaussianMapping::Poll() {
   if (free_camera_) {
     if (const auto result = mapper_->GetLatestFreeCamera())
       free_camera_->Publish(*result);
+    if (const auto expiry = mapper_->TakeFreeCameraExpiry())
+      free_camera_->PublishExpiry(*expiry);
   }
   const auto stats = mapper_->GetRenderStats();
   if (stats.wait_changes != reported_render_wait_) {

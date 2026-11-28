@@ -55,6 +55,7 @@ class ViewerController:
         self._dirty = False
         self._final_view_pending = False
         self._retry_request = None
+        self._retry_expired = False
         self._next_id = time.monotonic_ns() if first_request_id is None else first_request_id
         self._sent = OrderedDict()
 
@@ -115,13 +116,22 @@ class ViewerController:
         self._dirty = True
 
     def finish_interaction(self):
+        self.cancel_interaction_retry()
         self._final_view_pending = True
-        self._retry_request = None
         self._dirty = True
 
     def cancel_interaction_retry(self):
         self._final_view_pending = False
         self._retry_request = None
+        self._retry_expired = False
+
+    def notify_expired(self, request_id, pose_version):
+        request = self._retry_request
+        if (request is None or self._retry_expired or
+                (request_id, pose_version) != (request.request_id, request.pose_version)):
+            return False
+        self._retry_expired = True
+        return True
 
     def reset(self):
         self.cancel_interaction_retry()
@@ -142,7 +152,7 @@ class ViewerController:
                     now - self._last_regular_sent_at >= _IDLE_REFRESH_SECONDS)
         retry = self._retry_request
         retry_due = (not idle_due and retry is not None and
-                     now - retry.sent_at >= _INTERACTION_RETRY_SECONDS)
+                     (self._retry_expired or now - retry.sent_at >= _INTERACTION_RETRY_SECONDS))
         if not (self._dirty or idle_due or retry_due):
             return None
         if retry_due:
@@ -156,6 +166,7 @@ class ViewerController:
             self._last_regular_sent_at = now
             self._retry_request = request if self._final_view_pending else None
             self._final_view_pending = False
+        self._retry_expired = False
         self._next_id += 1
         self.last_request = request
         self._dirty = False
@@ -187,7 +198,7 @@ class ViewerController:
         self.latest_frame = ViewFrame(message.request_id, message.map_sequence, message.pose_version,
                                       message.parent_frame, width, height, bytes(image.data), now - request.sent_at)
         if self._retry_request is not None and message.request_id == self._retry_request.request_id:
-            self._retry_request = None
+            self.cancel_interaction_retry()
         while self._sent and next(iter(self._sent)) <= message.request_id:
             self._sent.popitem(last=False)
         return True

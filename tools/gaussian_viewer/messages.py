@@ -6,6 +6,7 @@ import numpy as np
 TRAJECTORY_TOPIC = '/keyframe_trajectory'
 REQUEST_TOPIC = 'gaussian_view/request'
 VIEW_TOPIC = 'gaussian_view'
+EXPIRY_TOPIC = 'gaussian_view/expired'
 
 
 def pose_matrix(pose):

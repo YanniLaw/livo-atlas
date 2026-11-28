@@ -7,6 +7,7 @@
 
 #if LIVO_ATLAS_ROS_VERSION == 1
 #include <livo_atlas/GaussianView.h>
+#include <livo_atlas/GaussianViewExpiry.h>
 #include <livo_atlas/GaussianViewRequest.h>
 #include <ros/publisher.h>
 #include <ros/subscriber.h>
@@ -16,6 +17,7 @@ class NodeHandle;
 }
 #elif LIVO_ATLAS_ROS_VERSION == 2
 #include <livo_atlas/msg/gaussian_view.hpp>
+#include <livo_atlas/msg/gaussian_view_expiry.hpp>
 #include <livo_atlas/msg/gaussian_view_request.hpp>
 #include <rclcpp/node.hpp>
 #endif
@@ -31,10 +33,12 @@ class GaussianViewBridge {
   using Node = ::ros::NodeHandle;
   using RequestMessage = GaussianViewRequest;
   using ResultMessage = GaussianView;
+  using ExpiryMessage = GaussianViewExpiry;
 #elif LIVO_ATLAS_ROS_VERSION == 2
   using Node = rclcpp::Node;
   using RequestMessage = msg::GaussianViewRequest;
   using ResultMessage = msg::GaussianView;
+  using ExpiryMessage = msg::GaussianViewExpiry;
 #endif
 
  public:
@@ -42,6 +46,7 @@ class GaussianViewBridge {
 
   std::optional<GaussianFreeCameraRequest> TakeRequest();
   void Publish(const GaussianFreeCameraResult& result);
+  void PublishExpiry(const GaussianFreeCameraExpiry& expiry);
 
  private:
   void Receive(const RequestMessage& message);
@@ -52,10 +57,12 @@ class GaussianViewBridge {
   std::uint64_t last_published_id_ = 0;
 #if LIVO_ATLAS_ROS_VERSION == 1
   ros::Publisher publisher_;
+  ros::Publisher expiry_publisher_;
   ros::Subscriber subscription_;
 #elif LIVO_ATLAS_ROS_VERSION == 2
   rclcpp::Clock::SharedPtr clock_;
   rclcpp::Publisher<ResultMessage>::SharedPtr publisher_;
+  rclcpp::Publisher<ExpiryMessage>::SharedPtr expiry_publisher_;
   rclcpp::Subscription<RequestMessage>::SharedPtr subscription_;
 #endif
 };

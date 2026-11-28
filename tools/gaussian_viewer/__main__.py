@@ -31,9 +31,10 @@ class Viewer:
         self._lock = threading.Lock()
         self._pending_trajectory = None
         self._pending_reply = None
+        self._pending_expiry = None
         self._shown = None
         self._stopped = False
-        self._transport.bind(self._receive_trajectory, self._receive_reply)
+        self._transport.bind(self._receive_trajectory, self._receive_reply, self._receive_expiry)
         self._timer = QTimer(self.window)
         self._timer.timeout.connect(self._tick)
         self._timer.start(25)
@@ -49,6 +50,11 @@ class Viewer:
         with self._lock:
             if self._pending_reply is None or message.request_id > self._pending_reply.request_id:
                 self._pending_reply = message
+
+    def _receive_expiry(self, message):
+        with self._lock:
+            if self._pending_expiry is None or message.request_id > self._pending_expiry.request_id:
+                self._pending_expiry = message
 
     def _update_trajectory(self, message):
         trajectory_id = (message.producer_id, message.revision, message.pose_version)
@@ -82,12 +88,15 @@ class Viewer:
         self._transport.poll()
         with self._lock:
             trajectory, reply = self._pending_trajectory, self._pending_reply
-            self._pending_trajectory = self._pending_reply = None
+            expiry = self._pending_expiry
+            self._pending_trajectory = self._pending_reply = self._pending_expiry = None
         if trajectory is not None:
             self._update_trajectory(trajectory)
         now = time.monotonic()
         if reply is not None:
             self.controller.accept_reply(reply, now)
+        if expiry is not None:
+            self.controller.notify_expired(expiry.request_id, expiry.pose_version)
         frame = self.controller.latest_frame
         if frame is not self._shown:
             self._shown = frame

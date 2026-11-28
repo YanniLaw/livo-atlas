@@ -996,7 +996,70 @@ TEST_F(OnlineGaussianRenderTest, RealWorkerContinuesAfterPreviewRenameFailure) {
 class OnlineGaussianFreeCameraTest : public OnlineGaussianRenderTest {
  protected:
   bool UsesFreeCamera() const override { return true; }
+
+  static GaussianFreeCameraRequest CameraRequest(std::uint64_t id) {
+    GaussianFreeCameraRequest camera;
+    camera.request_id = id;
+    camera.width = 8;
+    camera.height = 6;
+    camera.K << 4., 0., 3.5, 0., 4., 2.5, 0., 0., 1.;
+    return camera;
+  }
 };
+
+TEST_F(OnlineGaussianFreeCameraTest, MapAdvanceReportsExpiryOnce) {
+  Append();
+  Confirm();
+  peer_->hold_free_camera = true;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(1)));
+  ASSERT_TRUE(Wait([&] { return peer_->free_camera_views == 1; }));
+  const auto previous = mapper_->GetMapSnapshot();
+  Append();
+  const auto current = mapper_->GetMapSnapshot();
+  ASSERT_GT(current->map_sequence, previous->map_sequence);
+  ASSERT_EQ(current->pose_version, previous->pose_version);
+  EXPECT_FALSE(mapper_->TakeFreeCameraExpiry());
+  peer_->hold_free_camera = false;
+  ASSERT_TRUE(Wait([&] { return mapper_->GetFreeCameraStats().stale == 1; }));
+
+  EXPECT_FALSE(mapper_->GetLatestFreeCamera());
+  const auto expiry = mapper_->TakeFreeCameraExpiry();
+  ASSERT_TRUE(expiry);
+  EXPECT_EQ(expiry->request_id, 1u);
+  EXPECT_EQ(expiry->pose_version, current->pose_version);
+  EXPECT_FALSE(mapper_->TakeFreeCameraExpiry());
+
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(2)));
+  OnlineGaussianMapperTestPeer::ExpireFreeCameraInterval(*mapper_);
+  ASSERT_TRUE(Wait([&] { return mapper_->GetLatestFreeCamera() != nullptr; }));
+  EXPECT_EQ(mapper_->GetLatestFreeCamera()->camera.request_id, 2u);
+  EXPECT_FALSE(mapper_->TakeFreeCameraExpiry());
+}
+
+TEST_F(OnlineGaussianFreeCameraTest, SupersededReplyDoesNotReportExpiry) {
+  Append();
+  Confirm();
+  peer_->hold_free_camera = true;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(1)));
+  ASSERT_TRUE(Wait([&] { return peer_->free_camera_views == 1; }));
+  Append();
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(2)));
+  peer_->hold_free_camera = false;
+  ASSERT_TRUE(Wait([&] { return mapper_->GetFreeCameraStats().stale == 1; }));
+  EXPECT_FALSE(mapper_->TakeFreeCameraExpiry());
+}
+
+TEST_F(OnlineGaussianFreeCameraTest, PriorPoseReplyDoesNotReportExpiry) {
+  Append();
+  Confirm();
+  peer_->hold_free_camera = true;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(1)));
+  ASSERT_TRUE(Wait([&] { return peer_->free_camera_views == 1; }));
+  Correct();
+  peer_->hold_free_camera = false;
+  ASSERT_TRUE(Wait([&] { return mapper_->GetFreeCameraStats().stale == 1; }));
+  EXPECT_FALSE(mapper_->TakeFreeCameraExpiry());
+}
 
 TEST_F(OnlineGaussianFreeCameraTest, OneContentTurnYieldsThenTrainingResumes) {
   peer_->hold_commit = true;

@@ -18,6 +18,7 @@ namespace livo_atlas::app {
 GaussianViewBridge::GaussianViewBridge(Node& node) {
 #if LIVO_ATLAS_ROS_VERSION == 1
   publisher_ = node.advertise<ResultMessage>("gaussian_view", 1);
+  expiry_publisher_ = node.advertise<ExpiryMessage>("gaussian_view/expired", 1);
   subscription_ = node.subscribe<RequestMessage, const RequestMessage::ConstPtr&>(
       "gaussian_view/request", 1,
       [this](const RequestMessage::ConstPtr& message) { Receive(*message); });
@@ -25,6 +26,8 @@ GaussianViewBridge::GaussianViewBridge(Node& node) {
   clock_ = node.get_clock();
   const auto qos = rclcpp::QoS(1).reliable().durability_volatile();
   publisher_ = node.create_publisher<ResultMessage>("gaussian_view", qos);
+  expiry_publisher_ =
+      node.create_publisher<ExpiryMessage>("gaussian_view/expired", qos);
   subscription_ = node.create_subscription<RequestMessage>(
       "gaussian_view/request", qos,
       [this](RequestMessage::ConstSharedPtr message) { Receive(*message); });
@@ -111,6 +114,17 @@ void GaussianViewBridge::Publish(const GaussianFreeCameraResult& result) {
   publisher_->publish(message);
 #endif
   last_published_id_ = camera.request_id;
+}
+
+void GaussianViewBridge::PublishExpiry(const GaussianFreeCameraExpiry& expiry) {
+  ExpiryMessage message;
+  message.request_id = expiry.request_id;
+  message.pose_version = expiry.pose_version;
+#if LIVO_ATLAS_ROS_VERSION == 1
+  expiry_publisher_.publish(message);
+#elif LIVO_ATLAS_ROS_VERSION == 2
+  expiry_publisher_->publish(message);
+#endif
 }
 
 }  // namespace livo_atlas::app

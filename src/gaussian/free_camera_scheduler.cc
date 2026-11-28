@@ -99,6 +99,7 @@ bool OnlineGaussianMapper::RequestFreeCamera(
     TraceFreeCamera("drop", pending_free_camera_->request_id, "coalesced");
   }
   pending_free_camera_ = camera;
+  free_camera_expiry_.reset();
   free_camera_received_at_ = Clock::now();
   free_camera_wait_reason_ = {};
   last_free_camera_request_id_ = camera.request_id;
@@ -182,14 +183,26 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
 
 void OnlineGaussianMapper::HandleFreeCameraReply(Reply reply) {
   free_camera_in_flight_ = false;
-  const auto request_id = reply.free_camera->camera.request_id;
-  if (failed_ || finishing_ || finished_ ||
-      finalization_phase_ != FinalizationPhase::kNone ||
-      !IsCurrentFreeCameraReply(*reply.free_camera, map_index_.sequence(),
-                                map_index_.frontier(),
+  const auto& result = *reply.free_camera;
+  const auto request_id = result.camera.request_id;
+  const auto frontier = map_index_.frontier();
+  const auto map_sequence = map_index_.sequence();
+  const bool live = !failed_ && !finishing_ && !finished_ &&
+                    finalization_phase_ == FinalizationPhase::kNone;
+  if (!live ||
+      !IsCurrentFreeCameraReply(result, map_sequence, frontier,
                                 last_free_camera_accepted_id_)) {
     ++free_camera_stats_.stale;
     TraceFreeCamera("reply", request_id, "stale");
+    if (live && reply.kind == ReplyKind::kFreeCameraRendered &&
+        request_id == last_free_camera_request_id_ &&
+        request_id > last_free_camera_accepted_id_ &&
+        result.map_sequence != map_sequence &&
+        result.pose_version == frontier.version &&
+        result.camera.parent_frame == frontier.parent_frame) {
+      free_camera_expiry_ =
+          GaussianFreeCameraExpiry{request_id, frontier.version};
+    }
     return;
   }
   if (reply.kind == ReplyKind::kFreeCameraError) {
@@ -211,6 +224,15 @@ void OnlineGaussianMapper::StopFreeCamera() {
     TraceFreeCamera("drop", pending_free_camera_->request_id, "stopped");
   pending_free_camera_.reset();
   latest_free_camera_.reset();
+  free_camera_expiry_.reset();
+}
+
+std::optional<GaussianFreeCameraExpiry>
+OnlineGaussianMapper::TakeFreeCameraExpiry() noexcept {
+  auto expiry = std::exchange(free_camera_expiry_, std::nullopt);
+  if (expiry && expiry->pose_version == map_index_.frontier().version)
+    return expiry;
+  return std::nullopt;
 }
 
 std::shared_ptr<const GaussianFreeCameraResult>

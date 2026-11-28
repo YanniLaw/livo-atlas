@@ -60,6 +60,32 @@ class ViewerControllerTest(unittest.TestCase):
         self.assertIsNone(self.viewer.take_request(3.49))
         self.assertEqual(self.viewer.take_request(3.5).retry_of, 0)
 
+    def test_expiry_advances_one_retry_within_the_existing_send_interval(self):
+        self.viewer.finish_interaction()
+        final = self.viewer.take_request(2.)
+        self.assertFalse(self.viewer.notify_expired(final.request_id + 1, final.pose_version))
+        self.assertFalse(self.viewer.notify_expired(final.request_id, final.pose_version + 1))
+        self.assertIsNone(self.viewer.take_request(2.24))
+
+        self.assertTrue(self.viewer.notify_expired(final.request_id, final.pose_version))
+        self.assertFalse(self.viewer.notify_expired(final.request_id, final.pose_version))
+        self.assertIsNone(self.viewer.take_request(2.24))
+        retry = self.viewer.take_request(2.25)
+        self.assertEqual(retry.retry_of, final.request_id)
+        np.testing.assert_array_equal(retry.parent_from_camera, final.parent_from_camera)
+        self.assertFalse(self.viewer.notify_expired(final.request_id, final.pose_version))
+        self.assertFalse(self.viewer.notify_expired(retry.request_id, retry.pose_version))
+        self.assertIsNone(self.viewer.take_request(2.75))
+        self.assertEqual(self.viewer.take_request(3.).retry_of, 0)
+
+    def test_expiry_does_not_resume_a_cancelled_final_request(self):
+        self.viewer.finish_interaction()
+        final = self.viewer.take_request(2.)
+        self.assertTrue(self.viewer.notify_expired(final.request_id, final.pose_version))
+        self.viewer.cancel_interaction_retry()
+        self.assertFalse(self.viewer.notify_expired(final.request_id, final.pose_version))
+        self.assertIsNone(self.viewer.take_request(2.25))
+
     def test_expired_retry_uses_the_ordinary_refresh_when_the_timer_is_late(self):
         self.viewer.finish_interaction()
         self.viewer.take_request(2.)

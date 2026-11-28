@@ -4,7 +4,12 @@ import rospy
 
 from livo_atlas.msg import GaussianView, GaussianViewRequest, KeyframeTrajectory
 
-from .messages import REQUEST_TOPIC, TRAJECTORY_TOPIC, VIEW_TOPIC, fill_request
+try:
+    from livo_atlas.msg import GaussianViewExpiry
+except ImportError:
+    GaussianViewExpiry = None  # Older builds use the viewer's retry timer.
+
+from .messages import EXPIRY_TOPIC, REQUEST_TOPIC, TRAJECTORY_TOPIC, VIEW_TOPIC, fill_request
 
 
 def remove_ros_args(argv):
@@ -20,12 +25,15 @@ class Transport:
         except rospy.ROSException as error:
             raise RuntimeError(str(error)) from error
 
-    def bind(self, receive_trajectory, receive_reply):
+    def bind(self, receive_trajectory, receive_reply, receive_expiry):
         self._publisher = rospy.Publisher(REQUEST_TOPIC, GaussianViewRequest, queue_size=1)
         self._subscribers.append(rospy.Subscriber(
             TRAJECTORY_TOPIC, KeyframeTrajectory, receive_trajectory, queue_size=1))
         self._subscribers.append(rospy.Subscriber(
             VIEW_TOPIC, GaussianView, receive_reply, queue_size=1, buff_size=4 * 1024 * 1024))
+        if GaussianViewExpiry is not None:
+            self._subscribers.append(rospy.Subscriber(
+                EXPIRY_TOPIC, GaussianViewExpiry, receive_expiry, queue_size=1))
 
     def poll(self):
         pass  # rospy delivers its receive callbacks on background threads.

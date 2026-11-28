@@ -9,7 +9,12 @@ from rclpy.utilities import remove_ros_args
 
 from livo_atlas.msg import GaussianView, GaussianViewRequest, KeyframeTrajectory
 
-from .messages import REQUEST_TOPIC, TRAJECTORY_TOPIC, VIEW_TOPIC, fill_request
+try:
+    from livo_atlas.msg import GaussianViewExpiry
+except ImportError:
+    GaussianViewExpiry = None  # Older builds use the viewer's retry timer.
+
+from .messages import EXPIRY_TOPIC, REQUEST_TOPIC, TRAJECTORY_TOPIC, VIEW_TOPIC, fill_request
 
 
 class Transport:
@@ -24,7 +29,7 @@ class Transport:
             rclpy.try_shutdown(context=self._context)
             raise
 
-    def bind(self, receive_trajectory, receive_reply):
+    def bind(self, receive_trajectory, receive_reply, receive_expiry):
         camera_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                 durability=DurabilityPolicy.VOLATILE)
         trajectory_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
@@ -33,6 +38,8 @@ class Transport:
         self._node.create_subscription(
             KeyframeTrajectory, TRAJECTORY_TOPIC, receive_trajectory, trajectory_qos)
         self._node.create_subscription(GaussianView, VIEW_TOPIC, receive_reply, camera_qos)
+        if GaussianViewExpiry is not None:
+            self._node.create_subscription(GaussianViewExpiry, EXPIRY_TOPIC, receive_expiry, camera_qos)
 
     def poll(self):
         try:
