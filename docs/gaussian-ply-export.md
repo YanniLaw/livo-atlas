@@ -69,3 +69,5 @@ CBD 的 305,662 个共同覆盖像素的最大深度差为 6.74 mm。
 和 float32 对照数组，`viewer/` 下是浏览器实测截图及复现说明。进入 `viewer/` 执行
 `node verify.mjs --serve`，即可用浏览器打开命令给出的本机地址，自由旋转和缩放。
 在验证目录执行 `sha256sum -c study-files.sha256` 可核对保留文件的摘要。
+
+使用工程内置渲染器查询任意针孔相机时，见[封口地图自由相机](gaussian-free-camera.md)。

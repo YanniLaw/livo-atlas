@@ -66,15 +66,11 @@ def validate_metadata(metadata, content, frame_ids):
     _number(camera['capture_time'], 'camera capture time')
 
 
-def extract_metadata(state, content):
-    """Read the candidate CPU copy; never scan observations or copy a model."""
+def extract_extents(state):
+    """Bound each trained origin's local centers and longest Gaussian axis."""
     frames = [view['keyframe_id'] for view in state.views]
     _require(1 <= len(frames) <= 10 and frames == sorted(set(frames)),
              'Invalid retained metadata views')
-    _require(content['session_id'] == state.metadata['origin_session_id'] and
-             content['submap_id'] == state.metadata['submap_id'] and
-             content['source_generation'] == state.metadata['generation'],
-             'CPU state differs from spatial content')
     means, scales = (state.parameters[key] for key in ('means', 'log_scales'))
     origins = state.origin_ids
     count = len(origins)
@@ -95,11 +91,21 @@ def extract_metadata(state, content):
             raise ValueError('Invalid candidate Gaussian scale') from error
         extents.append(dict(origin_keyframe_id=str(origin), min=points.min(axis=0).tolist(),
                             max=points.max(axis=0).tolist(), max_scale=maximum))
+    return extents
+
+
+def extract_metadata(state, content):
+    """Read the candidate CPU copy; never scan observations or copy a model."""
+    _require(content['session_id'] == state.metadata['origin_session_id'] and
+             content['submap_id'] == state.metadata['submap_id'] and
+             content['source_generation'] == state.metadata['generation'],
+             'CPU state differs from spatial content')
+    extents = extract_extents(state)
     view = state.views[-1]
     camera = dict(keyframe_id=str(view['keyframe_id']), calibration_id=str(view['calibration_id']),
                   width=view['rgb'].shape[1], height=view['rgb'].shape[0],
                   K=view['K'].ravel().tolist(), camera_from_body=view['camera_from_body'].ravel().tolist(),
                   capture_time=float(view['image_timestamp']))
     result = dict(content=dict(content), extents=extents, camera=camera)
-    validate_metadata(result, content, frames)
+    validate_metadata(result, content, [view['keyframe_id'] for view in state.views])
     return result

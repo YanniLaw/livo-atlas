@@ -17,6 +17,47 @@ from prepare_holdout_split import file_sha
 from spatial_metadata import extract_metadata
 
 
+def run_native_selector(executable, request, environment=None):
+    """Run the bounded native projection request without a CUDA fork hook."""
+    with TemporaryDirectory(prefix="livo-spatial-select-") as temporary:
+        root = Path(temporary)
+        input_file = root / "input.json"
+        output_file = root / "output.json"
+        payload = json.dumps(request, allow_nan=False, indent=2).encode()
+        _require(
+            len(payload) <= 512 * 1024, "Spatial selection input exceeds budget"
+        )
+        input_file.write_bytes(payload)
+        # Use a fresh interpreter instead of preexec_fn after CUDA/thread
+        # initialization. The hard file-size bound survives exec/fork.
+        launch = (
+            "import os,resource,sys; "
+            "resource.setrlimit(resource.RLIMIT_FSIZE,(65536,65536)); "
+            "os.execve(sys.argv[1],sys.argv[1:],dict(os.environ))"
+        )
+        subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                launch,
+                str(executable),
+                str(input_file),
+                str(output_file),
+            ],
+            env=environment,
+            check=True,
+            timeout=10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        with _open_file(output_file, 64 * 1024) as stream:
+            return json.loads(
+                stream.read(),
+                object_pairs_hook=_unique_object,
+                parse_constant=_reject_constant,
+            )
+
+
 class EvaluationSelector:
     def __init__(self, snapshot, policy, executable=None):
         _require(policy in ("temporal", "spatial"), "Unknown evaluation policy")
@@ -166,43 +207,7 @@ class EvaluationSelector:
             ],
         )
         started = time.perf_counter()
-        with TemporaryDirectory(prefix="livo-spatial-select-") as temporary:
-            root = Path(temporary)
-            input_file = root / "input.json"
-            output_file = root / "output.json"
-            payload = json.dumps(request, allow_nan=False, indent=2).encode()
-            _require(
-                len(payload) <= 512 * 1024, "Spatial selection input exceeds budget"
-            )
-            input_file.write_bytes(payload)
-            # Use a fresh interpreter instead of preexec_fn after CUDA/thread
-            # initialization. The hard file-size bound survives exec/fork.
-            launch = (
-                "import os,resource,sys; "
-                "resource.setrlimit(resource.RLIMIT_FSIZE,(65536,65536)); "
-                "os.execve(sys.argv[1],sys.argv[1:],dict(os.environ))"
-            )
-            subprocess.run(
-                [
-                    sys.executable,
-                    "-c",
-                    launch,
-                    str(self.executable),
-                    str(input_file),
-                    str(output_file),
-                ],
-                env=self.environment,
-                check=True,
-                timeout=10,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            with _open_file(output_file, 64 * 1024) as stream:
-                answer = json.loads(
-                    stream.read(),
-                    object_pairs_hook=_unique_object,
-                    parse_constant=_reject_constant,
-                )
+        answer = run_native_selector(self.executable, request, self.environment)
         self.verify()
         _require(
             isinstance(answer, dict)

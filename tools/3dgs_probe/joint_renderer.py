@@ -133,7 +133,7 @@ def verify_snapshot(snapshot: FinalizedMap | RenderSnapshot) -> None:
         _require(_small_digest(Path(name)) == expected, 'Snapshot source changed: ' + name)
 
 
-def _read_finalized_map(directory, keyframes, query_id=None):
+def _read_finalized_map(directory, keyframes, query_id=None, state_validator=None):
     # Snapshot inspection is offline-only; the online worker needs neither
     # YAML nor the finalized-dataset reader.
     from gaussian_map import _inspect_gaussian_map, inspect_gaussian_finalization
@@ -157,8 +157,8 @@ def _read_finalized_map(directory, keyframes, query_id=None):
     _real_directory(records)
     for row in document['entries']:
         _real_directory(records / str(_unsigned(row['submap_id'])))
-    summary, data, poses, query = _inspect_gaussian_map(directory, keyframes, version, frames,
-                                                       query_id=query_id)
+    summary, data, poses, query = _inspect_gaussian_map(
+        directory, keyframes, version, frames, query_id=query_id, state_validator=state_validator)
     _require(data == document, 'Snapshot map changed during validation')
     finalization = inspect_gaussian_finalization(directory, summary)
     _require(summary['verified_assets'] > 0, 'Snapshot has no confirmed content')
@@ -167,9 +167,9 @@ def _read_finalized_map(directory, keyframes, query_id=None):
     return snapshot, query
 
 
-def load_finalized_map(directory: Path, keyframes: Path) -> FinalizedMap:
+def load_finalized_map(directory: Path, keyframes: Path, *, state_validator=None) -> FinalizedMap:
     """Verify the sealed map and its keyframe frontier without selecting a view."""
-    return _read_finalized_map(directory, keyframes)[0]
+    return _read_finalized_map(directory, keyframes, state_validator=state_validator)[0]
 
 
 def load_snapshot(directory: Path, keyframes: Path, keyframe_id: int,

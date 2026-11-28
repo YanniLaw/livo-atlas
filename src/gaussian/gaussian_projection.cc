@@ -105,7 +105,7 @@ double Distance(const std::vector<GaussianExtent>& extents,
 
 double CoordinateBound(const RigidTransform& query,
                        const RigidTransform& parent,
-                       const RigidTransform& camera) {
+                       const RigidTransform& camera = {}) {
   long double sum = 0;
   for (const auto* pose : {&query, &parent, &camera})
     for (int i = 0; i < 3; ++i)
@@ -259,6 +259,45 @@ GaussianSpatialSelection SelectGaussianSpatialNeighbor(
     }
   }
   return result;
+}
+
+std::vector<GaussianProjectedSubmap> RankVisibleGaussianSubmaps(
+    const std::vector<GaussianSpatialCandidate>& candidates,
+    const GaussianCamera& camera, const RigidTransform& camera_from_parent) {
+  ValidateRenderCamera(camera);
+  ValidateRenderPose(camera_from_parent);
+  Require(candidates.size() <= 32, "Spatial candidate budget exceeded");
+
+  std::vector<GaussianProjectedSubmap> ranked;
+  ranked.reserve(candidates.size());
+  std::set<std::uint64_t> seen;
+  for (const auto& candidate : candidates) {
+    const auto id = candidate.submap_id;
+    Require(id < 512 && seen.insert(id).second,
+            "Invalid spatial candidate identity");
+    Require(candidate.extents.size() <= 10, "Invalid spatial extent budget");
+    std::set<std::uint64_t> origins;
+    for (const auto& extent : candidate.extents)
+      Require(extent.origin_keyframe_id < 512 &&
+                  origins.insert(extent.origin_keyframe_id).second,
+              "Invalid spatial origin identity");
+    ValidateRenderPose(candidate.parent_from_submap);
+    const auto projection = ProjectGaussianExtents(
+        candidate.extents, camera,
+        pose_math::Compose(camera_from_parent, candidate.parent_from_submap),
+        CoordinateBound(camera_from_parent, candidate.parent_from_submap));
+    if (projection.candidate_pixels) ranked.push_back({id, projection});
+  }
+  std::sort(ranked.begin(), ranked.end(),
+            [](const auto& left, const auto& right) {
+              const auto& a = left.projection;
+              const auto& b = right.projection;
+              if (a.candidate_pixels != b.candidate_pixels)
+                return a.candidate_pixels > b.candidate_pixels;
+              if (a.distance != b.distance) return a.distance < b.distance;
+              return left.submap_id < right.submap_id;
+            });
+  return ranked;
 }
 
 }  // namespace livo_atlas
