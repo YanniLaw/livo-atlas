@@ -135,7 +135,12 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
   const bool content = pending_ || map_index_.NextRepair() ||
       (resident && (!remote_target_ ||
                     remote_target_->pose_version != map.pose_version));
-  if (unsaved_ || (content && render_attempts_ < 2)) {
+  // Joint render and evaluation share this counter. Keep their two-turn
+  // opportunity when either job may compete with the camera.
+  const bool shares_render_turns =
+      options_.joint_render_enabled || options_.online_evaluation_enabled;
+  const int content_attempts = shares_render_turns ? 2 : 1;
+  if (unsaved_ || (content && render_attempts_ < content_attempts)) {
     TraceFreeCameraWait(unsaved_ ? "storage" : "content");
     return false;
   }

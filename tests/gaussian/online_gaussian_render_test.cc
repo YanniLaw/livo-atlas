@@ -109,6 +109,10 @@ class OnlineGaussianMapperTestPeer {
     std::lock_guard<std::mutex> lock(mapper.mutex_);
     return mapper.reply_.has_value();
   }
+
+  static void ExpireFreeCameraInterval(OnlineGaussianMapper& mapper) {
+    mapper.free_camera_dispatched_at_ = {};
+  }
 };
 
 namespace {
@@ -993,6 +997,63 @@ class OnlineGaussianFreeCameraTest : public OnlineGaussianRenderTest {
  protected:
   bool UsesFreeCamera() const override { return true; }
 };
+
+TEST_F(OnlineGaussianFreeCameraTest, OneContentTurnYieldsThenTrainingResumes) {
+  peer_->hold_commit = true;
+  Append();
+  ASSERT_TRUE(Wait([&] { return peer_->decisions == 1; }));
+  Append();
+
+  GaussianFreeCameraRequest camera;
+  camera.request_id = 1;
+  camera.width = 8;
+  camera.height = 6;
+  camera.K << 4., 0., 3.5, 0., 4., 2.5, 0., 0., 1.;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(camera));
+
+  const auto acknowledged = peer_->acknowledgements.load();
+  peer_->hold_map_reply = true;
+  peer_->hold_commit = false;
+  ASSERT_TRUE(Wait([&] { return peer_->acknowledgements > acknowledged; }));
+  EXPECT_EQ(mapper_->GetFreeCameraStats().submitted, 0u);
+  EXPECT_EQ(peer_->views, 1);
+  camera.request_id = 2;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(camera));
+  peer_->hold_free_camera = true;
+  peer_->hold_map_reply = false;
+  ASSERT_TRUE(Wait([&] {
+    return peer_->free_camera_views == 1 || peer_->views == 2;
+  }));
+  ASSERT_EQ(peer_->free_camera_views, 1)
+      << testing::PrintToString(peer_->Events());
+  EXPECT_EQ(peer_->views, 1);
+
+  camera.request_id = 3;
+  ASSERT_TRUE(mapper_->RequestFreeCamera(camera));
+  OnlineGaussianMapperTestPeer::ExpireFreeCameraInterval(*mapper_);
+  peer_->hold_candidate = true;
+  peer_->hold_free_camera = false;
+  ASSERT_TRUE(Wait([&] {
+    return peer_->views == 2 || peer_->free_camera_views == 2;
+  }));
+  ASSERT_EQ(peer_->views, 2) << testing::PrintToString(peer_->Events());
+  EXPECT_EQ(peer_->free_camera_views, 1);
+  const auto first = mapper_->GetLatestFreeCamera();
+  ASSERT_TRUE(first);
+  EXPECT_EQ(first->camera.request_id, 2u);
+  EXPECT_EQ(first->pose_version, 0u);
+  EXPECT_EQ(first->map_sequence, mapper_->GetStats().map_sequence);
+
+  peer_->hold_candidate = false;
+  ASSERT_TRUE(Wait([&] {
+    const auto result = mapper_->GetLatestFreeCamera();
+    return result && result->camera.request_id == 3;
+  }));
+  const auto second = mapper_->GetLatestFreeCamera();
+  EXPECT_EQ(second->pose_version, 0u);
+  EXPECT_EQ(second->map_sequence, mapper_->GetMapSnapshot()->map_sequence);
+  EXPECT_GT(second->map_sequence, first->map_sequence);
+}
 
 TEST_F(OnlineGaussianFreeCameraTest, CoalescesAndDropsPriorLoopReply) {
   Append();
