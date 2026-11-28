@@ -149,11 +149,11 @@ class ViewerController:
         image = message.image
         if (message.width, message.height) != (width, height):
             return False
-        if message.submap_ids:
+        if len(message.submap_ids):
             if ((image.width, image.height, image.step, image.encoding) != (width, height, 3 * width, 'rgb8') or
                     len(image.data) != 3 * width * height):
                 return False
-        elif image.data or image.width or image.height:
+        elif len(image.data) or image.width or image.height:
             return False
         self.latest_frame = ViewFrame(message.request_id, message.map_sequence, message.pose_version,
                                       message.parent_frame, width, height, bytes(image.data), now - request.sent_at)

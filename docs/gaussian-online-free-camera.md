@@ -1,8 +1,8 @@
-# Noetic 在线高斯自由相机
+# 在线高斯自由相机
 
 虚拟相机可在 SLAM 回放期间查询当前高斯地图。冻结地图上的两块互补选取和此前的选块质量
 对照见[两块覆盖对照](gaussian-pair-coverage.md)。
-Noetic 下可用鼠标在窗口旋转、平移和缩放虚拟相机。[交互查看器](gaussian-interactive-viewer.md)
+Noetic 和 Humble 共用鼠标交互查看器，可旋转、平移和缩放虚拟相机。[交互查看器](gaussian-interactive-viewer.md)
 
 ## 参数与消息
 
