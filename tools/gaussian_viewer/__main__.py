@@ -25,6 +25,7 @@ class Viewer:
         self.window.orbit.connect(self.controller.orbit)
         self.window.pan.connect(self.controller.pan)
         self.window.zoom.connect(self.controller.zoom)
+        self.window.interaction_started.connect(self.controller.cancel_interaction_retry)
         self.window.interaction_finished.connect(self.controller.finish_interaction)
         self.window.reset_requested.connect(self.controller.reset)
         self._lock = threading.Lock()

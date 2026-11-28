@@ -9,6 +9,7 @@ class _ImageViewport(QWidget):
     orbit = pyqtSignal(float, float)
     pan = pyqtSignal(float, float)
     zoom = pyqtSignal(float)
+    interaction_started = pyqtSignal()
     interaction_finished = pyqtSignal()
 
     def __init__(self):
@@ -50,6 +51,7 @@ class _ImageViewport(QWidget):
         if self._drag is None:
             area = self._image_rect()
             self._drag = (event.button(), event.localPos(), area.width(), area.height())
+            self.interaction_started.emit()
         event.accept()
 
     def _move_drag(self, position):
@@ -104,6 +106,7 @@ class ViewerWindow(QWidget):
         self.orbit = self.viewport.orbit
         self.pan = self.viewport.pan
         self.zoom = self.viewport.zoom
+        self.interaction_started = self.viewport.interaction_started
         self.interaction_finished = self.viewport.interaction_finished
 
         self._status = QLabel('Waiting for camera')

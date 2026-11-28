@@ -39,13 +39,66 @@ class ViewerControllerTest(unittest.TestCase):
         final = self.viewer.take_request(1.25)
         self.assertEqual(final.request_id, 11)
         self.assertFalse(np.array_equal(first.parent_from_camera, final.parent_from_camera))
-        self.assertIsNone(self.viewer.take_request(1.5))
+        self.assertIsNone(self.viewer.take_request(1.74))
+        retry = self.viewer.take_request(1.75)
+        self.assertEqual((retry.request_id, retry.retry_of), (12, final.request_id))
+        self.assertEqual(retry.pose_version, final.pose_version)
+        np.testing.assert_array_equal(retry.parent_from_camera, final.parent_from_camera)
+        self.assertIsNone(self.viewer.take_request(2.24))
         refreshed = self.viewer.take_request(2.25)
+        self.assertEqual(refreshed.retry_of, 0)
         np.testing.assert_array_equal(refreshed.parent_from_camera, final.parent_from_camera)
+
+    def test_waits_for_the_configured_interval_before_retrying(self):
+        self.viewer = ViewerController(self.calibration, interval_ms=750, first_request_id=10)
+        self.viewer.update_trajectory('first', 1, 0, {5: pose(2)})
+        self.viewer.finish_interaction()
+        final = self.viewer.take_request(2.)
+        self.assertIsNone(self.viewer.take_request(2.5))
+        retry = self.viewer.take_request(2.75)
+        self.assertEqual(retry.retry_of, final.request_id)
+        self.assertIsNone(self.viewer.take_request(3.49))
+        self.assertEqual(self.viewer.take_request(3.5).retry_of, 0)
+
+    def test_expired_retry_uses_the_ordinary_refresh_when_the_timer_is_late(self):
+        self.viewer.finish_interaction()
+        self.viewer.take_request(2.)
+        self.assertEqual(self.viewer.take_request(3.1).retry_of, 0)
+        self.assertIsNone(self.viewer.take_request(3.6))
+
+    def test_matching_empty_view_completes_the_request(self):
+        self.viewer.finish_interaction()
+        final = self.viewer.take_request(2.)
+        self.assertTrue(self.viewer.accept_reply(self.reply(final, empty=True), 2.5))
+        self.assertIsNone(self.viewer.take_request(2.5))
+        self.assertEqual(self.viewer.take_request(3.).retry_of, 0)
+
+    def test_old_or_invalid_reply_leaves_retry_pending_and_late_final_can_display(self):
+        drag = self.viewer.take_request(2.)
+        self.viewer.zoom(1)
+        self.viewer.finish_interaction()
+        final = self.viewer.take_request(2.25)
+        self.assertTrue(self.viewer.accept_reply(self.reply(drag), 2.5))
+        self.assertFalse(self.viewer.accept_reply(self.reply(final, version=1), 2.6))
+        retry = self.viewer.take_request(2.75)
+        self.assertEqual(retry.retry_of, final.request_id)
+        self.assertTrue(self.viewer.accept_reply(self.reply(final), 2.8))
+        self.assertNotIn('Waiting', self.viewer.status_text())
+        self.assertTrue(self.viewer.accept_reply(self.reply(retry), 2.9))
+        self.assertFalse(self.viewer.accept_reply(self.reply(final), 3.))
+
+    def test_new_press_cancels_wait_before_the_pointer_moves(self):
+        self.viewer.finish_interaction()
+        self.viewer.take_request(2.)
+        self.viewer.cancel_interaction_retry()
+        self.assertIsNone(self.viewer.take_request(2.5))
+        self.viewer.pan(.1, .2)
+        self.assertEqual(self.viewer.take_request(2.6).retry_of, 0)
 
     def test_rebind_keeps_the_anchor_and_local_camera_across_a_loop(self):
         self.viewer.orbit(.06, .1)
         self.viewer.zoom(2.)
+        self.viewer.finish_interaction()
         first = self.viewer.take_request(3.0)
         self.assertTrue(self.viewer.update_trajectory('first', 2, 1, {5: pose(6, 3), 9: pose(12)}))
         self.assertEqual(self.viewer.anchor_id, 5)
@@ -54,7 +107,8 @@ class ViewerControllerTest(unittest.TestCase):
         np.testing.assert_allclose(np.linalg.inv(pose(2.1)) @ first.parent_from_camera,
                                    np.linalg.inv(pose(6.1, 3)) @ second.parent_from_camera)
         self.assertFalse(self.viewer.accept_reply(self.reply(first), 3.3))
-        self.assertTrue(self.viewer.accept_reply(self.reply(second), 3.4))
+        self.assertIsNone(self.viewer.take_request(3.75))
+        self.assertTrue(self.viewer.accept_reply(self.reply(second), 3.8))
         self.assertEqual(self.viewer.latest_frame.pose_version, 1)
 
     def test_unobserved_version_and_nonmonotonic_replies_are_dropped(self):

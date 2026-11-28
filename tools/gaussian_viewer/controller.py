@@ -1,7 +1,7 @@
 """ROS-independent request pacing and anchor-relative camera state."""
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import time
 
 import numpy as np
@@ -11,6 +11,7 @@ from .camera import OrbitCamera
 
 _MAX_TRACKED_REQUESTS = 32
 _IDLE_REFRESH_SECONDS = 1.0
+_INTERACTION_RETRY_SECONDS = .5
 
 
 @dataclass(frozen=True)
@@ -20,6 +21,7 @@ class ViewRequest:
     parent_frame: str
     parent_from_camera: np.ndarray
     sent_at: float
+    retry_of: int = 0
 
 
 @dataclass(frozen=True)
@@ -45,11 +47,14 @@ class ViewerController:
         self.pose_version = None
         self.latest_frame = None
         self.last_request = None
+        self._last_regular_sent_at = None
         self._producer = None
         self._revision = 0
         self._trajectory_error = None
         self._poses = {}
         self._dirty = False
+        self._final_view_pending = False
+        self._retry_request = None
         self._next_id = time.monotonic_ns() if first_request_id is None else first_request_id
         self._sent = OrderedDict()
 
@@ -73,6 +78,7 @@ class ViewerController:
         if restarted or self.anchor_id is None:
             self.reset()
         elif changed or not np.array_equal(old_anchor, self._poses.get(self.anchor_id)):
+            self.cancel_interaction_retry()
             self._sent.clear()
             self._dirty = True
         return True
@@ -88,26 +94,37 @@ class ViewerController:
         self.pose_version = version
         self._trajectory_error = reason
         self._poses = {}
+        self.cancel_interaction_retry()
         self._sent.clear()
         return True
 
     def orbit(self, dx, dy):
+        self.cancel_interaction_retry()
         self.camera.orbit(dx, dy)
         self._dirty = True
 
     def pan(self, dx, dy):
+        self.cancel_interaction_retry()
         K = self.calibration.K
         self.camera.pan(dx, dy, K[0, 0] / self.calibration.width, K[1, 1] / self.calibration.height)
         self._dirty = True
 
     def zoom(self, steps):
+        self.cancel_interaction_retry()
         self.camera.zoom(steps)
         self._dirty = True
 
     def finish_interaction(self):
+        self._final_view_pending = True
+        self._retry_request = None
         self._dirty = True
 
+    def cancel_interaction_retry(self):
+        self._final_view_pending = False
+        self._retry_request = None
+
     def reset(self):
+        self.cancel_interaction_retry()
         if not self._poses:
             return
         self.anchor_id = max(self._poses)
@@ -119,14 +136,26 @@ class ViewerController:
         anchor = self._poses.get(self.anchor_id)
         if anchor is None:
             return None
-        if self.last_request is not None:
-            elapsed = now - self.last_request.sent_at
-            if elapsed < self.interval_seconds or (not self._dirty and elapsed < _IDLE_REFRESH_SECONDS):
-                return None
-        parent_from_anchor = anchor @ self.calibration.body_from_camera
-        request = ViewRequest(
-            self._next_id, self.pose_version, 'map' if self.pose_version else 'odom',
-            self.camera.parent_from_camera(parent_from_anchor), now)
+        if self.last_request is not None and now - self.last_request.sent_at < self.interval_seconds:
+            return None
+        idle_due = (self._last_regular_sent_at is None or
+                    now - self._last_regular_sent_at >= _IDLE_REFRESH_SECONDS)
+        retry = self._retry_request
+        retry_due = (not idle_due and retry is not None and
+                     now - retry.sent_at >= _INTERACTION_RETRY_SECONDS)
+        if not (self._dirty or idle_due or retry_due):
+            return None
+        if retry_due:
+            request = replace(retry, request_id=self._next_id, sent_at=now, retry_of=retry.request_id)
+            self._retry_request = None
+        else:
+            parent_from_anchor = anchor @ self.calibration.body_from_camera
+            request = ViewRequest(
+                self._next_id, self.pose_version, 'map' if self.pose_version else 'odom',
+                self.camera.parent_from_camera(parent_from_anchor), now)
+            self._last_regular_sent_at = now
+            self._retry_request = request if self._final_view_pending else None
+            self._final_view_pending = False
         self._next_id += 1
         self.last_request = request
         self._dirty = False
@@ -157,6 +186,8 @@ class ViewerController:
             return False
         self.latest_frame = ViewFrame(message.request_id, message.map_sequence, message.pose_version,
                                       message.parent_frame, width, height, bytes(image.data), now - request.sent_at)
+        if self._retry_request is not None and message.request_id == self._retry_request.request_id:
+            self._retry_request = None
         while self._sent and next(iter(self._sent)) <= message.request_id:
             self._sent.popitem(last=False)
         return True
@@ -175,7 +206,8 @@ class ViewerController:
         waiting = self._dirty or latest is None or latest.pose_version != self.pose_version
         if latest is None:
             return f'Waiting for image  ·  pose {self.pose_version}'
-        if self.last_request is not None and latest.request_id < self.last_request.request_id:
+        if (self.last_request is not None and latest.request_id < self.last_request.request_id and
+                latest.request_id != self.last_request.retry_of):
             waiting = True
         status = (f'Map {latest.map_sequence}  ·  pose {latest.pose_version}  ·  '
                   f'request {latest.request_id}  ·  {latest.latency_seconds * 1000:.0f} ms')

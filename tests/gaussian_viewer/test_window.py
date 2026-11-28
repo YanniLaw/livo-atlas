@@ -46,10 +46,13 @@ class ViewerWindowTest(unittest.TestCase):
         finish = start + step
         orbit = QSignalSpy(self.window.orbit)
         pan = QSignalSpy(self.window.pan)
+        started = QSignalSpy(self.window.interaction_started)
         done = QSignalSpy(self.window.interaction_finished)
 
-        for button in (Qt.LeftButton, Qt.MiddleButton, Qt.RightButton):
+        for index, button in enumerate((Qt.LeftButton, Qt.MiddleButton, Qt.RightButton)):
             QTest.mousePress(canvas, button, pos=start)
+            self.assertEqual(len(started), index + 1)
+            self.assertEqual(len(done), index)
             QApplication.sendEvent(canvas, QMouseEvent(
                 QMouseEvent.MouseMove, QPointF(finish), Qt.NoButton, button, Qt.NoModifier))
             QTest.mouseRelease(canvas, button, pos=finish + QPoint(8, 0))
