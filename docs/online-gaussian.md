@@ -427,6 +427,11 @@ python3 tools/compare_gaussian_replays.py \
 异步训练次数可以不同。具体实测范围及源码身份见 [空间候选验证记录](p6-03c3c2a-validation.md)与
 [C3c1 验证记录](p6-03c3c1-validation.md)。
 
+## 在线自由相机
+
+虚拟相机通过 `gaussian_view/request` 提交位姿和内参，`gaussian_view` 返回实际派发
+地图版本和 RGB。启用参数、调度规则和 Noetic 配对回放见[在线自由相机](gaussian-online-free-camera.md)。
+
 ## 最终快照联合渲染
 
 `tools/3dgs_probe/render_gaussian_map.py` 只读消费已停止且 Finalize 成功的目录，

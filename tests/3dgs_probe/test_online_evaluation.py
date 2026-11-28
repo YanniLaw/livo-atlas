@@ -164,7 +164,8 @@ class OnlineEvaluationTest(HoldoutWorkerTest):
                 receipt,_ = actor._checkpoint(control_fixture('checkpoint',job=3,generation=1,submap=0,
                     asset_id='1',source_generation=content['source_generation'],content_job_id=content['content_job_id']))
                 asset = {key:receipt[key] for key in ASSET_FIELDS}
-                actor._map_committed(dict(map_sequence='1',asset_ids=['1']))
+                actor._map_committed(dict(map_sequence='1', pose_version=target['pose_version'],
+                                          asset_ids=['1']))
         actor.evaluation = OnlineEvaluation(parent,split,dict(max_output_bytes=str(16*1024*1024),min_free_disk_bytes='0'))
         blocks=[];rows=[];primary=[]
         counts=[int(receipt['gaussian_count']),int(actor.model.origin_ids.numel())]
