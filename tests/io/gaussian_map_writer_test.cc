@@ -341,6 +341,82 @@ TEST_F(GaussianMapWriterTest, ExistingTemporaryFifoIsNotOpenedOrRemoved) {
   EXPECT_FALSE(fs::exists(output_ / "map.json"));
 }
 
+TEST_F(GaussianMapWriterTest, FailureStatusSupersedesReadyPreview) {
+  WriteGaussianMapIndex(output_, snapshot_);
+  const auto original_map = Bytes(output_ / "map.json");
+  std::ofstream(output_ / "status.json")
+      << R"({"ready":1,"preview":"preview.png"})";
+  std::ofstream(output_ / "status.tmp.json") << "unfinished ordinary status";
+
+  GaussianFailureStatus failure;
+  failure.session_id = snapshot_.session_id;
+  failure.reason = "worker returned \"out of memory\"\nwhile opening \\model";
+  failure.state_sequence = 9007199254740993;
+  failure.generation = 21;
+  failure.pose_version = 7;
+  failure.last_confirmed_map_sequence = 11;
+  failure.last_confirmed_pose_version = 4;
+  WriteGaussianFailureStatus(output_, failure);
+
+  cv::FileStorage status((output_ / "status.json").string(),
+                         cv::FileStorage::READ);
+  ASSERT_TRUE(status.isOpened());
+  EXPECT_EQ(static_cast<std::string>(status["status"]), "failed");
+  EXPECT_EQ(static_cast<std::string>(status["reason"]), failure.reason);
+  EXPECT_EQ(static_cast<std::string>(status["session_id"]), failure.session_id);
+  EXPECT_EQ(static_cast<std::string>(status["state_sequence"]),
+            "9007199254740993");
+  EXPECT_EQ(static_cast<std::string>(status["generation"]), "21");
+  EXPECT_EQ(static_cast<std::string>(status["pose_version"]), "7");
+  EXPECT_EQ(static_cast<std::string>(status["last_confirmed_map_sequence"]),
+            "11");
+  EXPECT_EQ(static_cast<std::string>(status["last_confirmed_pose_version"]),
+            "4");
+  ASSERT_TRUE(status["ready"].isInt());
+  EXPECT_EQ(static_cast<int>(status["ready"]), 0);
+  ASSERT_TRUE(status["preview"].isString());
+  EXPECT_EQ(static_cast<std::string>(status["preview"]), "");
+  EXPECT_GT(static_cast<double>(status["written_at_unix_seconds"]), 0);
+  EXPECT_EQ(Bytes(output_ / "status.tmp.json"), "unfinished ordinary status");
+  EXPECT_EQ(Bytes(output_ / "map.json"), original_map);
+  EXPECT_EQ(Bytes(output_ / "states/1/marker"), "immutable asset");
+}
+
+TEST_F(GaussianMapWriterTest, FailureStatusKeepsPreviousStatusBeforeRename) {
+  temporary_name = "status.failed.tmp.json";
+  const auto destination = output_ / "status.json";
+  const std::string previous = R"({"ready":1,"preview":"preview.png"})";
+  std::ofstream(destination) << previous;
+  GaussianFailureStatus failure;
+  failure.session_id = snapshot_.session_id;
+  failure.reason = "worker disconnected";
+  failure.state_sequence = 2;
+
+  fault = Fault::kFileSync;
+  EXPECT_THROW(WriteGaussianFailureStatus(output_, failure), std::system_error);
+  fault = Fault::kNone;
+  EXPECT_EQ(Bytes(destination), previous);
+  EXPECT_FALSE(fs::exists(output_ / temporary_name));
+}
+
+TEST_F(GaussianMapWriterTest, FailureStatusSerializesMalformedDiagnostics) {
+  GaussianFailureStatus failure;
+  failure.session_id = snapshot_.session_id;
+  failure.reason = u8"{worker 预览\x01\xff\xe2\x82";
+  failure.state_sequence = 2;
+  WriteGaussianFailureStatus(output_, failure);
+
+  cv::FileStorage status((output_ / "status.json").string(),
+                         cv::FileStorage::READ);
+  ASSERT_TRUE(status.isOpened());
+  EXPECT_EQ(static_cast<std::string>(status["reason"]),
+            u8"{worker 预览\ufffd\ufffd\ufffd\ufffd");
+  EXPECT_EQ(static_cast<std::string>(status["last_confirmed_map_sequence"]),
+            "0");
+  EXPECT_EQ(static_cast<std::string>(status["last_confirmed_pose_version"]),
+            "0");
+}
+
 GaussianFinalizationResult Finalization() {
   GaussianFinalizationResult result;
   result.status = GaussianFinalizationStatus::kSucceeded;
@@ -400,6 +476,20 @@ TEST_F(GaussianMapWriterTest, FinalizationFitsMaximumContentBudget) {
   result.reason.assign(1024, '\"');
   WriteGaussianFinalizationResult(output_, result);
   EXPECT_LE(fs::file_size(output_ / "finalization.json"), 16u * 1024);
+}
+
+TEST_F(GaussianMapWriterTest, FinalizationSerializesMalformedDiagnostics) {
+  auto result = Finalization();
+  result.status = GaussianFinalizationStatus::kFailed;
+  result.target_valid = false;
+  result.reason = u8"{worker 预览\x01\xff\xe2\x82";
+  WriteGaussianFinalizationResult(output_, result);
+
+  cv::FileStorage report((output_ / "finalization.json").string(),
+                         cv::FileStorage::READ);
+  ASSERT_TRUE(report.isOpened());
+  EXPECT_EQ(static_cast<std::string>(report["reason"]),
+            u8"{worker 预览\ufffd\ufffd\ufffd\ufffd");
 }
 
 TEST_F(GaussianMapWriterTest,

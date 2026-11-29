@@ -236,6 +236,8 @@ class OnlineGaussianMapper {
   bool CanAcceptSubmapCandidate(const Command& command) const;
   bool FinalizationQuiescent() const;
   bool FinalizationRepairsComplete() const;
+  void RecordFinalizationFailure(GaussianFinalizationResult& result) const;
+  GaussianFinalizationResult FinalizeFailure() noexcept;
   void CloseSocket() noexcept;
   void HandleReply(Reply reply);
   void Dispatch();
@@ -311,9 +313,15 @@ class OnlineGaussianMapper {
   std::condition_variable condition_;
   std::optional<Command> command_;
   std::optional<Reply> reply_;
+  enum class FailureOrigin { kNone, kOwner, kWorker };
+  // The winning thread records its reason before publishing the origin.
+  std::atomic<FailureOrigin> failure_origin_{FailureOrigin::kNone};
+  std::string worker_error_;
   std::atomic<bool> stopping_{false};
   std::atomic<int> socket_fd_{-1};
   std::thread thread_;
+  // Captured from checked replies by the worker. The owner reads it after join.
+  std::shared_ptr<const GaussianMapSnapshot> last_confirmed_map_;
   // Only the worker owns and prunes these paths after creating the directory.
   std::deque<std::string> written_previews_;
   std::deque<std::string> written_renders_;

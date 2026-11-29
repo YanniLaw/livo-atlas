@@ -11,6 +11,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <glog/logging.h>
 #include <iterator>
 #include <limits>
 #include <opencv2/core/persistence.hpp>
@@ -18,12 +19,14 @@
 #include <opencv2/imgproc.hpp>
 #include <random>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
 #include "gaussian/mapper_io.h"
 #include "gaussian/wire_protocol.h"
 #include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/io/gaussian_map_writer.h"
 #include "livo_atlas/io/gaussian_render_writer.h"
 #include "livo_atlas/io/reconstruction_view.h"
 #include "mapping/pose_math.h"
@@ -131,6 +134,14 @@ void OnlineGaussianMapper::Fail(const std::string& message) noexcept {
   } catch (...) {
     // The frontend must continue even if allocating the diagnostic fails.
   }
+  auto origin = FailureOrigin::kNone;
+  if (!failure_origin_.compare_exchange_strong(origin, FailureOrigin::kOwner) &&
+      origin == FailureOrigin::kWorker) {
+    try {
+      stats_.error = worker_error_;
+    } catch (...) {
+    }
+  }
   StopEvaluation();
   submap_work_.reset();
   candidate_command_.reset();
@@ -174,6 +185,10 @@ void OnlineGaussianMapper::ObserveDelta(
 void OnlineGaussianMapper::ObserveUpdate(
     const OnlineSubmapUpdate* full, const OnlineSubmapDelta* delta) noexcept {
   if (!options_.enabled || finished_ || failed_) return;
+  if (failure_origin_ == FailureOrigin::kWorker) {
+    Fail(worker_error_);
+    return;
+  }
   if (finalization_result_) {
     Fail("Observation after Gaussian finalization admission");
     return;
@@ -185,7 +200,7 @@ void OnlineGaussianMapper::ObserveUpdate(
     const auto& keyframe = full ? full->keyframe : delta->keyframe;
     const auto& poses = full ? full->poses : delta->poses;
     const auto next = full ? poses->frontier() : delta->frontier;
-    if (next.frame_count > kMaxFrames && !options_.persist_submaps) {
+    if (next.frame_count > kMaxFrames) {
       ++stats_.resource_limited;
       Invalidate();
       Fail("Gaussian pose frontier exceeds 512 frames");
@@ -417,6 +432,10 @@ void OnlineGaussianMapper::Dispatch() {
 
 void OnlineGaussianMapper::Poll() noexcept {
   if (!options_.enabled || finished_ || failed_) return;
+  if (failure_origin_ == FailureOrigin::kWorker) {
+    Fail(worker_error_);
+    return;
+  }
   const auto start = Clock::now();
   try {
     std::optional<Reply> reply;
@@ -442,7 +461,7 @@ void OnlineGaussianMapper::Poll() noexcept {
 
 std::shared_ptr<const GaussianPreview> OnlineGaussianMapper::GetLatestPreview()
     const {
-  return ready_;
+  return failure_origin_ == FailureOrigin::kNone ? ready_ : nullptr;
 }
 
 OnlineGaussianStats OnlineGaussianMapper::GetStats() const {
@@ -502,6 +521,8 @@ void OnlineGaussianMapper::Finish() noexcept {
   }
   condition_.notify_all();
   if (thread_.joinable()) thread_.join();
+  if (!failed_ && failure_origin_ == FailureOrigin::kWorker)
+    Fail(worker_error_);
   // StopRendering only withdraws demand. A running render/publication remains
   // in flight until definitive failure or this join releases its command.
   unsaved_render_.reset();
@@ -518,7 +539,7 @@ void OnlineGaussianMapper::Finish() noexcept {
         HandleEvaluationReply(*reply_);
       } catch (const std::exception& error) {
         ++stats_.failed;
-        stats_.error = error.what();
+        if (!failed_) stats_.error = error.what();
         stats_.incomplete_shutdown = true;
       }
     }
@@ -538,7 +559,11 @@ void OnlineGaussianMapper::Finish() noexcept {
               ? (stats_.error.empty() ? "incomplete_shutdown" : stats_.error)
               : "");
     } catch (const std::exception& error) {
-      stats_.error += std::string(" Evaluation status: ") + error.what();
+      if (failed_) {
+        LOG(WARNING) << "Gaussian evaluation status failed: " << error.what();
+      } else {
+        stats_.error += std::string(" Evaluation status: ") + error.what();
+      }
       stats_.incomplete_shutdown = true;
     }
   }
@@ -564,10 +589,45 @@ void OnlineGaussianMapper::CloseSocket() noexcept {
 }
 
 void OnlineGaussianMapper::Run() noexcept {
+  GaussianFailureStatus status;
+  const auto publish_failure = [&] {
+    const auto origin = failure_origin_.load();
+    if (origin == FailureOrigin::kNone) return;
+    try {
+      const auto& reason =
+          origin == FailureOrigin::kOwner ? stats_.error : worker_error_;
+      status.session_id = session_id_;
+      status.reason = reason.empty() ? "Gaussian mapper failed" : reason;
+      if (status.state_sequence < std::numeric_limits<std::uint64_t>::max())
+        ++status.state_sequence;
+      if (last_confirmed_map_) {
+        status.last_confirmed_map_sequence = last_confirmed_map_->map_sequence;
+        status.last_confirmed_pose_version = last_confirmed_map_->pose_version;
+      }
+      WriteGaussianFailureStatus(options_.output_directory, status);
+    } catch (const std::exception& error) {
+      LOG(ERROR) << "Gaussian terminal status publication failed: "
+                 << error.what();
+    } catch (...) {
+      LOG(ERROR) << "Gaussian terminal status publication failed";
+    }
+  };
   const auto post = [this](Reply reply) {
     std::unique_lock<std::mutex> lock(mutex_);
     condition_.wait(lock, [this] { return !reply_ || stopping_; });
     if (!stopping_) reply_ = std::move(reply);
+  };
+  const auto report_error = [&](std::string_view reason, bool report) {
+    CloseSocket();
+    if (report) {
+      try {
+        worker_error_ = reason.substr(0, 1024);
+      } catch (...) {
+      }
+      auto origin = FailureOrigin::kNone;
+      failure_origin_.compare_exchange_strong(origin, FailureOrigin::kWorker);
+    }
+    publish_failure();
   };
   try {
     const auto deadline = Clock::now() + options_.connect_timeout;
@@ -615,6 +675,7 @@ void OnlineGaussianMapper::Run() noexcept {
     }
     if (stopping_) {
       CloseSocket();
+      publish_failure();
       return;
     }
     if (fd < 0)
@@ -702,9 +763,12 @@ void OnlineGaussianMapper::Run() noexcept {
       Command command;
       {
         std::unique_lock<std::mutex> lock(mutex_);
-        condition_.wait(lock,
-                        [this] { return stopping_ || command_.has_value(); });
+        // Fail() can signal without the mailbox lock. Recheck even if a stop
+        // notification lands between the predicate check and sleeping.
+        condition_.wait_for(
+            lock, 25ms, [this] { return stopping_ || command_.has_value(); });
         if (stopping_) break;
+        if (!command_) continue;
         command = std::move(*command_);
         command_.reset();
       }
@@ -733,6 +797,8 @@ void OnlineGaussianMapper::Run() noexcept {
                  command.kind != CommandKind::kSave &&
                  command.kind != CommandKind::kStatus) {
         reply = RunSubmapCommand(fd, command);
+        if (reply.kind == ReplyKind::kMapCommitted)
+          last_confirmed_map_ = command.map;
       } else if (command.kind == CommandKind::kReset) {
         GaussianMessage message;
         message.header_json = Json([&](auto& out) {
@@ -947,7 +1013,7 @@ void OnlineGaussianMapper::Run() noexcept {
             std::chrono::duration<double>(
                 std::chrono::system_clock::now().time_since_epoch())
                 .count();
-        const auto status = Json([&](auto& out) {
+        const auto status_json = Json([&](auto& out) {
           out << "session_id" << session_id_;
           Id(out, "state_sequence", command.state_sequence);
           Id(out, "generation", command.generation);
@@ -958,13 +1024,17 @@ void OnlineGaussianMapper::Run() noexcept {
               << command.preview_name;
         });
         const auto temporary = options_.output_directory / "status.tmp.json";
-        WriteFile(temporary, status);
+        WriteFile(temporary, status_json);
         fs::rename(temporary, options_.output_directory / "status.json");
+        status.state_sequence = command.state_sequence;
+        status.generation = command.generation;
+        status.pose_version = command.pose_version;
         reply.kind = ReplyKind::kStatus;
       }
       post(std::move(reply));
     }
-    if (fd >= 0) {
+    if (fd >= 0 && failure_origin_ == FailureOrigin::kNone) {
+      const bool graceful_stop = connected_ && !busy_;
       try {
         WriteGaussianMessage(
             fd,
@@ -995,17 +1065,27 @@ void OnlineGaussianMapper::Run() noexcept {
             throw std::runtime_error("Gaussian stop confirmation mismatch");
           stop_acknowledged_ = true;
         }
+      } catch (const std::exception& error) {
+        if (graceful_stop) {
+          report_error(error.what(), true);
+          return;
+        }
       } catch (...) {
+        if (graceful_stop) {
+          report_error("Unknown Gaussian stop failure", true);
+          return;
+        }
       }
     }
   } catch (const std::exception& error) {
-    CloseSocket();
-    post({ReplyKind::kError, {}, {}, error.what()});
+    report_error(error.what(), !stopping_);
+    return;
   } catch (...) {
-    CloseSocket();
-    post({ReplyKind::kError, {}, {}, "Unknown Gaussian worker failure"});
+    report_error("Unknown Gaussian worker failure", !stopping_);
+    return;
   }
   CloseSocket();
+  publish_failure();
 }
 
 }  // namespace livo_atlas

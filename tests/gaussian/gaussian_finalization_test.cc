@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -23,8 +24,24 @@
 
 namespace {
 std::atomic<bool> fail_report_sync{false}, fail_catalog_sync{false};
+std::atomic<bool> hold_status_publication{false};
+std::atomic<bool> status_publication_waiting{false};
 std::string sync_directory;
 }  // namespace
+
+// Delay the worker after it has prepared an ordinary status file.
+extern "C" int rename(const char* from, const char* to) noexcept {
+  if (hold_status_publication && std::strstr(from, "/status.tmp.json")) {
+    status_publication_waiting = true;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    while (hold_status_publication &&
+           std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+  return static_cast<int>(syscall(SYS_rename, from, to));
+}
 
 // Affect only this test's run, and only after the selected rename is visible.
 extern "C" int fsync(int fd) {
@@ -49,6 +66,7 @@ namespace livo_atlas {
 namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
+using test::Text;
 
 std::string Bytes(const fs::path& path) {
   std::ifstream stream(path, std::ios::binary);
@@ -92,9 +110,11 @@ class GaussianFinalizationTest : public testing::Test {
 
   void TearDown() override {
     cancel_ = true;
+    hold_status_publication = status_publication_waiting = false;
     if (peer_)
       peer_->hold_candidate = peer_->hold_commit = peer_->hold_checkpoint =
-          peer_->hold_map_ack = peer_->hold_empty = false;
+          peer_->hold_map_ack = peer_->hold_empty =
+              peer_->hold_map_reply = false;
     for (auto& thread : releases_)
       if (thread.joinable()) thread.join();
     fail_report_sync = fail_catalog_sync = false;
@@ -186,6 +206,45 @@ class GaussianFinalizationTest : public testing::Test {
   GaussianFinalizationResult Finalize(std::chrono::milliseconds timeout = 2s) {
     system_->Finish();
     return mapper_->Finalize(timeout);
+  }
+
+  bool ReadyStatus(std::uint64_t submap_id, std::uint64_t pose_version) {
+    const auto path = options_.output_directory / "status.json";
+    if (!fs::exists(path)) return false;
+    const cv::FileStorage status(path.string(), cv::FileStorage::READ);
+    return static_cast<int>(status["ready"]) == 1 &&
+           !Text(status["preview"]).empty() &&
+           Text(status["submap_id"]) == std::to_string(submap_id) &&
+           Text(status["pose_version"]) == std::to_string(pose_version);
+  }
+
+  void ExpectFailedStatus(const GaussianMapSnapshot& confirmed,
+                          const std::string& previous_state,
+                          const std::string& reason) {
+    const auto path = options_.output_directory / "status.json";
+    const auto deadline = std::chrono::steady_clock::now() + 8s;
+    cv::FileStorage status;
+    do {
+      status.open(path.string(), cv::FileStorage::READ);
+      if (Text(status["status"]) == "failed") break;
+      std::this_thread::sleep_for(1ms);
+    } while (std::chrono::steady_clock::now() < deadline);
+    ASSERT_EQ(Text(status["status"]), "failed");
+    EXPECT_EQ(Text(status["session_id"]), confirmed.session_id);
+    ASSERT_TRUE(status["state_sequence"].isString());
+    ASSERT_FALSE(previous_state.empty());
+    EXPECT_GT(std::stoull(Text(status["state_sequence"])),
+              std::stoull(previous_state));
+    ASSERT_FALSE(status["ready"].empty());
+    EXPECT_EQ(static_cast<int>(status["ready"]), 0);
+    ASSERT_TRUE(status["preview"].isString());
+    EXPECT_TRUE(Text(status["preview"]).empty());
+    EXPECT_EQ(Text(status["reason"]), reason);
+    EXPECT_EQ(Text(status["last_confirmed_map_sequence"]),
+              std::to_string(confirmed.map_sequence));
+    EXPECT_EQ(Text(status["last_confirmed_pose_version"]),
+              std::to_string(confirmed.pose_version));
+    EXPECT_FALSE(mapper_->GetLatestPreview());
   }
 
   void ExpectSuccess(const GaussianFinalizationResult& result,
@@ -300,6 +359,131 @@ TEST_F(GaussianFinalizationTest, CapacityKeepsMissing) {
   EXPECT_EQ(result.missing, 1u);
 }
 
+TEST_F(GaussianFinalizationTest, WorkerFailurePublishesConfirmedHistory) {
+  Populate(2);
+  Correct(false);
+  Populate(1);
+  ASSERT_TRUE(Wait([&] {
+    return ReadyStatus(1, 1) &&
+           mapper_->GetStats().map_sequence ==
+               mapper_->GetMapSnapshot()->map_sequence;
+  }));
+  const auto confirmed = mapper_->GetMapSnapshot();
+  ASSERT_GT(confirmed->map_sequence, 0u);
+  ASSERT_EQ(confirmed->pose_version, 1u);
+  ASSERT_TRUE(confirmed->entries.at(0).asset);
+  const auto asset = options_.output_directory / "states" /
+                     std::to_string(confirmed->entries.at(0).asset->asset_id) /
+                     "peer.json";
+  const auto asset_bytes = Bytes(asset);
+  ASSERT_FALSE(asset_bytes.empty());
+
+  const auto status_path = options_.output_directory / "status.json";
+  const cv::FileStorage ready(status_path.string(), cv::FileStorage::READ);
+  const int prior_acknowledgements = peer_->acknowledgements;
+  peer_->hold_map_reply = true;
+  Correct(false);
+  ASSERT_TRUE(
+      Wait([&] { return peer_->acknowledgements > prior_acknowledgements; }));
+  const auto map_path = options_.output_directory / "map.json";
+  const auto map_bytes = Bytes(map_path);
+  ASSERT_FALSE(map_bytes.empty());
+  const cv::FileStorage newer_map(
+      map_bytes, cv::FileStorage::READ | cv::FileStorage::MEMORY);
+  EXPECT_GT(std::stoull(Text(newer_map["map_sequence"])),
+            confirmed->map_sequence);
+  EXPECT_EQ(Text(newer_map["pose_version"]), "2");
+  peer_->fail_map_ack = true;
+  peer_->hold_map_reply = false;
+
+  const std::string reason = "Gaussian worker error: resource_limit";
+  ExpectFailedStatus(*confirmed, Text(ready["state_sequence"]), reason);
+  // The worker writes terminal status before the owner next consumes a reply.
+  // A concurrent source error must preserve the already reported failure.
+  mapper_->Observe(OnlineSubmapUpdate{});
+  ASSERT_TRUE(Wait([&] { return mapper_->GetStats().failed == 1; }));
+  EXPECT_EQ(mapper_->GetStats().error, reason);
+  EXPECT_EQ(Bytes(map_path), map_bytes);
+  EXPECT_EQ(Bytes(asset), asset_bytes);
+
+  const auto report_path = options_.output_directory / "finalization.json";
+  EXPECT_EQ(mapper_->Finalize(2s).reason, "source_not_finished");
+  EXPECT_FALSE(fs::exists(report_path));
+  Append(false);
+  const auto result = Finalize();
+  EXPECT_EQ(system_->GetKeyframeReadView().frame_count(), 4u);
+  EXPECT_EQ(result.status, GaussianFinalizationStatus::kFailed);
+  EXPECT_FALSE(result.target_valid);
+  EXPECT_EQ(result.reason, reason);
+  EXPECT_EQ(result.map_sequence, confirmed->map_sequence);
+  EXPECT_EQ(result.pose_version, confirmed->pose_version);
+  ASSERT_TRUE(result.report_persisted) << result.report_error;
+  const auto report_bytes = Bytes(report_path);
+  const cv::FileStorage report(report_bytes,
+                               cv::FileStorage::READ | cv::FileStorage::MEMORY);
+  EXPECT_EQ(Text(report["session_id"]), confirmed->session_id);
+  EXPECT_EQ(Text(report["status"]), "failed");
+  EXPECT_EQ(Text(report["reason"]), reason);
+  ASSERT_FALSE(report["target_valid"].empty());
+  EXPECT_EQ(static_cast<int>(report["target_valid"]), 0);
+  EXPECT_EQ(Text(report["map_sequence"]),
+            std::to_string(confirmed->map_sequence));
+  EXPECT_EQ(Text(report["pose_version"]),
+            std::to_string(confirmed->pose_version));
+
+  const auto status_bytes = Bytes(status_path);
+  const auto repeated = mapper_->Finalize(1ms);
+  EXPECT_EQ(repeated.status, result.status);
+  EXPECT_EQ(repeated.reason, result.reason);
+  EXPECT_EQ(repeated.map_sequence, result.map_sequence);
+  EXPECT_EQ(repeated.pose_version, result.pose_version);
+  EXPECT_TRUE(repeated.report_persisted);
+  EXPECT_EQ(Bytes(report_path), report_bytes);
+  EXPECT_EQ(Bytes(status_path), status_bytes);
+  EXPECT_EQ(Bytes(map_path), map_bytes);
+  EXPECT_EQ(Bytes(asset), asset_bytes);
+}
+
+TEST_F(GaussianFinalizationTest, FrameCapacityRevokesReadyStatus) {
+  Populate(1);
+  ASSERT_TRUE(Wait([&] { return ReadyStatus(0, 0); }));
+  for (int frame = 1; frame < 512; ++frame) Append(false);
+  EXPECT_EQ(mapper_->GetStats().resource_limited, 0u);
+  EXPECT_EQ(mapper_->GetStats().failed, 0u);
+
+  // Let the worker finish its regular status write after the capacity fault.
+  hold_status_publication = true;
+  ASSERT_TRUE(Wait([&] { return status_publication_waiting.load(); }));
+  EXPECT_TRUE(ReadyStatus(0, 0));
+  const auto temporary_status = options_.output_directory / "status.tmp.json";
+  const cv::FileStorage regular(temporary_status.string(),
+                                cv::FileStorage::READ);
+  ASSERT_TRUE(regular.isOpened());
+  const auto confirmed = mapper_->GetMapSnapshot();
+  ASSERT_EQ(confirmed->frame_count, 512u);
+  ASSERT_EQ(mapper_->GetStats().map_sequence, confirmed->map_sequence);
+  const auto map_path = options_.output_directory / "map.json";
+  const auto map_bytes = Bytes(map_path);
+  ASSERT_FALSE(map_bytes.empty());
+  Append(false);
+  hold_status_publication = false;
+
+  const std::string reason = "Gaussian pose frontier exceeds 512 frames";
+  EXPECT_EQ(mapper_->GetStats().failed, 1u);
+  EXPECT_EQ(mapper_->GetStats().resource_limited, 1u);
+  EXPECT_EQ(mapper_->GetStats().error, reason);
+  ExpectFailedStatus(*confirmed, Text(regular["state_sequence"]), reason);
+  EXPECT_EQ(Bytes(map_path), map_bytes);
+  EXPECT_EQ(system_->GetKeyframeReadView().frame_count(), 513u);
+  const auto result = Finalize();
+  EXPECT_EQ(result.status, GaussianFinalizationStatus::kFailed);
+  EXPECT_FALSE(result.target_valid);
+  EXPECT_EQ(result.reason, reason);
+  EXPECT_EQ(result.map_sequence, confirmed->map_sequence);
+  EXPECT_TRUE(result.report_persisted) << result.report_error;
+  EXPECT_EQ(Bytes(map_path), map_bytes);
+}
+
 TEST_F(GaussianFinalizationTest, RepeatedFinalizeDoesNotRetrain) {
   Populate(2);
   Correct();
@@ -388,6 +572,7 @@ TEST_F(GaussianFinalizationTest, FrozenTargetMismatchCannotSucceed) {
   EXPECT_EQ(invalid.status, GaussianFinalizationStatus::kFailed);
   EXPECT_FALSE(invalid.target_valid);
   EXPECT_EQ(mapper_->GetStats().failed, 0u);
+  EXPECT_FALSE(fs::exists(options_.output_directory / "finalization.json"));
   for (const auto& update : delayed_) mapper_->Observe(update);
   ExpectSuccess(mapper_->Finalize(2s), 0);
 }
@@ -507,6 +692,9 @@ TEST_F(GaussianFinalizationTest, WrongStopCannotSucceed) {
   peer_->wrong_stop = true;
   const auto result = Finalize();
   EXPECT_EQ(result.status, GaussianFinalizationStatus::kFailed);
+  EXPECT_EQ(result.reason, "Gaussian stop confirmation mismatch");
+  EXPECT_FALSE(result.target_valid);
+  EXPECT_TRUE(result.report_persisted) << result.report_error;
   EXPECT_FALSE(result.worker_stopped);
   EXPECT_TRUE(mapper_->GetStats().incomplete_shutdown);
 }

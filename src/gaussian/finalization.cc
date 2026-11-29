@@ -30,6 +30,20 @@ GaussianFinalizationCounters Counters(const OnlineGaussianStats& stats) {
           stats.checkpoints};
 }
 
+void PublishFinalization(const std::filesystem::path& directory,
+                         GaussianFinalizationResult& result) {
+  try {
+    WriteGaussianFinalizationResult(directory, result);
+    result.report_persisted = true;
+  } catch (const GaussianMapCommitUncertainError&) {
+    result.report_error = "commit_uncertain";
+  } catch (const std::exception& error) {
+    result.report_error = std::string(error.what()).substr(0, 1024);
+  } catch (...) {
+    result.report_error = "report_publication_failed";
+  }
+}
+
 }  // namespace
 
 bool OnlineGaussianMapper::CanAcceptSubmapCandidate(
@@ -71,6 +85,61 @@ bool OnlineGaussianMapper::FinalizationRepairsComplete() const {
   return true;
 }
 
+void OnlineGaussianMapper::RecordFinalizationFailure(
+    GaussianFinalizationResult& result) const {
+  result.status = GaussianFinalizationStatus::kFailed;
+  result.reason =
+      stats_.error.empty() ? "Gaussian mapper failed" : stats_.error;
+  result.target_valid = false;
+  result.eligible_set_frozen = false;
+  result.durable = false;
+  result.eligible_submap_ids.clear();
+
+  // A visible map write can be newer than the last validated acknowledgement.
+  const auto& map = last_confirmed_map_;
+  result.map_sequence = map ? map->map_sequence : 0;
+  result.pose_version = map ? map->pose_version : 0;
+  result.frame_count = map ? map->frame_count : 0;
+  result.optimized_frame_count = map ? map->optimized_frame_count : 0;
+  result.parent_frame = map ? map->parent_frame : PoseFrame::kOdom;
+  result.current = result.missing = result.needs_rebuild = result.dirty = 0;
+  result.asset_ids.clear();
+  if (!map) return;
+  for (const auto& entry : map->entries) {
+    result.missing += entry.availability == GaussianAvailability::kMissing;
+    result.current += entry.availability == GaussianAvailability::kCurrent;
+    result.needs_rebuild +=
+        entry.availability == GaussianAvailability::kNeedsRebuild;
+    result.dirty += entry.dirty;
+    if (entry.asset) result.asset_ids.push_back(entry.asset->asset_id);
+  }
+  std::sort(result.asset_ids.begin(), result.asset_ids.end());
+}
+
+GaussianFinalizationResult OnlineGaussianMapper::FinalizeFailure() noexcept {
+  const auto started = Clock::now();
+  finalization_result_.emplace();
+  auto& result = *finalization_result_;
+  result.session_id = session_id_;
+  result.before = Counters(stats_);
+  Finish();
+  result.after = Counters(stats_);
+  result.worker_stopped = stop_acknowledged_;
+  result.elapsed_seconds = result.shutdown_seconds =
+      std::chrono::duration<double>(Clock::now() - started).count();
+  try {
+    RecordFinalizationFailure(result);
+    PublishFinalization(options_.output_directory, result);
+  } catch (const std::exception& error) {
+    result.report_error = std::string(error.what()).substr(0, 1024);
+  } catch (...) {
+    result.report_error = "report_publication_failed";
+  }
+  result.total_seconds =
+      std::chrono::duration<double>(Clock::now() - started).count();
+  return result;
+}
+
 GaussianFinalizationResult OnlineGaussianMapper::Finalize(
     std::chrono::milliseconds timeout) noexcept {
   if (finalization_result_ && finished_) return *finalization_result_;
@@ -98,6 +167,9 @@ GaussianFinalizationResult OnlineGaussianMapper::Finalize(
       rejected.reason = "source_not_finished";
       return rejected;
     }
+    if (!failed_ && failure_origin_ == FailureOrigin::kWorker)
+      Fail(worker_error_);
+    if (failed_) return FinalizeFailure();
     const auto final = system_.GetPoseSnapshot();
     const auto map = map_index_.Snapshot();
     if (!SamePoses(*final, *map_index_.GetPoseSnapshot()) ||
@@ -196,6 +268,13 @@ GaussianFinalizationResult OnlineGaussianMapper::Finalize(
   result.after = Counters(stats_);
   result.worker_stopped = stop_acknowledged_;
   try {
+    if (failed_) {
+      RecordFinalizationFailure(result);
+      PublishFinalization(options_.output_directory, result);
+      result.total_seconds =
+          std::chrono::duration<double>(Clock::now() - started).count();
+      return result;
+    }
     const auto map = map_index_.Snapshot();
     result.map_sequence = acknowledged_map_;
     result.durable = map.map_sequence == acknowledged_map_ &&
@@ -217,7 +296,7 @@ GaussianFinalizationResult OnlineGaussianMapper::Finalize(
         repaired = false;
     }
     std::sort(result.asset_ids.begin(), result.asset_ids.end());
-    if (failed_ || stats_.incomplete_shutdown || !result.worker_stopped ||
+    if (stats_.incomplete_shutdown || !result.worker_stopped ||
         !result.durable) {
       result.status = GaussianFinalizationStatus::kFailed;
       result.reason =
@@ -231,10 +310,7 @@ GaussianFinalizationResult OnlineGaussianMapper::Finalize(
     } else {
       result.reason = "content_not_current";
     }
-    WriteGaussianFinalizationResult(options_.output_directory, result);
-    result.report_persisted = true;
-  } catch (const GaussianMapCommitUncertainError&) {
-    result.report_error = "commit_uncertain";
+    PublishFinalization(options_.output_directory, result);
   } catch (const std::exception& error) {
     result.report_error = std::string(error.what()).substr(0, 1024);
   } catch (...) {

@@ -725,6 +725,39 @@ TEST_F(OnlineGaussianMapperTest,
   EXPECT_TRUE(caught_up);
 }
 
+TEST_F(OnlineGaussianMapperTest, FailureStatusFollowsAnInFlightStatusWrite) {
+  Start();
+  const auto fifo = options_.output_directory / "status.tmp.json";
+  ASSERT_EQ(mkfifo(fifo.c_str(), 0600), 0);
+  Observe(0);
+  EXPECT_TRUE(Wait([&] { return peer_->resets() >= 1; }));
+  // Use the same blocked status write as the generation test above.
+  for (int i = 0; i < 30; ++i) {
+    mapper_->Poll();
+    std::this_thread::sleep_for(1ms);
+  }
+  auto poses = std::make_shared<PoseSnapshot>();
+  poses->frame_count = 513;
+  mapper_->Observe({{}, {}, poses, {}});
+  const int unblock = open(fifo.c_str(), O_RDWR | O_NONBLOCK);
+  ASSERT_GE(unblock, 0);
+  const bool reported = Wait([&] {
+    const auto path = options_.output_directory / "status.json";
+    if (!fs::is_regular_file(path)) return false;
+    cv::FileStorage status(
+        path.string(), cv::FileStorage::READ | cv::FileStorage::FORMAT_JSON);
+    if (!status.isOpened() || String(status["status"]) != "failed")
+      return false;
+    EXPECT_EQ(static_cast<int>(status["ready"]), 0);
+    EXPECT_TRUE(String(status["preview"]).empty());
+    EXPECT_EQ(String(status["last_confirmed_map_sequence"]), "0");
+    EXPECT_EQ(String(status["reason"]), mapper_->GetStats().error);
+    return true;
+  });
+  close(unblock);
+  EXPECT_TRUE(reported);
+}
+
 TEST_F(OnlineGaussianMapperTest, RealPythonWorkerConfirmsAndResetsGpuModel) {
   const char* socket = std::getenv("LIVO_REAL_GAUSSIAN_SOCKET");
   const char* output = std::getenv("LIVO_REAL_GAUSSIAN_OUTPUT");

@@ -7,10 +7,12 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <opencv2/core.hpp>
 #include <set>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -21,8 +23,17 @@ namespace livo_atlas {
 namespace {
 namespace fs = std::filesystem;
 
+constexpr std::size_t kMaxReasonBytes = 1024;
+
 void Require(bool condition, const char* message) {
   if (!condition) throw std::invalid_argument(message);
+}
+
+bool ValidSessionId(std::string_view session) {
+  return session.size() == 32 &&
+         std::all_of(session.begin(), session.end(), [](char c) {
+           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+         });
 }
 
 const char* Availability(GaussianAvailability value) {
@@ -73,12 +84,8 @@ void Coverage(const GaussianTarget& source,
 void Validate(const GaussianMapSnapshot& snapshot) {
   const auto& session = snapshot.session_id;
   Require(
-      session.size() == 32 &&
-          std::all_of(session.begin(), session.end(),
-                      [](char c) {
-                        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-                      }) &&
-          snapshot.map_sequence > 0 && snapshot.frame_count <= 512 &&
+      ValidSessionId(session) && snapshot.map_sequence > 0 &&
+          snapshot.frame_count <= 512 &&
           snapshot.entries.size() <= 512 &&
           snapshot.optimized_frame_count <= snapshot.frame_count &&
           (snapshot.pose_version ? snapshot.parent_frame == PoseFrame::kMap &&
@@ -234,6 +241,45 @@ std::string CompactJson(std::string value) {
   return value;
 }
 
+std::size_t Utf8CharacterLength(std::string_view value) {
+  const auto first = static_cast<unsigned char>(value.front());
+  if (first < 0x80) return 1;
+  if (first < 0xc2 || first > 0xf4) return 0;
+
+  const std::size_t length = first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+  if (value.size() < length) return 0;
+  const auto second = static_cast<unsigned char>(value[1]);
+  if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second >= 0xa0) ||
+      (first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90)) {
+    return 0;
+  }
+
+  for (std::size_t i = 1; i < length; ++i) {
+    if ((static_cast<unsigned char>(value[i]) & 0xc0) != 0x80) return 0;
+  }
+  return length;
+}
+
+std::string JsonDiagnostic(std::string_view value) {
+  std::string result;
+  result.reserve(value.size());
+  while (!value.empty()) {
+    const auto length = Utf8CharacterLength(value);
+    // OpenCV leaves malformed UTF-8 and some ASCII controls unescaped.
+    if (length == 0 ||
+        (length == 1 && value.front() < ' ' &&
+         std::string_view("\b\t\n\f\r").find(value.front()) ==
+             std::string_view::npos)) {
+      result += "\xef\xbf\xbd";
+      value.remove_prefix(1);
+    } else {
+      result.append(value.substr(0, length));
+      value.remove_prefix(length);
+    }
+  }
+  return result;
+}
+
 std::string Serialize(const GaussianMapSnapshot& snapshot) {
   Validate(snapshot);
   cv::FileStorage json("", cv::FileStorage::WRITE | cv::FileStorage::MEMORY |
@@ -301,6 +347,31 @@ std::string Serialize(const GaussianMapSnapshot& snapshot) {
   return result;
 }
 
+std::string SerializeFailureStatus(const GaussianFailureStatus& status) {
+  Require(ValidSessionId(status.session_id) && status.state_sequence > 0 &&
+              status.reason.size() <= kMaxReasonBytes &&
+              (status.last_confirmed_map_sequence > 0 ||
+               status.last_confirmed_pose_version == 0),
+          "Invalid Gaussian failure status metadata");
+
+  cv::FileStorage json(".json", cv::FileStorage::WRITE |
+                                    cv::FileStorage::MEMORY |
+                                    cv::FileStorage::FORMAT_JSON);
+  json << "session_id" << status.session_id;
+  Id(json, "state_sequence", status.state_sequence);
+  Id(json, "generation", status.generation);
+  Id(json, "pose_version", status.pose_version);
+  const auto now = std::chrono::duration<double>(
+                       std::chrono::system_clock::now().time_since_epoch())
+                       .count();
+  json << "written_at_unix_seconds" << now << "ready" << 0 << "preview" << ""
+       << "status" << "failed";
+  json.write("reason", JsonDiagnostic(status.reason));
+  Id(json, "last_confirmed_map_sequence", status.last_confirmed_map_sequence);
+  Id(json, "last_confirmed_pose_version", status.last_confirmed_pose_version);
+  return json.releaseAndGetString();
+}
+
 void SystemError(const char* operation) {
   throw std::system_error(errno, std::generic_category(), operation);
 }
@@ -348,12 +419,8 @@ std::string SerializeFinalization(const GaussianFinalizationResult& r) {
            std::adjacent_find(ids.begin(), ids.end()) == ids.end();
   };
   Require(
-      r.session_id.size() == 32 &&
-          std::all_of(r.session_id.begin(), r.session_id.end(),
-                      [](char c) {
-                        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-                      }) &&
-          r.reason.size() <= 1024 && r.reason.find('\0') == std::string::npos &&
+      ValidSessionId(r.session_id) && r.reason.size() <= kMaxReasonBytes &&
+          r.reason.find('\0') == std::string::npos &&
           r.frame_count <= 512 && r.optimized_frame_count <= r.frame_count &&
           ((r.pose_version == 0 && r.parent_frame == PoseFrame::kOdom &&
             r.optimized_frame_count == 0) ||
@@ -393,8 +460,8 @@ std::string SerializeFinalization(const GaussianFinalizationResult& r) {
                                     cv::FileStorage::FORMAT_JSON);
   json << "schema" << 1 << "kind"
        << "livo_atlas.gaussian_finalization"
-       << "session_id" << r.session_id << "status" << status << "reason"
-       << r.reason;
+       << "session_id" << r.session_id << "status" << status;
+  json.write("reason", JsonDiagnostic(r.reason));
   Id(json, "pose_version", r.pose_version);
   Id(json, "frame_count", r.frame_count);
   Id(json, "optimized_frame_count", r.optimized_frame_count);
@@ -423,10 +490,10 @@ std::string SerializeFinalization(const GaussianFinalizationResult& r) {
 }
 
 void Publish(const fs::path& output, const std::string& stem,
-             const std::string& data) {
+             const std::string& temporary_name, const std::string& data) {
   Require(fs::is_directory(fs::symlink_status(output)),
           "Gaussian output must be an existing real directory");
-  const auto temporary = output / (stem + ".tmp.json");
+  const auto temporary = output / temporary_name;
   const auto destination = output / (stem + ".json");
   int fd = open(temporary.c_str(),
                 O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
@@ -470,12 +537,19 @@ void Publish(const fs::path& output, const std::string& stem,
 
 void WriteGaussianMapIndex(const fs::path& output,
                            const GaussianMapSnapshot& snapshot) {
-  Publish(output, "map", Serialize(snapshot));
+  Publish(output, "map", "map.tmp.json", Serialize(snapshot));
+}
+
+void WriteGaussianFailureStatus(const fs::path& output,
+                                const GaussianFailureStatus& status) {
+  Publish(output, "status", "status.failed.tmp.json",
+          SerializeFailureStatus(status));
 }
 
 void WriteGaussianFinalizationResult(const fs::path& output,
                                      const GaussianFinalizationResult& result) {
-  Publish(output, "finalization", SerializeFinalization(result));
+  Publish(output, "finalization", "finalization.tmp.json",
+          SerializeFinalization(result));
 }
 
 }  // namespace livo_atlas
