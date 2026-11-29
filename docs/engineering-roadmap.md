@@ -87,11 +87,15 @@ C4c 对照基准为 `2318335`。该阶段已用 Noetic 跑通几何回环、在�
 | 画质和几何一致性 | 从留出视角定位空洞、重影和跨块接缝。测得有效密度不足时，试验定额内增密与裁剪，同时核对共同深度误差、显存和训练延迟 |
 | 跨场景与真值复验 | 有合适数据时补测不同光照、动态物体及重访。使用有真值的路线评估轨迹误差、回环误检和留出视角画质 |
 | Humble GPU 全链路 | 已完成本机共用 worker 的完整 bag 训练、回环修正、ROS2 接收及封口，[记录](gpu-slam-validation.md)包含复现步骤；[正常退出通知](graceful-shutdown-validation.md)也已验证，后续补其他电脑复验 |
-| 长时地图与续建 | [终态报告](superpowers/plans/2026-11-29-gaussian-failure-publication.md)记录故障和历史前沿。[按需读取](superpowers/plans/2026-11-29-gaussian-catalog.md)、[跨进程续训](superpowers/plans/2026-11-29-gaussian-resume.md)和[历史位姿重绑](superpowers/plans/2026-11-29-gaussian-rebinding.md)已用 CBD 验证。[真实回环重访](superpowers/plans/2026-11-29-gaussian-revisit.md)、[历史双块](superpowers/plans/2026-11-29-gaussian-revisit-pair.md)和[深度约束选块](superpowers/plans/2026-11-30-gaussian-revisit-depth.md)对照了覆盖、深度与读取量。Retail 的两段重访沿用 CBD 规则，实测逐帧切换的误差收益和读取代价。后续接入会话续建。[Retail 复验](superpowers/plans/2026-11-30-gaussian-revisit-retail.md) |
+| 长时地图与续建 | [终态报告](superpowers/plans/2026-11-29-gaussian-failure-publication.md)记录故障和历史前沿。[按需读取](superpowers/plans/2026-11-29-gaussian-catalog.md)、[跨进程续训](superpowers/plans/2026-11-29-gaussian-resume.md)和[历史位姿重绑](superpowers/plans/2026-11-29-gaussian-rebinding.md)已用 CBD 验证。[真实回环重访](superpowers/plans/2026-11-29-gaussian-revisit.md)、[历史双块](superpowers/plans/2026-11-29-gaussian-revisit-pair.md)和[深度约束选块](superpowers/plans/2026-11-30-gaussian-revisit-depth.md)对照了覆盖、深度与读取量。Retail 的两段重访沿用 CBD 规则，实测逐帧切换的误差收益和读取代价。[Retail 复验](superpowers/plans/2026-11-30-gaussian-revisit-retail.md) |
 | P6-04 高斯辅助定位 | 先记录基于确认地图的位姿诊断，再用有真值的退化场景对照收益，结合已有视觉量测的相关性考虑估计器接入 |
 
 历史查询及已验证快照的选中块渲染可按需读取高斯参数。CBD 和 Retail 的三段深度选块查询
 打开训练观测文件的次数为零，资产读取返回量降低约 98.85%。[轻量渲染读取](superpowers/plans/2026-11-30-gaussian-render-loading.md)
+
+CBD 完整回放验证了在同一 SLAM 会话内更换 Gaussian worker。原节点在交接期间持续估计，
+新 worker 以原会话的确认前沿继续渲染、训练和持久化。整个 LivoSystem 从档案续建还需要恢复
+前端和位姿图。[同一会话的 worker 断点恢复](superpowers/plans/2026-11-30-gaussian-worker-restart.md)
 
 在线留出和自由视角查看可以共享一个指定相机的渲染入口。地图质量优化按留出结果选定首个问题。
 [在线 Gaussian 边界](online-gaussian.md) · [C4b 留出结果](p6-03c4b-validation.md) ·
