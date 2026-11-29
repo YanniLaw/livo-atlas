@@ -83,6 +83,51 @@ class GaussianStateTest(unittest.TestCase):
         self.assertEqual({p.name for p in self.output.iterdir()},
                          {"manifest.json", "gaussians.npz", "observations.npz"})
 
+    def test_parameter_read_uses_manifest_without_opening_observations(self):
+        self.saved()
+        observations = self.output / "observations.npz"
+        damaged = bytearray(observations.read_bytes())
+        damaged[0] ^= 1
+        observations.write_bytes(damaged)
+        with self.assertRaisesRegex(ValueError, "digest"):
+            read_state(self.output)
+
+        open_file = gaussian_state._open_file
+
+        def open_parameter_files(path, maximum):
+            self.assertNotEqual(path, observations)
+            return open_file(path, maximum)
+
+        manifest_digest = hashlib.sha256((self.output / "manifest.json").read_bytes()).hexdigest()
+        with mock.patch.object(gaussian_state, "_open_file", side_effect=open_parameter_files):
+            restored = gaussian_state.read_parameters(self.output,
+                                                      expected_manifest_sha256=manifest_digest)
+        self.assertEqual(restored.metadata, self.state.metadata)
+        self.assertEqual(restored.retained_frame_ids, (0, 1))
+        np.testing.assert_array_equal(restored.origin_ids, self.state.origin_ids)
+        for name, array in restored.parameters.items():
+            self.assertTrue(array.flags.owndata)
+            np.testing.assert_array_equal(array, self.state.parameters[name])
+
+    def test_parameter_read_validates_manifest_payload_and_shapes(self):
+        self.saved()
+        with self.assertRaisesRegex(ValueError, "manifest.*digest"):
+            gaussian_state.read_parameters(self.output, expected_manifest_sha256="0" * 64)
+
+        path = self.output / "gaussians.npz"
+        original = path.read_bytes()
+        path.write_bytes(original[:-1])
+        with self.assertRaisesRegex(ValueError, "size or digest"):
+            gaussian_state.read_parameters(self.output)
+        path.write_bytes(original)
+
+        payload = io.BytesIO()
+        np.save(payload, np.ones((2, 4), dtype="<f4"), allow_pickle=False)
+        self.replace_archive(lambda entries: [(name, payload.getvalue() if name == "quats.npy" else data)
+                                               for name, data in entries])
+        with self.assertRaisesRegex(ValueError, "normalized"):
+            gaussian_state.read_parameters(self.output)
+
     def test_cpu_read_does_not_import_torch(self):
         self.saved()
         script = """

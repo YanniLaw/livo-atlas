@@ -90,6 +90,9 @@ C4c 对照基准为 `2318335`。该阶段已用 Noetic 跑通几何回环、在�
 | 长时地图与续建 | [终态报告](superpowers/plans/2026-11-29-gaussian-failure-publication.md)记录故障和历史前沿。[按需读取](superpowers/plans/2026-11-29-gaussian-catalog.md)、[跨进程续训](superpowers/plans/2026-11-29-gaussian-resume.md)和[历史位姿重绑](superpowers/plans/2026-11-29-gaussian-rebinding.md)已用 CBD 验证。[真实回环重访](superpowers/plans/2026-11-29-gaussian-revisit.md)、[历史双块](superpowers/plans/2026-11-29-gaussian-revisit-pair.md)和[深度约束选块](superpowers/plans/2026-11-30-gaussian-revisit-depth.md)对照了覆盖、深度与读取量。Retail 的两段重访沿用 CBD 规则，实测逐帧切换的误差收益和读取代价。后续接入会话续建。[Retail 复验](superpowers/plans/2026-11-30-gaussian-revisit-retail.md) |
 | P6-04 高斯辅助定位 | 先记录基于确认地图的位姿诊断，再用有真值的退化场景对照收益，结合已有视觉量测的相关性考虑估计器接入 |
 
+历史查询及已验证快照的选中块渲染可按需读取高斯参数。CBD 和 Retail 的三段深度选块查询
+打开训练观测文件的次数为零，资产读取返回量降低约 98.85%。[轻量渲染读取](superpowers/plans/2026-11-30-gaussian-render-loading.md)
+
 在线留出和自由视角查看可以共享一个指定相机的渲染入口。地图质量优化按留出结果选定首个问题。
 [在线 Gaussian 边界](online-gaussian.md) · [C4b 留出结果](p6-03c4b-validation.md) ·
 [阶段路线](superpowers/specs/2026-11-08-online-submaps-design.md#p6-01-之后的阶段路线)

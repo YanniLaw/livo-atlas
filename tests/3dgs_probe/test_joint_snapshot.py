@@ -13,6 +13,7 @@ import numpy as np
 import yaml
 
 import gaussian_map
+import gaussian_state
 import joint_renderer
 from joint_fixtures import make_snapshot, pose, rigid_update
 from joint_renderer import load_snapshot, load_block, verify_snapshot
@@ -54,6 +55,21 @@ class JointSnapshotTest(unittest.TestCase):
         self.assertEqual(block[0],0)
         self.assertEqual(set(block[1]),{'means','quats','log_scales','color_logits','opacity_logits'})
         np.testing.assert_allclose(block[2],pose(1,-3,3,True),atol=1e-12)
+
+    def test_render_block_reloads_parameters_without_opening_observations(self):
+        snapshot = self.load()
+        expected = gaussian_state.read_state(self.directory / 'states/2').parameters
+
+        with mock.patch.object(gaussian_state, '_open_file', wraps=gaussian_state._open_file) as opened:
+            submap_id, parameters, _ = load_block(snapshot, 1)
+
+        archives = [Path(call.args[0]) for call in opened.call_args_list
+                    if Path(call.args[0]).suffix == '.npz']
+        self.assertEqual(archives, [self.directory / 'states/2/gaussians.npz'])
+        self.assertEqual(submap_id, 1)
+        self.assertEqual(parameters.keys(), expected.keys())
+        for name, values in expected.items():
+            np.testing.assert_array_equal(parameters[name], values)
 
     def test_only_one_full_state_survives_each_validation_read(self):
         prior=[]

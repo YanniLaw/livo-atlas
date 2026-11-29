@@ -15,6 +15,7 @@ from unittest import mock
 import numpy as np
 import yaml
 
+import gaussian_catalog
 from gaussian_catalog import load_submap, open_catalog
 from gaussian_map import _materialize_poses
 from gaussian_state import read_state, write_state
@@ -89,6 +90,20 @@ class GaussianCatalogTest(unittest.TestCase):
         np.testing.assert_array_equal(state.parameters['means'], [[0, 0, 4], [1, 0, 4]])
         self.assertTrue(state.parameters['means'].flags.owndata)
         self.assertTrue(state.views[0]['rgb'].flags.owndata)
+
+    def test_parameter_load_reads_only_the_selected_gaussian_archive(self):
+        rigid_update(self.directory, self.keyframes)
+        catalog = open_catalog(self.directory, self.keyframes)
+        expected_entry, full_state = load_submap(catalog, 1)
+
+        with _track_payload_opens() as opens:
+            entry, parameters = gaussian_catalog.load_submap_parameters(catalog, 1)
+
+        self.assertEqual(set(opens), {self.directory / 'states/2/gaussians.npz'})
+        self.assertEqual(entry, expected_entry)
+        self.assertEqual(parameters.keys(), full_state.parameters.keys())
+        for name, values in full_state.parameters.items():
+            np.testing.assert_array_equal(parameters[name], values)
 
     def test_failed_catalog_uses_recorded_prefix_and_membership_revision(self):
         rigid_update(self.directory, self.keyframes)
@@ -220,9 +235,11 @@ class GaussianCatalogTest(unittest.TestCase):
         archive.write_bytes(payload)
 
         catalog = open_catalog(self.directory, self.keyframes)
-        self.assertEqual(load_submap(catalog, 0)[0].asset_id, 1)
-        with self.assertRaisesRegex(ValueError, '(?i)digest'):
-            load_submap(catalog, 1)
+        for load in (load_submap, gaussian_catalog.load_submap_parameters):
+            with self.subTest(loader=load.__name__):
+                self.assertEqual(load(catalog, 0)[0].asset_id, 1)
+                with self.assertRaisesRegex(ValueError, '(?i)digest'):
+                    load(catalog, 1)
 
     def test_load_rejects_a_replaced_selected_manifest(self):
         catalog = open_catalog(self.directory, self.keyframes)
@@ -231,8 +248,9 @@ class GaussianCatalogTest(unittest.TestCase):
         self.assertIn(b'"test"', original)
         manifest.write_bytes(original.replace(b'"test"', b'"xxxx"', 1))
 
-        with self.assertRaises((ValueError, OSError)):
-            load_submap(catalog, 1)
+        for load in (load_submap, gaussian_catalog.load_submap_parameters):
+            with self.subTest(loader=load.__name__), self.assertRaisesRegex(ValueError, 'manifest.*digest'):
+                load(catalog, 1)
 
     def test_load_rejects_a_newer_coherent_map_than_the_open_catalog(self):
         catalog = open_catalog(self.directory, self.keyframes)
@@ -243,6 +261,8 @@ class GaussianCatalogTest(unittest.TestCase):
         with _track_payload_opens() as opens:
             with self.assertRaises((ValueError, OSError)):
                 load_submap(catalog, 0)
+            with self.assertRaises((ValueError, OSError)):
+                gaussian_catalog.load_submap_parameters(catalog, 0)
             self.assertEqual(opens, [])
 
     def test_cli_returns_json_for_directory_and_selected_submap(self):
@@ -403,6 +423,8 @@ class GaussianRebindingTest(unittest.TestCase):
         with _track_payload_opens() as opens:
             with self.assertRaises((ValueError, OSError)):
                 load_submap(catalog, 0)
+            with self.assertRaises((ValueError, OSError)):
+                gaussian_catalog.load_submap_parameters(catalog, 0)
             self.assertEqual(opens, [])
 
     def test_rejects_missing_non_newer_and_non_integer_versions(self):

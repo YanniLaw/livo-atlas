@@ -8,11 +8,13 @@ import hashlib
 import json
 from pathlib import Path
 
+import numpy as np
+
 from gaussian_map import (_check_finalization_counts, _check_finalization_frontier,
                           _check_finalization_header, _check_map,
                           _check_successful_finalization, _flag, _materialize_poses,
                           _parse_json, _parse_yaml, _raw_poses, _read_map_asset,
-                          _require, _require_directory, _unchanged)
+                          _read_map_parameters, _require, _require_directory, _unchanged)
 from gaussian_state import GaussianState, _open_file, _unsigned
 
 
@@ -190,8 +192,7 @@ def open_catalog(map_directory: Path, keyframes: Path, *,
                            outcome, finalization['reason'], submaps, directory, headers, **rebound)
 
 
-def load_submap(catalog: GaussianCatalog, submap_id: int) -> tuple[GaussianSubmap, GaussianState]:
-    """Read and validate the selected submap's owned arrays and source identity."""
+def _load_submap(catalog, submap_id, read_asset):
     _require(type(submap_id) is int and submap_id >= 0, 'Invalid submap ID')
     _require(submap_id not in catalog.needs_rebuild, 'Submap needs_rebuild at the target pose version')
     entry = next((entry for entry in catalog.submaps if entry.submap_id == submap_id), None)
@@ -202,11 +203,22 @@ def load_submap(catalog: GaussianCatalog, submap_id: int) -> tuple[GaussianSubma
     row = _parse_json(catalog._headers[0])['entries'][entry.submap_id]
     states = directory / 'states'
     _require_directory(states)
-    state = _read_map_asset(states / str(entry.asset_id), row, catalog.session_id,
-                            entry.trained_frame_ids)
+    asset = read_asset(states / str(entry.asset_id), row, catalog.session_id, entry.trained_frame_ids)
     _check_pose_inputs(catalog._pose_inputs)
     _require(_read_headers(directory) == catalog._headers, 'Gaussian catalog changed during load')
-    return entry, state
+    return entry, asset
+
+
+def load_submap(catalog: GaussianCatalog, submap_id: int) -> tuple[GaussianSubmap, GaussianState]:
+    """Read and validate the complete state for training or archival inspection."""
+    return _load_submap(catalog, submap_id, _read_map_asset)
+
+
+def load_submap_parameters(
+    catalog: GaussianCatalog, submap_id: int,
+) -> tuple[GaussianSubmap, dict[str, np.ndarray]]:
+    """Read the selected render parameters and return their checked map binding."""
+    return _load_submap(catalog, submap_id, _read_map_parameters)
 
 
 def _describe_submap(entry):

@@ -12,7 +12,7 @@ import numpy as np
 import yaml
 
 from gaussian_state import (_LIMITS, _open_file, _reject_constant,
-                            _unique_object, _unsigned, read_state)
+                            _unique_object, _unsigned, read_parameters, read_state)
 from online_protocol import _pose
 from submap_protocol import _same_pose
 
@@ -249,21 +249,27 @@ def _check_groups(keyframes, rows, *, historical=False):
                  "Logical membership differs from authoritative grouping")
 
 
-def _check_map_asset(state, row, session, ids):
+def _check_map_asset(metadata, retained_ids, gaussian_count, row, session, ids):
     saved_source = row["asset_source"]
-    metadata = state.metadata
     _require(metadata["origin_session_id"] == session and metadata["capture_kind"] == "online_confirmed" and
              all(metadata[key] == saved_source[key] for key in _TARGET_IDS) and
              all(metadata[key] == saved_source[key] for key in ("parent_frame", "submap_state", "primary")) and
              np.allclose(metadata["parent_from_submap"], saved_source["parent_from_submap"], atol=1e-12, rtol=0) and
-             tuple(view["keyframe_id"] for view in state.views) == tuple(ids) and
-             state.origin_ids.size == row["asset_gaussian_count"], "Stored state differs from the map source or coverage")
+             retained_ids == tuple(ids) and gaussian_count == row["asset_gaussian_count"],
+             "Stored state differs from the map source or coverage")
 
 
 def _read_map_asset(path, row, session, ids):
     state = read_state(path, expected_manifest_sha256=row["asset"]["manifest_sha256"])
-    _check_map_asset(state, row, session, ids)
+    _check_map_asset(state.metadata, tuple(view["keyframe_id"] for view in state.views),
+                     state.origin_ids.size, row, session, ids)
     return state
+
+
+def _read_map_parameters(path, row, session, ids):
+    asset = read_parameters(path, expected_manifest_sha256=row["asset"]["manifest_sha256"])
+    _check_map_asset(asset.metadata, asset.retained_frame_ids, asset.origin_ids.size, row, session, ids)
+    return asset.parameters
 
 
 def _check_map(directory, keyframes, data, status, *, query_id=None,
@@ -389,7 +395,8 @@ def _check_map(directory, keyframes, data, status, *, query_id=None,
         state = read_state(path)
         if state_validator is not None:
             state_validator(state)
-        _check_map_asset(state, row, session, ids)
+        _check_map_asset(state.metadata, tuple(view["keyframe_id"] for view in state.views),
+                         state.origin_ids.size, row, session, ids)
         report["verified_assets"] += 1
         if query_id is not None:
             for view in state.views:

@@ -15,7 +15,7 @@ import time
 import numpy as np
 
 from gaussian_state import (_PARAMETERS, _array, _open_file, _pose,
-                            _reject_constant, _unique_object, _unsigned, read_state)
+                            _reject_constant, _unique_object, _unsigned, read_parameters)
 
 
 def _require(condition, message):
@@ -201,14 +201,9 @@ def load_current_parameters(snapshot: FinalizedMap | RenderSnapshot, submap_id: 
     row = snapshot.document['entries'][submap_id]
     _require('asset' in row and row['availability'] == 'current', 'Submap has no current asset')
     path = snapshot.directory / 'states' / row['asset']['asset_id']
-    _require(_small_digest(path / 'manifest.json') == row['asset']['manifest_sha256'],
-             'Reloaded asset differs from its snapshot reference')
-    state = read_state(path)
-    parameters = state.parameters
-    # Only the small parameter arrays survive; views never reach CUDA.
-    del state
+    asset = read_parameters(path, expected_manifest_sha256=row['asset']['manifest_sha256'])
     verify_snapshot(snapshot)
-    return row, parameters
+    return row, asset.parameters
 
 
 def load_block(snapshot: RenderSnapshot, submap_id: int) -> tuple:

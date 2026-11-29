@@ -27,6 +27,14 @@ class GaussianState:
     views: list[dict]
 
 
+@dataclass(frozen=True)
+class GaussianParameters:
+    metadata: dict
+    parameters: dict[str, np.ndarray]
+    origin_ids: np.ndarray
+    retained_frame_ids: tuple[int, ...]
+
+
 class CommitUncertainError(OSError):
     """The manifest is visible, but directory durability was not confirmed."""
 
@@ -217,29 +225,34 @@ def _array(value, dtype, shape):
         raise ValueError("State arrays must be finite")
 
 
+def _validate_parameters(parameters, origin_ids, keys, metadata):
+    _keys(parameters, set(_PARAMETERS))
+    n = _integer(int(origin_ids.size), 1, 10_000)
+    _array(origin_ids, "<u8", (n,))
+    for name, columns in _PARAMETERS.items():
+        _array(parameters[name], "<f4", (n, columns) if columns else (n,))
+    counts = dict(zip(*np.unique(origin_ids, return_counts=True)))
+    if set(counts) != set(keys) or any(count > 1000 for count in counts.values()):
+        raise ValueError("Gaussian origins disagree with retained views")
+    if metadata['schema'] == 2:
+        lineage = {int(item['keyframe_id']) for item in metadata['holdout']['lineage']}
+        if not set(keys) <= lineage:
+            raise ValueError('Retained views are absent from the complete training lineage')
+    if not np.allclose(np.linalg.norm(parameters["quats"], axis=1), 1, atol=1e-5, rtol=0):
+        raise ValueError("Gaussian quaternions must be normalized")
+    scales = parameters["log_scales"]
+    if np.any(scales < math.log(.001) - 1e-6) or np.any(scales > math.log(.2) + 1e-6):
+        raise ValueError("Gaussian scale is outside the model bounds")
+    return n
+
+
 def _describe(state):
     body_poses = _metadata(state.metadata)
     if not isinstance(state.views, list):
         raise ValueError("Expected a list of retained views")
     descriptions = [_view_description(view) for view in state.views]
     _, keys = _view_specs(descriptions, body_poses)
-    _keys(state.parameters, set(_PARAMETERS))
-    n = _integer(int(state.origin_ids.size), 1, 10_000)
-    _array(state.origin_ids, "<u8", (n,))
-    for name, columns in _PARAMETERS.items():
-        _array(state.parameters[name], "<f4", (n, columns) if columns else (n,))
-    counts = dict(zip(*np.unique(state.origin_ids, return_counts=True)))
-    if set(counts) != set(keys) or any(count > 1000 for count in counts.values()):
-        raise ValueError("Gaussian origins disagree with retained views")
-    if state.metadata['schema'] == 2:
-        lineage = {int(item['keyframe_id']) for item in state.metadata['holdout']['lineage']}
-        if not set(keys) <= lineage:
-            raise ValueError('Retained views are absent from the complete training lineage')
-    if not np.allclose(np.linalg.norm(state.parameters["quats"], axis=1), 1, atol=1e-5, rtol=0):
-        raise ValueError("Gaussian quaternions must be normalized")
-    scales = state.parameters["log_scales"]
-    if np.any(scales < math.log(.001) - 1e-6) or np.any(scales > math.log(.2) + 1e-6):
-        raise ValueError("Gaussian scale is outside the model bounds")
+    n = _validate_parameters(state.parameters, state.origin_ids, keys, state.metadata)
     observations = {}
     for index, view in enumerate(state.views):
         height, width = view["rgb"].shape[:2]
@@ -408,9 +421,7 @@ def _inspect_npz(stream, specs):
     stream.seek(0)
 
 
-def read_state(path: Path, *, expected_manifest_sha256=None) -> GaussianState:
-    """Load owned arrays only after checking all bounded headers and digests."""
-    path = Path(path)
+def _read_state_manifest(path, expected_manifest_sha256):
     if path.is_symlink() or not path.is_dir() or {p.name for p in path.iterdir()} != set(_LIMITS):
         raise ValueError("State directory is incomplete or contains unknown files")
     with _open_file(path / "manifest.json", _LIMITS["manifest.json"]) as stream:
@@ -426,31 +437,60 @@ def read_state(path: Path, *, expected_manifest_sha256=None) -> GaussianState:
                 if key not in ("files", "views", "gaussian_count")}
     body_poses = _metadata(metadata)
     n = _integer(manifest["gaussian_count"], 1, 10_000)
-    observation_specs, _ = _view_specs(manifest["views"], body_poses)
+    observation_specs, retained_ids = _view_specs(manifest["views"], body_poses)
     parameter_specs = {name: (np.dtype("<f4"), (n, columns) if columns else (n,))
                        for name, columns in _PARAMETERS.items()}
     parameter_specs["origin_ids"] = (np.dtype("<u8"), (n,))
-    _keys(manifest["files"], {"gaussians.npz", "observations.npz"})
+    specs = {"gaussians.npz": parameter_specs, "observations.npz": observation_specs}
+    _keys(manifest["files"], set(specs))
+    for name, entry in manifest["files"].items():
+        _keys(entry, {"bytes", "sha256"})
+        _integer(entry["bytes"], 1, _LIMITS[name])
+        if not isinstance(entry["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]):
+            raise ValueError("Invalid array file digest")
+    return manifest, metadata, tuple(retained_ids), specs
+
+
+def _validated_archive(stack, path, entry, specs):
+    stream = stack.enter_context(_open_file(path, _LIMITS[path.name]))
+    if os.fstat(stream.fileno()).st_size != entry["bytes"] or _digest(stream) != entry["sha256"]:
+        raise ValueError("Array file size or digest mismatch")
+    _inspect_npz(stream, specs)
+    return stream
+
+
+def _read_arrays(stream):
+    with np.load(stream, allow_pickle=False) as arrays:
+        return {name: arrays[name].copy(order="C") for name in arrays.files}
+
+
+def read_parameters(path: Path, *, expected_manifest_sha256=None) -> GaussianParameters:
+    """Load checked render parameters and provenance without reading observation payloads."""
+    path = Path(path)
+    manifest, metadata, retained_ids, specs = _read_state_manifest(path, expected_manifest_sha256)
+    files = manifest["files"]
+    observation = (path / "observations.npz").lstat()
+    if not stat.S_ISREG(observation.st_mode) or observation.st_size != files["observations.npz"]["bytes"]:
+        raise ValueError("Observation file type or size differs from the state manifest")
     with ExitStack() as stack:
-        streams = {}
+        stream = _validated_archive(stack, path / "gaussians.npz", files["gaussians.npz"],
+                                    specs["gaussians.npz"])
+        parameters = _read_arrays(stream)
+    origin_ids = parameters.pop("origin_ids")
+    _validate_parameters(parameters, origin_ids, retained_ids, metadata)
+    return GaussianParameters(metadata, parameters, origin_ids, retained_ids)
+
+
+def read_state(path: Path, *, expected_manifest_sha256=None) -> GaussianState:
+    """Load owned arrays only after checking all bounded headers and digests."""
+    path = Path(path)
+    manifest, metadata, _, specs = _read_state_manifest(path, expected_manifest_sha256)
+    with ExitStack() as stack:
         # Validate every member header before NumPy can allocate any payload.
-        for name, specs in (("gaussians.npz", parameter_specs),
-                            ("observations.npz", observation_specs)):
-            entry = manifest["files"][name]
-            _keys(entry, {"bytes", "sha256"})
-            size = _integer(entry["bytes"], 1, _LIMITS[name])
-            if not isinstance(entry["sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"]):
-                raise ValueError("Invalid array file digest")
-            stream = stack.enter_context(_open_file(path / name, _LIMITS[name]))
-            if os.fstat(stream.fileno()).st_size != size or _digest(stream) != entry["sha256"]:
-                raise ValueError("Array file size or digest mismatch")
-            _inspect_npz(stream, specs)
-            streams[name] = stream
-        loaded = []
-        for name in ("gaussians.npz", "observations.npz"):
-            with np.load(streams[name], allow_pickle=False) as arrays:
-                loaded.append({key: arrays[key].copy(order="C") for key in arrays.files})
-    parameters, observations = loaded
+        streams = {name: _validated_archive(stack, path / name, manifest["files"][name], arrays)
+                   for name, arrays in specs.items()}
+        parameters = _read_arrays(streams["gaussians.npz"])
+        observations = _read_arrays(streams["observations.npz"])
     views = []
     for index, description in enumerate(manifest["views"]):
         view = {name: description[name] for name in _TIMES}
