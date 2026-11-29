@@ -97,6 +97,9 @@ CBD 完整回放验证了在同一 SLAM 会话内更换 Gaussian worker。原节
 新 worker 以原会话的确认前沿继续渲染、训练和持久化。整个 LivoSystem 从档案续建还需要恢复
 前端和位姿图。[同一会话的 worker 断点恢复](superpowers/plans/2026-11-30-gaussian-worker-restart.md)
 
+CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统一边界核验，恢复方案列出了
+同步器、滤波和局部地图必须补存的状态。[LivoSystem 档案冷读](superpowers/plans/2026-11-30-slam-checkpoint-readback.md)
+
 在线留出和自由视角查看可以共享一个指定相机的渲染入口。地图质量优化按留出结果选定首个问题。
 [在线 Gaussian 边界](online-gaussian.md) · [C4b 留出结果](p6-03c4b-validation.md) ·
 [阶段路线](superpowers/specs/2026-11-08-online-submaps-design.md#p6-01-之后的阶段路线)
