@@ -233,6 +233,28 @@ CPU 确认快照在候选原地修改期间保持，跨块拒绝恢复原驻留�
 资产引用对应最后确认的历史前沿，`target_valid=0` 表明本次最终目标没有完成。现有历史地图
 和资产由原有持久化流程保留。成功地图的导出和评分继续要求封口报告、最终位姿和资产一致。
 
+### 历史子地图读取
+
+在包根目录运行下列命令，传入已结束会话的高斯目录及对应的 SLAM 关键帧目录。默认列出
+可按需读取的子地图，添加 `--submap-id` 可冷读并校验指定资产。输出是 JSON 摘要。
+
+```bash
+python3 tools/3dgs_probe/gaussian_catalog.py \
+  --map-directory /path/to/gaussian \
+  --keyframes /path/to/slam/keyframes \
+  --submap-id 0
+```
+
+目录只检查元数据和资产清单，选中时才读取该块的数组。成功会话使用封口报告，终止故障
+会话使用报告与 `status.json` 共同确认的历史前沿。历史前沿读取指定的原始帧前缀、位姿
+版本和成员修订。地图序列、位姿版本或故障报告所列资产与已确认前沿不一致时返回错误。
+故障会话中未被确认地图引用的半写入资产目录会跳过，读盘过程保留原档案。
+
+Python 调用 `open_catalog()` 后，可用 `load_submap(catalog, id)` 获取不可变的子地图绑定
+和拥有数组的 `GaussianState`。`source_pose_version` 是资产捕获版本，`parent_from_submap`
+是目录所记录位姿版本的 4×4 变换。打开与加载期间采用停止写入的档案，加载时复查三个
+目录头文件和选中资产摘要。[设计和 CBD 复验](superpowers/plans/2026-11-29-gaussian-catalog.md)
+
 ## 资源和统计
 
 - 位姿前沿、逻辑目录最多 512 帧/项；拥有确认内容的分组最多 32 块。达到容量后新组保持

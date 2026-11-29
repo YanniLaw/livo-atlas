@@ -408,14 +408,18 @@ def _inspect_npz(stream, specs):
     stream.seek(0)
 
 
-def read_state(path: Path) -> GaussianState:
+def read_state(path: Path, *, expected_manifest_sha256=None) -> GaussianState:
     """Load owned arrays only after checking all bounded headers and digests."""
     path = Path(path)
     if path.is_symlink() or not path.is_dir() or {p.name for p in path.iterdir()} != set(_LIMITS):
         raise ValueError("State directory is incomplete or contains unknown files")
     with _open_file(path / "manifest.json", _LIMITS["manifest.json"]) as stream:
-        manifest = json.loads(stream.read(), object_pairs_hook=_unique_object,
-                              parse_constant=_reject_constant)
+        payload = stream.read()
+    if (expected_manifest_sha256 is not None and
+            hashlib.sha256(payload).hexdigest() != expected_manifest_sha256):
+        raise ValueError("Asset manifest differs from its checkpoint digest")
+    manifest = json.loads(payload, object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
     version_fields = {'holdout'} if type(manifest.get('schema')) is int and manifest['schema'] == 2 else set()
     _keys(manifest, _METADATA | {"files", "views", "gaussian_count"} | version_fields, _HASHES)
     metadata = {key: value for key, value in manifest.items()

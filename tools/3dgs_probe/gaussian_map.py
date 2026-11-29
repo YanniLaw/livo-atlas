@@ -36,10 +36,14 @@ def _flag(value):
     return _integer(value, 0, 1)
 
 
-def _json(path):
-    with _open_file(path, 512 * 1024) as stream:
-        return json.loads(stream.read().decode("utf-8"), object_pairs_hook=_unique_object,
-                          parse_constant=_reject_constant)
+def _parse_json(payload):
+    return json.loads(payload.decode("utf-8"), object_pairs_hook=_unique_object,
+                      parse_constant=_reject_constant)
+
+
+def _json(path, maximum=512 * 1024):
+    with _open_file(path, maximum) as stream:
+        return _parse_json(stream.read())
 
 
 def _yaml(path):
@@ -66,16 +70,29 @@ def _project(pose):
     return result
 
 
-def _latest_poses(keyframes, version, frame_count, optimized):
+def _require_directory(path):
+    _require(stat.S_ISDIR(path.lstat().st_mode), "Required archive directory is linked: " + str(path))
+
+
+def _latest_poses(keyframes, version, frame_count, optimized, *, historical=False):
+    frame_root = keyframes / "frames"
+    if historical:
+        _require_directory(frame_root)
     raw = []
     for i in range(frame_count):
-        data = _yaml(keyframes / "frames" / str(i) / "frame.yml")
+        frame = frame_root / str(i)
+        if historical:
+            _require_directory(frame)
+        data = _yaml(frame / "frame.yml")
         _require(_unsigned(data["id"]) == i, "Raw pose ID differs from its path")
         raw.append(_transform(data["odom_from_body"]))
     if not version:
         _require(optimized == 0, "Version zero claims optimized frames")
         return raw
-    data = _yaml(keyframes / "online_submaps/poses" / (str(version) + ".yml"))
+    pose_root = keyframes / "online_submaps/poses"
+    if historical:
+        _require_directory(pose_root)
+    data = _yaml(pose_root / (str(version) + ".yml"))
     count = _unsigned(data["frame_count"])
     _require(_unsigned(data["version"]) == version and
              _unsigned(data["base_version"]) + 1 == version and
@@ -155,21 +172,29 @@ def _digest(path):
     return digest.hexdigest()
 
 
-def _check_groups(keyframes, rows):
-    """Compare logical membership with the latest immutable grouping records."""
+def _check_groups(keyframes, rows, *, historical=False):
+    """Compare logical membership with immutable grouping records."""
     records = keyframes / "online_submaps/records"
-    if not records.exists():
+    if historical:
+        _require_directory(records)
+    elif not records.exists():
         return
-    groups = list(records.iterdir())
-    _require(len(groups) == len(rows) and
-             sorted(_unsigned(path.name) for path in groups) == list(range(len(rows))),
-             "Map omits authoritative logical groups")
+    else:
+        groups = list(records.iterdir())
+        _require(len(groups) == len(rows) and
+                 sorted(_unsigned(path.name) for path in groups) == list(range(len(rows))),
+                 "Map omits authoritative logical groups")
     for submap, row in enumerate(rows):
-        revisions = list((records / str(submap)).iterdir())
-        _require(0 < len(revisions) <= 513 and
-                 all(path.suffix == ".yml" for path in revisions), "Invalid group revisions")
-        revision = max(_unsigned(path.stem) for path in revisions)
-        saved = _yaml(records / str(submap) / (str(revision) + ".yml"))
+        group = records / str(submap)
+        if historical:
+            _require_directory(group)
+            revision = _unsigned(row["membership_revision"])
+        else:
+            revisions = list(group.iterdir())
+            _require(0 < len(revisions) <= 513 and
+                     all(path.suffix == ".yml" for path in revisions), "Invalid group revisions")
+            revision = max(_unsigned(path.stem) for path in revisions)
+        saved = _yaml(group / (str(revision) + ".yml"))
         first = _unsigned(row["anchor_keyframe_id"])
         _require(saved["schema_version"] == 1 and _unsigned(saved["id"]) == submap and
                  _unsigned(saved["membership_revision"]) == revision ==
@@ -181,11 +206,26 @@ def _check_groups(keyframes, rows):
                  "Logical membership differs from authoritative grouping")
 
 
-def _inspect_gaussian_map(directory, keyframes, expected_version, expected_frames,
-                          query_id=None, state_validator=None):
-    """Verify one state at a time; never retain a map-wide parameter cache."""
-    directory, keyframes = Path(directory), Path(keyframes)
-    data = _json(directory / "map.json")
+def _check_map_asset(state, row, session, ids):
+    saved_source = row["asset_source"]
+    metadata = state.metadata
+    _require(metadata["origin_session_id"] == session and metadata["capture_kind"] == "online_confirmed" and
+             all(metadata[key] == saved_source[key] for key in _TARGET_IDS) and
+             all(metadata[key] == saved_source[key] for key in ("parent_frame", "submap_state", "primary")) and
+             np.allclose(metadata["parent_from_submap"], saved_source["parent_from_submap"], atol=1e-12, rtol=0) and
+             tuple(view["keyframe_id"] for view in state.views) == tuple(ids) and
+             state.origin_ids.size == row["asset_gaussian_count"], "Stored state differs from the map source or coverage")
+
+
+def _read_map_asset(path, row, session, ids):
+    state = read_state(path, expected_manifest_sha256=row["asset"]["manifest_sha256"])
+    _check_map_asset(state, row, session, ids)
+    return state
+
+
+def _check_map(directory, keyframes, data, status, *, query_id=None,
+               state_validator=None, historical=False):
+    """Validate the map and optionally verify each referenced payload."""
     _require(type(data["schema"]) is int and data["schema"] == 1 and data["kind"] == "livo_atlas.gaussian_map",
              "Unknown Gaussian map schema")
     rows = data["entries"]
@@ -195,10 +235,14 @@ def _inspect_gaussian_map(directory, keyframes, expected_version, expected_frame
     _require(stat.S_ISDIR(states.lstat().st_mode), "State root must be a real directory")
     assets = list(states.iterdir())
     _require(len(assets) <= 33, "Gaussian asset directory budget exceeded")
+    retained = {_unsigned(row["asset"]["asset_id"]) for row in rows if "asset" in row}
     asset_sizes = {}
     for asset in assets:
         number = _unsigned(asset.name)
         _require(number > 0 and stat.S_ISDIR(asset.lstat().st_mode), "Invalid asset directory")
+        # An interrupted checkpoint can leave an unreferenced partial directory.
+        if historical and number not in retained:
+            continue
         paths = list(asset.iterdir())
         _require({path.name for path in paths} == set(_LIMITS), "Unexpected asset files")
         sizes = {}
@@ -210,18 +254,19 @@ def _inspect_gaussian_map(directory, keyframes, expected_version, expected_frame
         asset_sizes[number] = sizes
     total = sum(sum(value.values()) for value in asset_sizes.values())
     _require(total <= 33 * sum(_LIMITS.values()), "Total Gaussian byte budget exceeded")
-    status = _json(directory / "status.json")
     session = data["session_id"]
     _require(isinstance(session, str) and re.fullmatch(r"[0-9a-f]{32}", session) and
              session == status["session_id"], "Map session differs from the online session")
     version, frames, optimized = (_unsigned(data[key]) for key in
                                   ("pose_version", "frame_count", "optimized_frame_count"))
-    _require(version == expected_version and frames == expected_frames <= 512 and
+    _require(frames <= 512 and
              ((version == 0 and data["parent_frame"] == "odom" and optimized == 0) or
               (version > 0 and data["parent_frame"] == "map" and 0 < optimized <= frames)) and
              _unsigned(data["map_sequence"]) > 0 and
              math.isfinite(data["written_at_unix_seconds"]), "Map differs from the final SLAM frontier")
-    poses = _latest_poses(keyframes, version, frames, optimized)
+    if historical:
+        _require_directory(keyframes / "online_submaps")
+    poses = _latest_poses(keyframes, version, frames, optimized, historical=historical)
     report = {"valid": True, "map_sequence": _unsigned(data["map_sequence"]),
               "pose_version": version, "frame_count": frames, "indexed": len(rows),
               "verified_assets": 0, "current": 0, "needs_rebuild": 0, "missing": 0,
@@ -236,7 +281,7 @@ def _inspect_gaussian_map(directory, keyframes, expected_version, expected_frame
         count = _integer(row["primary_count"], 1, 512)
         _require(_unsigned(row["submap_id"]) == submap == target["submap_id"] and
                  _unsigned(row["anchor_keyframe_id"]) == next_primary == target["anchor_keyframe_id"] and
-                 count == binding["primary_count"] and
+                 count == binding["primary_count"] and next_primary + count <= frames and
                  row["membership_revision"] == binding["membership_revision"] and
                  row["submap_state"] == binding["submap_state"] and
                  target["pose_version"] == version and target["frame_count"] == frames and
@@ -292,21 +337,17 @@ def _inspect_gaussian_map(directory, keyframes, expected_version, expected_frame
                  _flag(row["asset_current"]) == int(_unchanged(saved_source, poses)),
                  "Asset source identity or currentness differs")
         ids = _coverage(row["asset_trained_frame_ids"], row["asset_gaussian_count"], saved_source)
-        state = read_state(path)
-        if state_validator is not None:
-            state_validator(state)
-        metadata = state.metadata
-        _require(metadata["origin_session_id"] == session and metadata["capture_kind"] == "online_confirmed" and
-                 all(metadata[key] == saved_source[key] for key in _TARGET_IDS) and
-                 all(metadata[key] == saved_source[key] for key in ("parent_frame", "submap_state", "primary")) and
-                 np.allclose(metadata["parent_from_submap"], saved_source["parent_from_submap"], atol=1e-12, rtol=0) and
-                 [view["keyframe_id"] for view in state.views] == ids and
-                 state.origin_ids.size == row["asset_gaussian_count"], "Stored state differs from the map source or coverage")
         if not dirty:
             _require(source == saved_source and row["trained_frame_ids"] == row["asset_trained_frame_ids"] and
                      row["gaussian_count"] == row["asset_gaussian_count"], "Durable and confirmed coverage differ")
-        report["verified_assets"] += 1
         report["referenced_bytes"] += sum(sizes.values())
+        if historical:
+            continue
+        state = read_state(path)
+        if state_validator is not None:
+            state_validator(state)
+        _check_map_asset(state, row, session, ids)
+        report["verified_assets"] += 1
         if query_id is not None:
             for view in state.views:
                 if view["keyframe_id"] == query_id:
@@ -316,10 +357,23 @@ def _inspect_gaussian_map(directory, keyframes, expected_version, expected_frame
         del state
     _require(next_primary == frames and residents <= 1 and len(referenced) <= 32,
              "Logical frontier is incomplete or resident budget exceeded")
-    _check_groups(keyframes, rows)
+    _check_groups(keyframes, rows, historical=historical)
     report["unreferenced_assets"] = len(assets) - len(referenced)
     report["durable"] = report["volatile"] == 0 and report["unreferenced_assets"] == 0
     return report, data, poses, query
+
+
+def _inspect_gaussian_map(directory, keyframes, expected_version, expected_frames,
+                          query_id=None, state_validator=None):
+    """Verify one state at a time; never retain a map-wide parameter cache."""
+    directory, keyframes = Path(directory), Path(keyframes)
+    data = _json(directory / "map.json")
+    _require(_unsigned(data["pose_version"]) == expected_version and
+             _unsigned(data["frame_count"]) == expected_frames,
+             "Map differs from the final SLAM frontier")
+    status = _json(directory / "status.json")
+    return _check_map(directory, keyframes, data, status, query_id=query_id,
+                      state_validator=state_validator)
 
 
 def inspect_gaussian_map(directory, keyframes, expected_version, expected_frames):
@@ -327,19 +381,26 @@ def inspect_gaussian_map(directory, keyframes, expected_version, expected_frames
                                  expected_frames)[0]
 
 
-def inspect_gaussian_finalization(directory, map_report):
-    """Reconcile a final report with a previously verified map and asset set.
-
-    This checks current files, not whether the publishing process fsynced them.
-    Replay acceptance must also check that process's log and exit evidence.
-    """
-    directory = Path(directory)
-    with _open_file(directory / 'finalization.json', 16 * 1024) as stream:
-        result = json.loads(stream.read().decode('utf-8'), object_pairs_hook=_unique_object,
-                            parse_constant=_reject_constant)
-    data = _json(directory / 'map.json')
+def _check_finalization_header(result):
     _require(type(result['schema']) is int and result['schema'] == 1 and
              result['kind'] == 'livo_atlas.gaussian_finalization', 'Unknown finalization schema')
+
+
+def _check_finalization_frontier(result, data):
+    _require(result['session_id'] == data['session_id'] and
+             result['parent_frame'] == data['parent_frame'], 'Finalization session or parent differs')
+    for key in ('pose_version', 'frame_count', 'optimized_frame_count', 'map_sequence'):
+        _require(_unsigned(result[key]) == _unsigned(data[key]), 'Finalization frontier differs: ' + key)
+
+
+def _check_finalization_counts(result, map_report):
+    for key in ('current', 'needs_rebuild', 'missing'):
+        _require(_integer(result[key], 0, 512) == map_report[key], 'Finalization count differs: ' + key)
+    _require(_integer(result['dirty'], 0, 32) == map_report['volatile'], 'Finalization dirty count differs')
+
+
+def _check_successful_finalization(result, data, map_report):
+    _check_finalization_header(result)
     _require(result['status'] == 'succeeded' and isinstance(result['reason'], str) and
              len(result['reason'].encode('utf-8')) <= 1024 and '\0' not in result['reason'],
              'Finalization did not succeed')
@@ -348,13 +409,8 @@ def inspect_gaussian_finalization(directory, map_report):
              not map_report['unreferenced_assets'], 'Finalization map is not current and durable')
     for key in ('target_valid', 'eligible_set_frozen', 'durable', 'worker_stopped'):
         _require(_flag(result[key]) == 1, 'Finalization is incomplete: ' + key)
-    _require(result['session_id'] == data['session_id'] and
-             result['parent_frame'] == data['parent_frame'], 'Finalization session or parent differs')
-    for key in ('pose_version', 'frame_count', 'optimized_frame_count', 'map_sequence'):
-        _require(_unsigned(result[key]) == _unsigned(data[key]), 'Finalization frontier differs: ' + key)
-    for key in ('current', 'needs_rebuild', 'missing'):
-        _require(_integer(result[key], 0, 512) == map_report[key], 'Finalization count differs: ' + key)
-    _require(_integer(result['dirty'], 0, 32) == map_report['volatile'], 'Finalization dirty count differs')
+    _check_finalization_frontier(result, data)
+    _check_finalization_counts(result, map_report)
     rows = data['entries']
     _require(all(row['submap_state'] == 'sealed' for row in rows), 'Finalization groups are not sealed')
     eligible = [_unsigned(row['submap_id']) for row in rows if 'content' in row]
@@ -364,8 +420,8 @@ def inspect_gaussian_finalization(directory, map_report):
         _require(isinstance(values, list) and len(values) <= 32, 'Finalization ID budget exceeded')
         ids = [_unsigned(value) for value in values]
         _require(ids == expected and ids == sorted(set(ids)), 'Finalization identity set differs: ' + key)
-    _require(_integer(result['eligible'], 0, 32) == len(eligible) == result['current'] ==
-             map_report['verified_assets'], 'Finalization eligible set differs from confirmed content')
+    _require(_integer(result['eligible'], 0, 32) == len(eligible) == result['current'],
+             'Finalization eligible set differs from confirmed content')
     for row in rows:
         if 'content' in row:
             _require(row['availability'] == 'current' and _flag(row['asset_current']) == 1 and
@@ -387,4 +443,18 @@ def inspect_gaussian_finalization(directory, map_report):
     _require(math.isclose(result['elapsed_seconds'], result['repair_seconds'] +
                          result['shutdown_seconds'], rel_tol=1e-8, abs_tol=1e-8),
              'Finalization stage durations differ')
+
+
+def inspect_gaussian_finalization(directory, map_report):
+    """Reconcile a final report with a previously verified map and asset set.
+
+    This checks current files, not whether the publishing process fsynced them.
+    Replay acceptance must also check that process's log and exit evidence.
+    """
+    directory = Path(directory)
+    result = _json(directory / 'finalization.json', 16 * 1024)
+    data = _json(directory / 'map.json')
+    _check_successful_finalization(result, data, map_report)
+    _require(result['eligible'] == map_report['verified_assets'],
+             'Finalization eligible set differs from confirmed content')
     return result
