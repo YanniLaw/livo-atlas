@@ -13,7 +13,7 @@ import stat
 import numpy as np
 import torch
 
-from gaussian_state import read_state, write_state
+from gaussian_state import read_parameters, read_state, write_state
 from online_model import OnlineGaussianModel
 from online_protocol import _validate_message, decode_target, decode_view
 from submap_protocol import _same_pose
@@ -172,7 +172,7 @@ class GaussianSubmapWorker:
             self.current_target = copy.deepcopy(self.confirmed_binding)
             _headers(self.model, self.current_target)
 
-    def _source(self, request):
+    def _source(self, request, *, parameters_only=False):
         expected = {name: request[name] for name in ("submap_id", "source_generation", "content_job_id")}
         if "asset_id" not in request:
             if self.confirmed_state is None or _content_key(expected) != _content_key(self.content):
@@ -184,9 +184,9 @@ class GaussianSubmapWorker:
                 description["manifest_sha256"] != request["manifest_sha256"]):
             raise ValueError("Unknown asset or mismatched source identity")
         path = self.directory / str(asset_id)
-        state = read_state(path)
-        digest = hashlib.sha256((path / "manifest.json").read_bytes()).hexdigest()
-        if (digest != description["manifest_sha256"] or state.metadata["origin_session_id"] != self.session_id or
+        read_asset = read_parameters if parameters_only else read_state
+        state = read_asset(path, expected_manifest_sha256=description["manifest_sha256"])
+        if (state.metadata["origin_session_id"] != self.session_id or
                 state.metadata["submap_id"] != expected["submap_id"] or
                 state.metadata["generation"] != expected["source_generation"]):
             raise ValueError("Asset manifest differs from its confirmed reference")

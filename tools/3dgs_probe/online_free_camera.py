@@ -47,7 +47,7 @@ def _parameters(actor, source):
         expected = {key: source[key] for key in _CONTENT}
         expected.update(asset_id=source['asset_id'],
                         manifest_sha256=actor.assets[asset_id]['manifest_sha256'])
-        state, _, _ = actor._source(expected)
+        state, _, _ = actor._source(expected, parameters_only=True)
         parameters = state.parameters
     cache[asset_id] = parameters
     if len(cache) > 2:

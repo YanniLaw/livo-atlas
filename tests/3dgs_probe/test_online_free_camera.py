@@ -8,6 +8,7 @@ from unittest import mock
 import numpy as np
 import torch
 
+import gaussian_state
 from online_protocol import encode_message
 from state_fixtures import make_state, pose
 from submap_worker import GaussianSubmapWorker
@@ -129,26 +130,49 @@ class OnlineFreeCameraTest(unittest.TestCase):
         self.acknowledge(5, 2, assets=('1',))
         moved = source(asset=1, translation=.8)
         selected_sources = [moved, source(1, 4, translation=-.8)]
+        asset = self.actor.directory / '1'
+        expected = gaussian_state.read_state(asset).parameters
 
         with mock.patch('online_free_camera.infer_blocks', side_effect=render) as raster, \
-                mock.patch.object(self.actor, '_source', wraps=self.actor._source) as fetch:
+                mock.patch.object(gaussian_state, '_open_file', wraps=gaussian_state._open_file) as opened:
             first, pixels = self.actor.handle(request(selected_sources, job=6, sequence=2), b'')
             self.assertEqual(first['selected_ids'], ['0', '1'])
             self.assertEqual(first['covered_pixels'], 48)
             self.assertEqual(first['gaussian_count'], 2)
             self.assertEqual(pixels, bytes([128]) * 144)
-            self.assertEqual(sum('asset_id' in call.args[0] for call in fetch.call_args_list), 1)
             first_blocks = raster.call_args.args[0]
+            for name, parameters in expected.items():
+                np.testing.assert_array_equal(first_blocks[0][1][name], parameters)
             np.testing.assert_array_equal(first_blocks[0][2], pose(.8))
             np.testing.assert_array_equal(first_blocks[1][2], pose(-.8))
             self.acknowledge(7, 3, version=1, assets=('1',))
-            second, _ = self.actor.handle(request(selected_sources, job=8, sequence=3, version=1), b'')
+            rebound_sources = [source(asset=1, translation=.9), selected_sources[1]]
+            second, _ = self.actor.handle(request(rebound_sources, job=8, sequence=3, version=1), b'')
             self.assertEqual((second['pose_version'], second['map_sequence']), ('1', '3'))
-            self.assertEqual(sum('asset_id' in call.args[0] for call in fetch.call_args_list), 1)
+            np.testing.assert_array_equal(raster.call_args.args[0][0][2], pose(.9))
             with self.assertRaisesRegex(ValueError, 'acknowledged'):
                 self.actor.handle(request(selected_sources, job=9, sequence=3, version=0), b'')
             self.assertEqual(raster.call_count, 2)
+        archives = [Path(call.args[0]) for call in opened.call_args_list
+                    if Path(call.args[0]).suffix == '.npz']
+        self.assertEqual(archives, [asset / 'gaussians.npz'])
         self.assertEqual(self.model.decide.call_count, 2)
+
+    def test_uncached_corrupt_checkpoint_is_rejected_before_rendering(self):
+        self.accept(1)
+        self.actor.handle(control('checkpoint', 2, submap_id='0', source_generation='1',
+                                  content_job_id='1', asset_id='1'), b'')
+        self.acknowledge(3, 1, assets=('1',))
+        archive = self.actor.directory / '1' / 'gaussians.npz'
+        damaged = bytearray(archive.read_bytes())
+        damaged[-1] ^= 1
+        archive.write_bytes(damaged)
+
+        with mock.patch('online_free_camera.infer_blocks') as raster:
+            with self.assertRaisesRegex(ValueError, 'digest'):
+                self.actor.handle(request([source(asset=1)], job=4), b'')
+            raster.assert_not_called()
+        self.assertFalse(self.actor.free_camera_parameters)
 
     def test_empty_view_and_oom_do_not_disable_training_worker(self):
         self.accept(1)
