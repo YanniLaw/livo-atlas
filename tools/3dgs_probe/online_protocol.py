@@ -46,15 +46,15 @@ def _number(value, name):
     return result
 
 
-def _pose(value, name):
+def _pose(value, name, *, rotation_tolerance=1e-6):
     if not isinstance(value, list) or len(value) != 16:
         raise ValueError("Invalid " + name)
     pose = np.array([_number(element, name) for element in value],
                     dtype=np.float64).reshape(4, 4)
     rotation = pose[:3, :3]
     if (not np.allclose(pose[3], [0, 0, 0, 1], atol=1e-9, rtol=0) or
-            not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-6, rtol=0) or
-            abs(np.linalg.det(rotation) - 1) > 1e-6):
+            not np.allclose(rotation.T @ rotation, np.eye(3), atol=rotation_tolerance, rtol=0) or
+            abs(np.linalg.det(rotation) - 1) > rotation_tolerance):
         raise ValueError("Invalid " + name)
     return pose
 

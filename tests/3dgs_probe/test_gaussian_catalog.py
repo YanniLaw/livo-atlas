@@ -1,5 +1,6 @@
 import builtins
 from contextlib import ExitStack, contextmanager
+from hashlib import sha256
 import io
 import json
 import os
@@ -15,6 +16,8 @@ import numpy as np
 import yaml
 
 from gaussian_catalog import load_submap, open_catalog
+from gaussian_map import _materialize_poses
+from gaussian_state import read_state, write_state
 from joint_fixtures import make_snapshot, pose, rigid_update, transform
 
 
@@ -278,6 +281,204 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         self.assertNotEqual(missing.returncode, 0)
         self.assertEqual(missing.stdout, '')
         self.assertEqual(read_inputs(), inputs)
+
+
+class GaussianRebindingTest(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory, self.keyframes = make_snapshot(Path(temporary.name), blocks=2, retained=1)
+        self.correction = pose(3.5, -2.25, 1, rotated=True)
+        self.poses = [pose(i) for i in range(4)]
+
+    def write_frame(self, keyframe_id, odom_from_body):
+        folder = self.keyframes / 'frames' / str(keyframe_id)
+        folder.mkdir(exist_ok=True)
+        (folder / 'frame.yml').write_text(yaml.safe_dump(dict(
+            id=str(keyframe_id), odom_from_body=transform(odom_from_body))))
+
+    def publish_target(self, poses=None, *, schema=2, optimized=None, version=1):
+        poses = [self.correction @ raw for raw in self.poses] if poses is None else poses
+        if optimized is None:
+            optimized = len(poses)
+        folder = self.keyframes / 'online_submaps/poses'
+        folder.mkdir(exist_ok=True)
+        path = folder / (str(version) + '.yml')
+        policy = 'last_optimized_anchor' if schema == 1 else 'last_optimized_anchor_projected'
+        path.write_text(yaml.safe_dump(dict(schema_version=schema, version=str(version), base_version=str(version - 1),
+            parent_frame='map', frame_count=str(len(poses)), optimized_frame_count=str(optimized),
+            tail_policy=policy, tail_anchor_keyframe_id=str(optimized - 1),
+            poses=[dict(id=str(i), map_from_body=transform(matrix)) for i, matrix in enumerate(poses)])))
+        return path
+
+    def rebound(self, version=1):
+        return open_catalog(self.directory, self.keyframes, target_pose_version=version)
+
+    def add_unretained_middle_member(self):
+        # Build a historical source where neither the anchor nor the only saved
+        # training view can reveal a change to the earlier interior member.
+        self.poses[3:4] = [pose(2.5), self.poses[3]]
+        self.write_frame(3, self.poses[3])
+        self.write_frame(4, self.poses[4])
+        asset_path = self.directory / 'states/2'
+        asset = read_state(asset_path)
+        asset.metadata.update(membership_revision='4', frame_count='5')
+        asset.metadata['primary'][1]['keyframe_id'] = '4'
+        asset.metadata['primary'].insert(1, dict(keyframe_id='3',
+            submap_from_body=pose(.5).ravel().tolist()))
+        asset.views[0]['keyframe_id'] = 4
+        asset.origin_ids[:] = 4
+        shutil.rmtree(asset_path)
+        write_state(asset_path, asset)
+
+        map_path = self.directory / 'map.json'
+        data = json.loads(map_path.read_text())
+        data['frame_count'] = '5'
+        for row in data['entries']:
+            row['binding']['frame_count'] = '5'
+        row = data['entries'][1]
+        row.update(primary_count=3, membership_revision='4', trained_frame_ids=['4'],
+                   asset_trained_frame_ids=['4'])
+        row['binding'].update(primary_count=3, membership_revision='4')
+        for key in ('content_source', 'asset_source'):
+            row[key].update(row['binding'], primary=asset.metadata['primary'])
+        row['asset']['manifest_sha256'] = sha256((asset_path / 'manifest.json').read_bytes()).hexdigest()
+        for field, name in (('manifest_bytes', 'manifest.json'), ('gaussian_bytes', 'gaussians.npz'),
+                            ('observation_bytes', 'observations.npz')):
+            row['asset'][field] = str((asset_path / name).stat().st_size)
+        map_path.write_text(json.dumps(data))
+        finalization = self.directory / 'finalization.json'
+        finalization.write_text(json.dumps(dict(json.loads(finalization.read_text()), frame_count='5')))
+        record = self.keyframes / 'online_submaps/records/1/3.yml'
+        record.with_name('4.yml').write_text(yaml.safe_dump(dict(yaml.safe_load(record.read_text()),
+                                                                membership_revision='4',
+                                                                keyframe_ids=['2', '3', '4'])))
+        record.unlink()
+
+    def test_rigid_rotation_and_translation_rebind_without_eager_payload(self):
+        self.poses.append(pose(4))
+        self.write_frame(4, self.poses[4])
+        target = self.publish_target()
+        headers = [self.directory / name for name in ('map.json', 'status.json', 'finalization.json')]
+        original = {path: path.read_bytes() for path in [*headers, target]}
+        with _track_payload_opens() as opens:
+            catalog = self.rebound()
+            self.assertEqual(opens, [])
+            self.assertEqual((catalog.pose_version, catalog.frame_count, catalog.parent_frame), (1, 5, 'map'))
+            self.assertEqual((catalog.recorded_pose_version, catalog.recorded_frame_count), (0, 4))
+            self.assertEqual(catalog.map_sequence, 1)
+            self.assertEqual(catalog.needs_rebuild, ())
+            self.assertEqual([entry.submap_id for entry in catalog.submaps], [0, 1])
+            entry, state = load_submap(catalog, 1)
+            self.assertEqual(set(opens), {self.directory / 'states/2/gaussians.npz',
+                                          self.directory / 'states/2/observations.npz'})
+
+        np.testing.assert_array_equal(np.asarray(entry.parent_from_submap), self.correction @ pose(2))
+        self.assertEqual((entry.source_pose_version, state.metadata['pose_version']), (0, '0'))
+        self.assertEqual({path: path.read_bytes() for path in original}, original)
+
+    def test_changed_unretained_middle_member_blocks_only_its_asset(self):
+        self.add_unretained_middle_member()
+        self.publish_target()
+        self.assertEqual(self.rebound().needs_rebuild, ())
+        poses = [self.correction @ raw for raw in self.poses]
+        poses[3] = self.correction @ pose(2.6)
+        self.publish_target(poses)
+        with _track_payload_opens() as opens:
+            catalog = self.rebound()
+            self.assertEqual(catalog.needs_rebuild, (1,))
+            self.assertEqual([entry.submap_id for entry in catalog.submaps], [0])
+            with self.assertRaisesRegex(ValueError, 'needs_rebuild'):
+                load_submap(catalog, 1)
+            self.assertEqual(opens, [])
+            self.assertEqual(load_submap(catalog, 0)[0].asset_id, 1)
+
+    def test_load_rejects_replaced_target_before_opening_assets(self):
+        self.publish_target()
+        catalog = self.rebound()
+        replacement = pose(5, 6, 7, rotated=True)
+        self.publish_target([replacement @ raw for raw in self.poses])
+        np.testing.assert_array_equal(np.asarray(self.rebound().submaps[0].parent_from_submap), replacement)
+
+        with _track_payload_opens() as opens:
+            with self.assertRaises((ValueError, OSError)):
+                load_submap(catalog, 0)
+            self.assertEqual(opens, [])
+
+    def test_rejects_missing_non_newer_and_non_integer_versions(self):
+        self.publish_target()
+        with _track_payload_opens() as opens:
+            for version in (0, -1, 2, True, '1'):
+                with self.subTest(version=version), self.assertRaises((ValueError, OSError)):
+                    self.rebound(version)
+            self.assertEqual(opens, [])
+
+    def test_target_requires_a_contiguous_archived_pose_history(self):
+        self.publish_target(version=2)
+        predecessor = self.publish_target()
+        self.assertEqual(self.rebound(2).pose_version, 2)
+        predecessor.unlink()
+        with _track_payload_opens() as opens:
+            with self.assertRaises((ValueError, OSError)):
+                self.rebound(2)
+            self.assertEqual(opens, [])
+
+    def test_target_rejects_regressed_committed_frontiers(self):
+        self.poses.append(pose(4))
+        self.write_frame(4, self.poses[4])
+        poses = [self.correction @ raw for raw in self.poses]
+        for earlier_optimized, target_optimized, target_frames in ((5, 4, 5), (3, 3, 4)):
+            with self.subTest(optimized=target_optimized, frames=target_frames):
+                self.publish_target(poses, optimized=earlier_optimized)
+                self.publish_target(poses[:target_frames], optimized=target_optimized, version=2)
+                with self.assertRaises((ValueError, OSError)):
+                    self.rebound(2)
+
+    def test_target_projects_an_appended_tail_and_validates_its_frozen_tail(self):
+        poses = [self.correction @ raw for raw in self.poses[:3]]
+        self.publish_target(poses, optimized=2)
+        catalog = self.rebound()
+        self.assertEqual((catalog.frame_count, catalog.needs_rebuild), (4, ()))
+        np.testing.assert_array_equal(np.asarray(catalog.submaps[1].parent_from_submap),
+                                      self.correction @ pose(2))
+        poses[2] = self.correction @ pose(2.25)
+        self.publish_target(poses, optimized=2)
+        with self.assertRaises((ValueError, OSError)):
+            self.rebound()
+
+    def test_target_legacy_tail_uses_the_native_rigid_inverse(self):
+        raw_poses = [*self.poses, pose(4), pose(5), pose(6)]
+        raw_anchor = raw_poses[4]
+        raw_anchor[0, 0] += 1e-7
+        # The legacy schema uses the C++ rigid inverse, even for raw rotations
+        # with a small accepted departure from exact orthonormality.
+        raw_inverse = np.eye(4)
+        raw_inverse[:3, :3] = raw_anchor[:3, :3].T
+        raw_inverse[:3, 3] = -raw_inverse[:3, :3] @ raw_anchor[:3, 3]
+        optimized = [self.correction @ pose(i) for i in range(5)]
+        correction = optimized[-1] @ raw_inverse
+        frozen_tail = correction @ raw_poses[5]
+        for i in (4, 5):
+            self.write_frame(i, raw_poses[i])
+        path = self.publish_target([*optimized, frozen_tail], schema=1, optimized=5)
+
+        catalog = self.rebound()
+        self.assertEqual((catalog.frame_count, catalog.needs_rebuild), (6, ()))
+        data = yaml.safe_load(path.read_text())
+        poses = _materialize_poses(raw_poses, data, 1, 5, validate_frozen=True)
+        np.testing.assert_array_equal(poses[-1], correction @ raw_poses[-1])
+
+    def test_cli_reports_recorded_and_target_poses(self):
+        self.publish_target(schema=1)
+        tool = Path(__file__).resolve().parents[2] / 'tools/3dgs_probe/gaussian_catalog.py'
+        command = [sys.executable, str(tool), '--map-directory', str(self.directory),
+                   '--keyframes', str(self.keyframes), '--target-pose-version', '1', '--submap-id', '0']
+        result = subprocess.run(command, text=True, capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual((report['recorded_pose_version'], report['recorded_frame_count']), ('0', '4'))
+        self.assertEqual((report['pose_version'], report['parent_frame'], report['needs_rebuild']), ('1', 'map', []))
+        self.assertEqual(report['loaded_submap'], report['submaps'][0])
 
 
 if __name__ == '__main__':

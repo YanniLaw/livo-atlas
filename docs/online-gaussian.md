@@ -255,6 +255,21 @@ Python 调用 `open_catalog()` 后，可用 `load_submap(catalog, id)` 获取不
 是目录所记录位姿版本的 4×4 变换。打开与加载期间采用停止写入的档案，加载时复查三个
 目录头文件和选中资产摘要。[设计和 CBD 复验](superpowers/plans/2026-11-29-gaussian-catalog.md)
 
+### 重绑到较新的归档位姿
+
+对同一 SLAM 档案添加 `--target-pose-version 1`，或在 Python 中传入
+`open_catalog(..., target_pose_version=1)`，可评估严格晚于原目录的已归档位姿版本。JSON 的
+`recorded_pose_version` 和 `recorded_frame_count` 保留原地图前沿。`pose_version`、`parent_frame`
+及 `parent_from_submap` 使用目标坐标，`frame_count` 为目标记录与原目录帧数的较大值。需要
+补齐位姿尾部时沿用该版本记录的锚点规则。读取器检查从原版本到目标版本的连续性，以及
+归档帧数和优化前缀是否回退。地图序列及会话仍取原目录。
+
+读取器按资产的完整捕获成员比较相对位姿，包括已退出训练窗口的帧。几何关系保持时，仍可
+按需读取原资产并使用新的 `parent_from_submap`。块内发生变化时，该块 ID 出现在
+`needs_rebuild`，选中它会在打开 NPZ 之前报错。返回的 `GaussianState` 保留捕获坐标和来源，
+使用目标坐标时应用同次返回的绑定。目标位姿与用到的原始位姿摘要在加载前后复查。
+[重绑验证](superpowers/plans/2026-11-29-gaussian-rebinding.md)
+
 ## 资源和统计
 
 - 位姿前沿、逻辑目录最多 512 帧/项；拥有确认内容的分组最多 32 块。达到容量后新组保持

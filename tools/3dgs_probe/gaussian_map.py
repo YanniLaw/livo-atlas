@@ -46,19 +46,33 @@ def _json(path, maximum=512 * 1024):
         return _parse_json(stream.read())
 
 
-def _yaml(path):
-    with _open_file(path, 512 * 1024) as stream:
-        text = stream.read().decode("utf-8")
+def _parse_yaml(payload):
+    text = payload.decode("utf-8")
     if text.startswith("%YAML:1.0\n"):
         text = text.split("\n", 1)[1]
-    return yaml.safe_load(text)
+    try:
+        return yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        raise ValueError("Invalid archive YAML") from error
 
 
-def _transform(value):
+def _yaml(path):
+    with _open_file(path, 512 * 1024) as stream:
+        return _parse_yaml(stream.read())
+
+
+def _transform(value, *, rotation_tolerance=1e-6):
     result = np.eye(4)
     result[:3, :3] = np.asarray(value["rotation"], dtype=np.float64).reshape(3, 3)
     result[:3, 3] = np.asarray(value["translation"], dtype=np.float64)
-    return _pose(result.ravel().tolist(), "recorded body pose")
+    return _pose(result.ravel().tolist(), "recorded body pose", rotation_tolerance=rotation_tolerance)
+
+
+def _rigid_inverse(pose):
+    result = np.eye(4)
+    result[:3, :3] = pose[:3, :3].T
+    result[:3, 3] = -result[:3, :3] @ pose[:3, 3]
+    return result
 
 
 def _project(pose):
@@ -74,7 +88,7 @@ def _require_directory(path):
     _require(stat.S_ISDIR(path.lstat().st_mode), "Required archive directory is linked: " + str(path))
 
 
-def _latest_poses(keyframes, version, frame_count, optimized, *, historical=False):
+def _raw_poses(keyframes, frame_count, *, historical=False, read_yaml=_yaml, rotation_tolerance=1e-6):
     frame_root = keyframes / "frames"
     if historical:
         _require_directory(frame_root)
@@ -83,9 +97,56 @@ def _latest_poses(keyframes, version, frame_count, optimized, *, historical=Fals
         frame = frame_root / str(i)
         if historical:
             _require_directory(frame)
-        data = _yaml(frame / "frame.yml")
+        data = read_yaml(frame / "frame.yml")
         _require(_unsigned(data["id"]) == i, "Raw pose ID differs from its path")
-        raw.append(_transform(data["odom_from_body"]))
+        raw.append(_transform(data["odom_from_body"], rotation_tolerance=rotation_tolerance))
+    return raw
+
+
+def _materialize_poses(raw, data, version, optimized, *, validate_frozen=False):
+    count = _unsigned(data["frame_count"])
+    _require(_unsigned(data["version"]) == version and
+             _unsigned(data["base_version"]) + 1 == version and
+             data["parent_frame"] == "map" and
+             0 < _unsigned(data["optimized_frame_count"]) == optimized <= count <= len(raw) and
+             len(data["poses"]) == count and _unsigned(data["tail_anchor_keyframe_id"]) == optimized-1,
+             "Stored absolute pose frontier differs from the map")
+    result = []
+    for i, row in enumerate(data["poses"]):
+        _require(_unsigned(row["id"]) == i, "Absolute poses must be an ordered complete prefix")
+        result.append(_transform(row["map_from_body"],
+                                 rotation_tolerance=1e-4 if validate_frozen else 1e-6))
+    projected = data["tail_policy"] == "last_optimized_anchor_projected"
+    _require(data["tail_policy"] in ("last_optimized_anchor", "last_optimized_anchor_projected"),
+             "Unknown pose tail policy")
+    anchor = optimized - 1
+    raw_anchor = _project(raw[anchor]) if projected else raw[anchor]
+    correction = result[anchor] @ (_rigid_inverse(raw_anchor) if validate_frozen else np.linalg.inv(raw_anchor))
+    if validate_frozen:
+        schema = data["schema_version"]
+        _require(type(schema) is int and schema == (2 if projected else 1),
+                 "Pose schema differs from its tail policy")
+        if projected:
+            _require(all(np.max(np.abs(pose[:3, :3].T @ pose[:3, :3] - np.eye(3))) <= 1e-9 and
+                         abs(np.linalg.det(pose[:3, :3]) - 1) <= 1e-9 for pose in result),
+                     "Projected pose rotation must be rigid")
+        for pose, raw_pose in zip(result[optimized:], raw[optimized:count]):
+            expected = correction @ (_project(raw_pose) if projected else raw_pose)
+            equal = (np.max(np.abs(pose[:3, :3] - expected[:3, :3])) <= 1e-9 and
+                     np.linalg.norm(pose[:3, 3] - expected[:3, 3]) <= 1e-9
+                     if projected else _same_pose(pose, expected))
+            _require(equal, "Frozen pose tail does not follow its optimized anchor")
+    for pose in raw[count:]:
+        appended = correction @ (_project(pose) if projected else pose)
+        if validate_frozen:
+            _pose(appended.ravel().tolist(), "materialized archive pose",
+                  rotation_tolerance=1e-9 if projected else 1e-4)
+        result.append(appended)
+    return result
+
+
+def _latest_poses(keyframes, version, frame_count, optimized, *, historical=False):
+    raw = _raw_poses(keyframes, frame_count, historical=historical)
     if not version:
         _require(optimized == 0, "Version zero claims optimized frames")
         return raw
@@ -93,25 +154,7 @@ def _latest_poses(keyframes, version, frame_count, optimized, *, historical=Fals
     if historical:
         _require_directory(pose_root)
     data = _yaml(pose_root / (str(version) + ".yml"))
-    count = _unsigned(data["frame_count"])
-    _require(_unsigned(data["version"]) == version and
-             _unsigned(data["base_version"]) + 1 == version and
-             data["parent_frame"] == "map" and
-             0 < _unsigned(data["optimized_frame_count"]) == optimized <= count <= frame_count and
-             len(data["poses"]) == count and _unsigned(data["tail_anchor_keyframe_id"]) == optimized-1,
-             "Stored absolute pose frontier differs from the map")
-    result = []
-    for i, row in enumerate(data["poses"]):
-        _require(_unsigned(row["id"]) == i, "Absolute poses must be an ordered complete prefix")
-        result.append(_transform(row["map_from_body"]))
-    projected = data["tail_policy"] == "last_optimized_anchor_projected"
-    _require(data["tail_policy"] in ("last_optimized_anchor", "last_optimized_anchor_projected"),
-             "Unknown pose tail policy")
-    anchor = optimized - 1
-    raw_anchor = _project(raw[anchor]) if projected else raw[anchor]
-    correction = result[anchor] @ np.linalg.inv(raw_anchor)
-    result.extend(correction @ (_project(pose) if projected else pose) for pose in raw[count:])
-    return result
+    return _materialize_poses(raw, data, version, optimized)
 
 
 def _target(value, primary):
@@ -156,9 +199,9 @@ def _coverage(ids, count, source):
     return frames
 
 
-def _unchanged(source, poses):
+def _unchanged(source, poses, *, archived=False):
     anchor = _unsigned(source["anchor_keyframe_id"])
-    inverse = np.linalg.inv(poses[anchor])
+    inverse = _rigid_inverse(poses[anchor]) if archived else np.linalg.inv(poses[anchor])
     return all(_same_pose(np.asarray(row["submap_from_body"]).reshape(4, 4),
                           inverse @ poses[_unsigned(row["keyframe_id"])])
                for row in source["primary"])
