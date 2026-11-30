@@ -114,7 +114,8 @@ CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统
 [回环所有权与停止](online-loop-backend.md#sdk-所有权与停止)
 
 后续将两端的在线调度收敛为同一个处理循环，由传感器队列和后端提交唤醒。
-[共用 SLAM 处理流程设计](superpowers/specs/2026-12-01-slam-processing-design.md)
+[共用 SLAM 处理流程设计](superpowers/specs/2026-12-01-slam-processing-design.md) ·
+[实施计划](superpowers/plans/2026-12-01-slam-processing.md)
 
 位姿图使用 Cartographer 2.0.0 的 `ThreadPool`、`Task` 和 `WorkQueue`。单线程执行线
 依序写入观测及成员修订、调度回环、验收提案并提交正式位姿。几何验证、GTSAM 试算和写入在交接锁外执行。
