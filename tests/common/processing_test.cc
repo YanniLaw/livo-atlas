@@ -205,12 +205,17 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
     if (delta.keyframe) committed.Advance();
   });
 
-  // Submit the last scan in a single step, then give the loop ownership
-  // without scheduling any sensor work.
+  // Both kinds of pending input must wait for a sensor event.
   SensorQueue input(options_.sensor_buffer, false);
-  ASSERT_TRUE(input.Push(test::Scan(100)));
-  ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
-  const ProcessingCallbacks callbacks;
+  ASSERT_TRUE(system.AddLidar(test::Scan(100)));
+  ASSERT_EQ(system.Update({}), SyncStatus::kReady);
+  ASSERT_TRUE(system.AddLidar(test::Scan(101)));
+  ASSERT_TRUE(input.Push(test::Scan(102)));
+  std::size_t frontend_updates = 0;
+  ProcessingCallbacks callbacks;
+  callbacks.result = [&](const auto&, const auto&, double) {
+    ++frontend_updates;
+  };
   ProcessingThread owner(input, system, events, callbacks);
   ASSERT_TRUE(committed.WaitFor(1));
 
@@ -218,6 +223,17 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
   ASSERT_TRUE(owner.WaitForExit());
   EXPECT_NO_THROW(owner.Join());
   EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 1u);
+  EXPECT_EQ(frontend_updates, 0u);
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 1u);
+  ASSERT_NE(input.Front(), nullptr);
+
+  EXPECT_EQ(ProcessSensors(input, system, callbacks.result).status,
+            SyncStatus::kReady);
+  EXPECT_EQ(ProcessSensors(input, system, callbacks.result).status,
+            SyncStatus::kReady);
+  EXPECT_EQ(frontend_updates, 2u);
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
+  EXPECT_EQ(input.Front(), nullptr);
 }
 
 TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {

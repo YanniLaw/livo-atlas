@@ -110,6 +110,9 @@ class LivoSystem {
   bool WouldExceedInputLimit(const TimedImage& image) const;
   // Reports front-end progress. Read views reflect delivered archive commits.
   SyncStatus Update(const ResultCallback& callback);
+  // The system owner delivers any pending commit or failure without advancing
+  // sensor synchronization.
+  void HandleBackendReady();
   // Compatibility entry point for existing SDK callers.
   SyncStatus ProcessNext(const ResultCallback& callback);
   // Drain the current sensor batch and deliver its keyframe writes.
@@ -159,7 +162,6 @@ class LivoSystem {
   void AppendKeyframe(std::shared_ptr<const Keyframe> keyframe);
   void CheckOnlineMapping() const;
   void CheckCallbackRegistration();
-  void PollBackend();
   void ApplyBackendCommit(pose_graph::ArchiveCommit commit);
   void UpdateGeometry(const OnlineSubmapDelta& update);
   void WaitForKeyframes();

@@ -174,7 +174,7 @@ TEST_F(LoopBackendTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
     EXPECT_NO_THROW(system_->RethrowFailure());
     EXPECT_EQ(system_->GetKeyframeReadView().frame_count(),
               static_cast<std::uint64_t>(count - 1));
-    EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
+    EXPECT_NO_THROW(system_->HandleBackendReady());
     EXPECT_EQ(system_->GetKeyframeReadView().frame_count(),
               static_cast<std::uint64_t>(count));
   }
@@ -194,11 +194,13 @@ TEST_F(LoopBackendTest, BackendFailureNotifiesWithoutSensorInput) {
   Enqueue(0, 1);
 
   ASSERT_TRUE(wake->WaitFor(1));
+  EXPECT_THROW(system_->HandleBackendReady(), std::runtime_error);
   EXPECT_THROW(system_->RethrowFailure(), std::runtime_error);
   EXPECT_THROW(system_->Update({}), std::runtime_error);
   EXPECT_EQ(system_->GetKeyframeReadView().frame_count(), 0u);
   EXPECT_THROW(system_->Finish(), std::runtime_error);
 }
+
 TEST_F(LoopBackendTest, LatestOnlyButCompleteMetadata) {
   Gate gate;
   const auto options = loop_test::NearbyOptions();

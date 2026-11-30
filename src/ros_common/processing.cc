@@ -150,8 +150,11 @@ void RunProcessing(SensorQueue& input, LivoSystem& system,
       pending = std::exchange(events.pending_, {});
     }
 
-    if (more_work || pending.test(Index(ProcessingEvent::kSensor)) ||
-        pending.test(Index(ProcessingEvent::kBackend))) {
+    if (pending.test(Index(ProcessingEvent::kBackend))) {
+      input.RethrowFailure();
+      system.HandleBackendReady();
+    }
+    if (more_work || pending.test(Index(ProcessingEvent::kSensor))) {
       more_work = ProcessSensors(input, system, callbacks.result).more_work;
     }
     if (callbacks.publish_imu) {
