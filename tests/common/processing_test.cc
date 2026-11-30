@@ -1,0 +1,280 @@
+#include "ros_common/processing.h"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <exception>
+#include <filesystem>
+#include <future>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
+
+#include "core/fixtures.h"
+
+namespace livo_atlas::ros_detail {
+namespace {
+
+constexpr auto kTimeout = std::chrono::seconds(5);
+
+class Signal {
+ public:
+  void Advance() {
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      ++count_;
+    }
+    condition_.notify_one();
+  }
+
+  bool WaitFor(std::size_t count) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    return condition_.wait_for(lock, kTimeout, [&] { return count_ >= count; });
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable condition_;
+  std::size_t count_ = 0;
+};
+
+class ProcessingThread {
+ public:
+  ProcessingThread(SensorQueue& input, LivoSystem& system,
+                   ProcessingEvents& events,
+                   const ProcessingCallbacks& callbacks,
+                   bool steady_imu_timer = false)
+      : events_(events),
+        finished_(completion_.get_future()),
+        thread_([this, &input, &system, &callbacks, steady_imu_timer] {
+          try {
+            RunProcessing(input, system, events_, callbacks, steady_imu_timer);
+            completion_.set_value();
+          } catch (...) {
+            completion_.set_exception(std::current_exception());
+          }
+        }) {}
+
+  ~ProcessingThread() {
+    if (thread_.joinable()) {
+      events_.Stop();
+      thread_.join();
+    }
+  }
+
+  bool WaitForExit(std::chrono::steady_clock::duration timeout = kTimeout) {
+    return finished_.wait_for(timeout) == std::future_status::ready;
+  }
+
+  void Join() {
+    thread_.join();
+    finished_.get();
+  }
+
+ private:
+  ProcessingEvents& events_;
+  std::promise<void> completion_;
+  std::future<void> finished_;
+  std::thread thread_;
+};
+
+class ProcessingTest : public testing::Test {
+ protected:
+  void TearDown() override {
+    std::filesystem::remove_all(options_.exporter.directory);
+  }
+
+  void ExpectPropagation(bool steady_imu_timer) {
+    options_.frontend.imu.enabled = true;
+    options_.propagate_imu = true;
+    LivoSystem system(options_);
+    SensorQueue input(options_.sensor_buffer, false);
+    ASSERT_TRUE(system.AddLidar(test::Scan(100)));
+    ASSERT_TRUE(system.AddImu(StationaryImu(100.0625)));
+    ASSERT_TRUE(system.AddImu(StationaryImu(100.125)));
+    ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+    ASSERT_TRUE(system.AddLidar(test::Scan(101)));
+    ASSERT_TRUE(system.AddImu(StationaryImu(101.0625)));
+    ASSERT_TRUE(system.AddImu(StationaryImu(101.125)));
+    ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+    ASSERT_TRUE(system.AddImu(StationaryImu(101.25)));
+
+    // Queue a scan without a sensor notification to isolate propagation.
+    ASSERT_TRUE(input.Push(test::Scan(101.125)));
+    ProcessingEvents events;
+    Signal published;
+    double timestamp = 0;
+    ProcessingCallbacks callbacks;
+    callbacks.publish_imu = [&](const PropagationResult& result) {
+      timestamp = result.timestamp;
+      published.Advance();
+    };
+    ProcessingThread owner(input, system, events, callbacks, steady_imu_timer);
+    if (!steady_imu_timer) events.Notify(ProcessingEvent::kImu);
+
+    ASSERT_TRUE(published.WaitFor(1));
+    events.Stop();
+    ASSERT_TRUE(owner.WaitForExit());
+    EXPECT_NO_THROW(owner.Join());
+    EXPECT_DOUBLE_EQ(timestamp, 101.25);
+    EXPECT_NE(input.Front(), nullptr);
+  }
+
+  static Imu StationaryImu(double timestamp) {
+    return {timestamp, Eigen::Vector3d::Zero(), {0, 0, -9.81}};
+  }
+
+  SystemOptions options_ = test::Options(FrontendMode::kLidarOnly);
+};
+
+TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
+  options_.frontend.imu.enabled = true;
+  options_.propagate_imu = true;
+  LivoSystem system(options_);
+  ProcessingEvents events;
+  SensorQueue input(options_.sensor_buffer, false,
+                    [&] { events.Notify(ProcessingEvent::kSensor); });
+  ASSERT_TRUE(system.AddLidar(test::Scan(100)));
+  ASSERT_TRUE(system.AddImu(StationaryImu(100.0625)));
+  ASSERT_TRUE(system.AddImu(StationaryImu(100.125)));
+  ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+
+  Signal started_update;
+  Signal release_update;
+  Signal published_imu;
+  double timestamp = 0;
+  ProcessingCallbacks callbacks;
+  callbacks.result = [&](const auto&, const auto&, double) {
+    started_update.Advance();
+    EXPECT_TRUE(release_update.WaitFor(1));
+  };
+  callbacks.publish_imu = [&](const auto& result) {
+    timestamp = result.timestamp;
+    published_imu.Advance();
+  };
+
+  ASSERT_TRUE(input.Push(test::Scan(101)));
+  ASSERT_TRUE(input.Push(StationaryImu(101.0625)));
+  ASSERT_TRUE(input.Push(StationaryImu(101.125)));
+  ProcessingThread owner(input, system, events, callbacks);
+  ASSERT_TRUE(started_update.WaitFor(1));
+  const bool accepted = input.Push(StationaryImu(101.25));
+  events.Notify(ProcessingEvent::kImu);
+  release_update.Advance();
+  ASSERT_TRUE(accepted);
+  ASSERT_TRUE(published_imu.WaitFor(1));
+
+  events.Stop();
+  ASSERT_TRUE(owner.WaitForExit());
+  EXPECT_NO_THROW(owner.Join());
+  EXPECT_DOUBLE_EQ(timestamp, 101.25);
+}
+
+TEST_F(ProcessingTest,
+       ProcessesAllQueuedBatchesWithoutAnotherNotification) {
+  LivoSystem system(options_);
+  ProcessingEvents events;
+  SensorQueue input(options_.sensor_buffer, false);
+  Signal updates;
+  ProcessingCallbacks callbacks;
+  callbacks.result = [&](const auto&, const auto&, double) { updates.Advance(); };
+  for (int scan = 0; scan < 40; ++scan) {
+    ASSERT_TRUE(input.Push(test::Scan(100 + scan * 0.05)));
+  }
+  events.Notify(ProcessingEvent::kSensor);
+  ProcessingThread owner(input, system, events, callbacks);
+  ASSERT_TRUE(updates.WaitFor(40));
+
+  events.Stop();
+  ASSERT_TRUE(owner.WaitForExit());
+  EXPECT_NO_THROW(owner.Join());
+  EXPECT_EQ(input.Front(), nullptr);
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
+}
+
+TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
+  options_.keyframes.enabled = options_.submaps.enabled = true;
+  options_.submap_mode = SubmapMode::kOnline;
+  ProcessingEvents events;
+  Signal committed;
+  LivoSystem system(options_,
+                    [&] { events.Notify(ProcessingEvent::kBackend); });
+  system.SetOnlineSubmapDeltaCallback([&](const auto& delta) {
+    if (delta.keyframe) committed.Advance();
+  });
+
+  // Submit the last scan in a single step, then give the loop ownership
+  // without scheduling any sensor work.
+  SensorQueue input(options_.sensor_buffer, false);
+  ASSERT_TRUE(input.Push(test::Scan(100)));
+  ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  const ProcessingCallbacks callbacks;
+  ProcessingThread owner(input, system, events, callbacks);
+  ASSERT_TRUE(committed.WaitFor(1));
+
+  events.Stop();
+  ASSERT_TRUE(owner.WaitForExit());
+  EXPECT_NO_THROW(owner.Join());
+  EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 1u);
+}
+
+TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {
+  LivoSystem system(options_);
+  ProcessingEvents events;
+  SensorQueue input(options_.sensor_buffer, false);
+  ASSERT_TRUE(input.Push(test::Scan(100)));
+  Signal output_polls;
+  std::size_t frontend_updates = 0;
+  ProcessingCallbacks callbacks;
+  callbacks.result = [&](const auto&, const auto&, double) {
+    ++frontend_updates;
+  };
+  callbacks.poll_outputs = [&] { output_polls.Advance(); };
+  ProcessingThread owner(input, system, events, callbacks);
+  ASSERT_TRUE(output_polls.WaitFor(2));
+
+  events.Stop();
+  ASSERT_TRUE(owner.WaitForExit());
+  EXPECT_NO_THROW(owner.Join());
+  EXPECT_EQ(frontend_updates, 0u);
+  EXPECT_NE(input.Front(), nullptr);
+}
+
+TEST_F(ProcessingTest, ImuEventPropagatesWithoutConsumingSensors) {
+  ExpectPropagation(/*steady_imu_timer=*/false);
+}
+
+TEST_F(ProcessingTest, SteadyImuDeadlinePropagatesWithoutConsumingSensors) {
+  ExpectPropagation(/*steady_imu_timer=*/true);
+}
+
+TEST_F(ProcessingTest, CallbackFailureWakesOwnerWithoutAQueuedSample) {
+  LivoSystem system(options_);
+  ProcessingEvents events;
+  SensorQueue input(options_.sensor_buffer, false,
+                    [&] { events.Notify(ProcessingEvent::kSensor); });
+  const ProcessingCallbacks callbacks;
+  ProcessingThread owner(input, system, events, callbacks);
+  input.Fail(std::make_exception_ptr(std::runtime_error("callback failed")));
+
+  ASSERT_TRUE(owner.WaitForExit());
+  EXPECT_THROW(owner.Join(), std::runtime_error);
+}
+
+TEST_F(ProcessingTest, StopReleasesIdleOwner) {
+  LivoSystem system(options_);
+  ProcessingEvents events;
+  SensorQueue input(options_.sensor_buffer, false);
+  const ProcessingCallbacks callbacks;
+  ProcessingThread owner(input, system, events, callbacks);
+
+  EXPECT_FALSE(owner.WaitForExit(std::chrono::milliseconds(20)));
+  events.Stop();
+  ASSERT_TRUE(owner.WaitForExit());
+  EXPECT_NO_THROW(owner.Join());
+}
+
+}  // namespace
+}  // namespace livo_atlas::ros_detail

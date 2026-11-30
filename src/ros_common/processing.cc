@@ -1,5 +1,7 @@
 #include "ros_common/processing.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <stdexcept>
@@ -13,6 +15,12 @@ namespace livo_atlas::ros_detail {
 namespace {
 
 constexpr std::size_t kBatchSize = 32;
+constexpr auto kImuInterval = std::chrono::milliseconds(4);
+constexpr auto kOutputInterval = std::chrono::milliseconds(1);
+
+std::size_t Index(ProcessingEvent event) {
+  return static_cast<std::size_t>(event);
+}
 
 bool AddToSystem(SensorQueue::Measurement& measurement, LivoSystem& system) {
   if (const auto* scan = std::get_if<LidarScan>(&measurement)) {
@@ -86,6 +94,85 @@ void DrainSensors(SensorQueue& input, LivoSystem& system) {
   } catch (...) {
     system.RecordFailure(std::current_exception());
     throw;
+  }
+}
+
+void ProcessingEvents::Notify(ProcessingEvent event) {
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    pending_.set(Index(event));
+  }
+  condition_.notify_one();
+}
+
+void ProcessingEvents::Stop() {
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    stop_ = true;
+  }
+  condition_.notify_one();
+}
+
+void RunProcessing(SensorQueue& input, LivoSystem& system,
+                   ProcessingEvents& events,
+                   const ProcessingCallbacks& callbacks,
+                   bool steady_imu_timer) {
+  using Clock = std::chrono::steady_clock;
+  const auto no_deadline = Clock::time_point::max();
+  auto next_imu = callbacks.publish_imu && steady_imu_timer
+                      ? Clock::now()
+                      : no_deadline;
+  auto next_output = no_deadline;
+  if (callbacks.poll_outputs) {
+    {
+      const std::lock_guard<std::mutex> lock(events.mutex_);
+      if (events.stop_) return;
+    }
+    callbacks.poll_outputs();
+    next_output = Clock::now() + kOutputInterval;
+  }
+
+  bool more_work = false;
+  while (true) {
+    std::bitset<3> pending;
+    {
+      std::unique_lock<std::mutex> lock(events.mutex_);
+      const auto ready = [&] {
+        return events.stop_ || events.pending_.any() || more_work;
+      };
+      const auto deadline = std::min(next_imu, next_output);
+      if (deadline == no_deadline) {
+        events.condition_.wait(lock, ready);
+      } else {
+        events.condition_.wait_until(lock, deadline, ready);
+      }
+      if (events.stop_) return;
+      pending = std::exchange(events.pending_, {});
+    }
+
+    if (more_work || pending.test(Index(ProcessingEvent::kSensor)) ||
+        pending.test(Index(ProcessingEvent::kBackend))) {
+      more_work = ProcessSensors(input, system, callbacks.result).more_work;
+    }
+    if (callbacks.publish_imu) {
+      const auto now = Clock::now();
+      const bool due = steady_imu_timer
+                           ? now >= next_imu
+                           : pending.test(Index(ProcessingEvent::kImu));
+      if (due) {
+        if (steady_imu_timer) next_imu = now + kImuInterval;
+        if (const auto propagated = system.PropagateLatest()) {
+          callbacks.publish_imu(*propagated);
+        }
+      }
+    }
+    if (callbacks.poll_outputs) {
+      const auto now = Clock::now();
+      if (now >= next_output) {
+        next_output = now + kOutputInterval;
+        callbacks.poll_outputs();
+      }
+    }
   }
 }
 
