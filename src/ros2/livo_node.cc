@@ -10,15 +10,16 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
 #include "ros_common/input_diagnostics.h"
+#include "ros_common/processing.h"
 
 namespace livo_atlas::ros2 {
 namespace {
 
 using ros_detail::Sensor;
-using ros_detail::SensorInput;
+using ros_detail::SensorQueue;
 
 template <typename Callback>
-void RunCallback(SensorInput& input, rclcpp::Context& context,
+void RunCallback(SensorQueue& input, rclcpp::Context& context,
                  Callback callback) {
   try {
     callback();
@@ -38,7 +39,7 @@ template <typename Message, typename Sample, typename Converter>
 typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
     rclcpp::Node& node, const std::string& topic, int depth,
     const std::string& reliability, rclcpp::CallbackGroup::SharedPtr group,
-    SensorInput& input, Sensor sensor, Converter convert) {
+    SensorQueue& input, Sensor sensor, Converter convert) {
   auto qos = rclcpp::SensorDataQoS().keep_last(depth);
   if (reliability == "reliable") qos.reliable();
   rclcpp::SubscriptionOptions options;
@@ -53,7 +54,7 @@ typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
                    context = node.get_node_base_interface()->get_context()](
                       typename Message::ConstSharedPtr message) {
     RunCallback(input, *context, [&] {
-      ros_detail::ReceiveInput<Sample>(input, sensor, [&](Sample* sample) {
+      ros_detail::ConvertAndEnqueue<Sample>(input, sensor, [&](Sample* sample) {
         return convert(*message, sample);
       });
     });
@@ -134,8 +135,8 @@ LivoNode::LivoNode(rclcpp::Node& node, const NodeOptions& parameters,
 }
 
 SyncStatus LivoNode::ProcessNext() {
-  const auto status = input_.ProcessNext(
-      system_,
+  const auto step = ros_detail::ProcessSensors(
+      input_, system_,
       [this](const auto& result, const auto& colored_cloud, double elapsed) {
         const bool publish = context_->is_valid();
         if (publish) {
@@ -162,14 +163,17 @@ SyncStatus LivoNode::ProcessNext() {
     }
   }
   if (poll_background_outputs_) poll_background_outputs_();
-  return status;
+  return step.status;
 }
 
 void LivoNode::RethrowCallbackFailure() { input_.RethrowFailure(); }
 
-void LivoNode::DrainInput() { input_.Drain(system_); }
+void LivoNode::DrainInput() { ros_detail::DrainSensors(input_, system_); }
 
-void LivoNode::ReportInputs() { input_.Report(system_); }
+void LivoNode::ReportInputs() {
+  input_.LogSensorStats(system_.GetSensorBufferCounts(),
+                        system_.GetStartupBufferStats());
+}
 
 LivoNode::~LivoNode() = default;
 

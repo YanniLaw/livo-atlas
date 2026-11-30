@@ -11,7 +11,7 @@
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/ros1/livo_publisher.h"
 #include "livo_atlas/ros1/node_options.h"
-#include "livo_atlas/ros_common/sensor_input.h"
+#include "livo_atlas/ros_common/sensor_queue.h"
 
 namespace livo_atlas::ros1 {
 
@@ -36,7 +36,7 @@ class LivoNode {
   std::function<void()> poll_background_outputs_;
   image_transport::ImageTransport transport_;
   LivoPublisher publisher_;
-  ros_detail::SensorInput input_;
+  ros_detail::SensorQueue input_;
   std::atomic<bool> propagation_due_{false};
   std::chrono::steady_clock::time_point last_propagation_;
   // Destroy callback sources before the state they access.

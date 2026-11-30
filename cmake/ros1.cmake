@@ -31,7 +31,8 @@ target_include_directories(livo_atlas_ros1_conversions PUBLIC ${catkin_INCLUDE_D
 target_link_libraries(livo_atlas_ros1_conversions PUBLIC livo_atlas::core
   ${catkin_LIBRARIES})
 add_library(livo_atlas_ros1_node src/ros1/livo_node.cc src/ros1/node_options.cc
-  src/ros_common/sensor_input.cc
+  src/ros_common/sensor_queue.cc
+  src/ros_common/processing.cc
   src/ros1/livo_publisher.cc src/ros1/keyframe_trajectory_publisher.cc
   src/ros1/geometry_map_publisher.cc)
 if(TARGET livo_atlas_online_gaussian)

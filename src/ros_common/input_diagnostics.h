@@ -10,12 +10,12 @@
 #include "common/timing.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_system.h"
-#include "livo_atlas/ros_common/sensor_input.h"
+#include "livo_atlas/ros_common/sensor_queue.h"
 
 namespace livo_atlas::ros_detail {
 
 template <typename Sample, typename Converter>
-void ReceiveInput(SensorInput& input, Sensor sensor, Converter convert) {
+void ConvertAndEnqueue(SensorQueue& input, Sensor sensor, Converter convert) {
   constexpr const char* kStages[] = {"lidar_conversion", "imu_conversion",
                                      "image_conversion"};
   input.RecordReceived(sensor);

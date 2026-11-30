@@ -13,7 +13,7 @@
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/ros2/livo_publisher.h"
 #include "livo_atlas/ros2/node_options.h"
-#include "livo_atlas/ros_common/sensor_input.h"
+#include "livo_atlas/ros_common/sensor_queue.h"
 
 namespace livo_atlas::ros2 {
 
@@ -38,7 +38,7 @@ class LivoNode {
   std::function<void()> poll_background_outputs_;
   LivoPublisher publisher_;
   rclcpp::Context::SharedPtr context_;
-  ros_detail::SensorInput input_;
+  ros_detail::SensorQueue input_;
   std::chrono::steady_clock::time_point next_propagation_;
   std::chrono::steady_clock::time_point last_propagation_;
   // Destroy callback sources before the state they access.

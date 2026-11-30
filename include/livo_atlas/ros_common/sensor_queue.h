@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_ROS_COMMON_SENSOR_INPUT_H_
-#define LIVO_ATLAS_ROS_COMMON_SENSOR_INPUT_H_
+#ifndef LIVO_ATLAS_ROS_COMMON_SENSOR_QUEUE_H_
+#define LIVO_ATLAS_ROS_COMMON_SENSOR_QUEUE_H_
 
 #include <array>
 #include <atomic>
@@ -8,22 +8,35 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
+#include <functional>
 #include <mutex>
+#include <optional>
 #include <variant>
 
-#include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/sensor/lidar_scan.h"
+#include "livo_atlas/sensor/measurements.h"
 
-namespace livo_atlas::ros_detail {
+namespace livo_atlas {
 
+struct SensorBufferCounts;
+struct SensorBufferOptions;
+struct StartupBufferStats;
+
+namespace ros_detail {
+
+// Enumerator values correspond to SensorQueue::Measurement alternatives.
 enum class Sensor { kLidar, kImu, kImage };
 
 // Subscription callbacks produce owned measurements. One system owner
 // consumes them in enqueue order, including the LiDAR anchors for driver_fix.
-class SensorInput {
+class SensorQueue {
  public:
   using Measurement = std::variant<LidarScan, Imu, TimedImage>;
 
-  SensorInput(const SensorBufferOptions& limits, bool stage_timing);
+  // on_ready must not throw. It runs after enqueueing or storing the first
+  // failure, with the queue lock released.
+  SensorQueue(const SensorBufferOptions& limits, bool stage_timing,
+              std::function<void()> on_ready = {});
 
   void RecordReceived(Sensor sensor);
   void RecordConversionRejection(Sensor sensor);
@@ -33,12 +46,17 @@ class SensorInput {
   void Fail(std::exception_ptr error);
   void RethrowFailure() const;
 
-  // Owner only. Admit a bounded batch and process at most one update.
-  SyncStatus ProcessNext(LivoSystem& system,
-                         const LivoSystem::ResultCallback& callback);
-  // Stop the subscription callbacks before draining.
-  void Drain(LivoSystem& system);
-  void Report(const LivoSystem& system) const;
+  // Only the consumer may inspect and remove the front. The view remains
+  // valid until that consumer pops it, including while producers append.
+  const Measurement* Front() const;
+  std::optional<Measurement> TryPop();
+  void Close();
+
+  // Called by the system owner.
+  void RecordSystemAdmission(Sensor sensor, bool accepted);
+  void SampleCombinedPeaks(const SensorBufferCounts& counts);
+  void LogSensorStats(const SensorBufferCounts& counts,
+                      const StartupBufferStats& startup) const;
 
  private:
   using Clock = std::chrono::steady_clock;
@@ -62,11 +80,8 @@ class SensorInput {
     std::uint64_t closed = 0;
   };
 
-  const Entry* Front() const;
-  bool TransferFront(LivoSystem& system);
-  void SampleCombinedPeaks(const LivoSystem& system);
-
   const bool stage_timing_;
+  const std::function<void()> on_ready_;
   const std::array<std::size_t, 3> limits_;
   std::array<TransportCounters, 3> transport_;
   mutable std::mutex mutex_;
@@ -77,6 +92,7 @@ class SensorInput {
   std::array<std::uint64_t, 3> system_rejected_{};
 };
 
-}  // namespace livo_atlas::ros_detail
+}  // namespace ros_detail
+}  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_ROS_COMMON_SENSOR_INPUT_H_
+#endif  // LIVO_ATLAS_ROS_COMMON_SENSOR_QUEUE_H_

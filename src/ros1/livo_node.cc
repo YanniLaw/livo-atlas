@@ -11,16 +11,17 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
 #include "ros_common/input_diagnostics.h"
+#include "ros_common/processing.h"
 
 namespace livo_atlas::ros1 {
 namespace {
 
 using ros_detail::Sensor;
-using ros_detail::SensorInput;
+using ros_detail::SensorQueue;
 
 template <typename Message, typename Sample, typename Converter>
 ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
-                                int depth, SensorInput& input, Sensor sensor,
+                                int depth, SensorQueue& input, Sensor sensor,
                                 Converter convert) {
   using Event = ros::MessageEvent<const Message>;
   return node.subscribe<Message, const Event&>(
@@ -38,7 +39,7 @@ ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
           }
           connection = header;
           sequence = message.header.seq;
-          ros_detail::ReceiveInput<Sample>(input, sensor, [&](Sample* sample) {
+          ros_detail::ConvertAndEnqueue<Sample>(input, sensor, [&](Sample* sample) {
             return convert(message, sample);
           });
         } catch (...) {
@@ -109,8 +110,8 @@ LivoNode::LivoNode(ros::NodeHandle& node, const NodeOptions& parameters,
 }
 
 SyncStatus LivoNode::ProcessNext() {
-  const auto status = input_.ProcessNext(
-      system_,
+  const auto step = ros_detail::ProcessSensors(
+      input_, system_,
       [this](const auto& result, const auto& colored_cloud, double elapsed) {
         const bool publish = ros::ok();
         if (publish) {
@@ -135,14 +136,17 @@ SyncStatus LivoNode::ProcessNext() {
     }
   }
   if (poll_background_outputs_) poll_background_outputs_();
-  return status;
+  return step.status;
 }
 
 void LivoNode::RethrowCallbackFailure() { input_.RethrowFailure(); }
 
-void LivoNode::DrainInput() { input_.Drain(system_); }
+void LivoNode::DrainInput() { ros_detail::DrainSensors(input_, system_); }
 
-void LivoNode::ReportInputs() { input_.Report(system_); }
+void LivoNode::ReportInputs() {
+  input_.LogSensorStats(system_.GetSensorBufferCounts(),
+                        system_.GetStartupBufferStats());
+}
 
 LivoNode::~LivoNode() = default;
 
