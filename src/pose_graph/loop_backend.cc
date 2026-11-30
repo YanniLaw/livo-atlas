@@ -68,7 +68,7 @@ void LoopBackend::Observe(const OnlineSubmapUpdate& update) noexcept {
 void LoopBackend::Poll() {
   if (finished_) throw std::logic_error("Online loop backend has finished");
   try {
-    system_.PumpArchive();
+    system_.PollBackend();
     Require(observed_ == system_.GetPoseFrontier(),
             "Loop observer did not receive committed frames");
     system_.pose_graph_->PollStandalone();

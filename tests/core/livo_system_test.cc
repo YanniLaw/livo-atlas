@@ -32,6 +32,39 @@ TEST(SystemOptionsTest, DerivesModesFromSensorFlags) {
   }
 }
 
+TEST(SystemTest, UpdateMatchesLegacyProcessNext) {
+  LivoSystem current(test::Options(FrontendMode::kLidarOnly));
+  LivoSystem legacy(test::Options(FrontendMode::kLidarOnly));
+  ASSERT_TRUE(current.AddLidar(test::Scan(100)));
+  ASSERT_TRUE(legacy.AddLidar(test::Scan(100)));
+
+  std::vector<double> current_state;
+  std::vector<double> legacy_state;
+  const auto collect = [](const FrontendResult& result,
+                          std::vector<double>* state) {
+    state->push_back(result.timestamp);
+    state->insert(state->end(), result.estimate.pos_end.data(),
+                  result.estimate.pos_end.data() + 3);
+    state->insert(state->end(), result.estimate.cov.data(),
+                  result.estimate.cov.data() + result.estimate.cov.size());
+  };
+  const auto current_status = current.Update(
+      [&](const auto& result, const auto&, double) {
+        collect(result, &current_state);
+      });
+  const auto legacy_status = legacy.ProcessNext(
+      [&](const auto& result, const auto&, double) {
+        collect(result, &legacy_state);
+      });
+
+  EXPECT_EQ(current_status, SyncStatus::kReady);
+  EXPECT_EQ(current_status, legacy_status);
+  ASSERT_FALSE(current_state.empty());
+  EXPECT_EQ(current_state, legacy_state);
+  EXPECT_EQ(current.Update({}), SyncStatus::kWaiting);
+  EXPECT_EQ(legacy.ProcessNext({}), SyncStatus::kWaiting);
+}
+
 TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
   for (bool enabled : {false, true}) {
     SCOPED_TRACE(enabled);
@@ -39,13 +72,13 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
     options.stage_timing = enabled;
     LivoSystem system(options);
     testing::internal::CaptureStderr();
-    EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+    EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
     EXPECT_TRUE(system.AddLidar(test::Scan(100)));
     EXPECT_TRUE(system.AddLidar(test::Scan(100.25)));
-    EXPECT_EQ(system.ProcessNext({}), SyncStatus::kReady);
-    EXPECT_EQ(system.ProcessNext({}), SyncStatus::kReady);
+    EXPECT_EQ(system.Update({}), SyncStatus::kReady);
+    EXPECT_EQ(system.Update({}), SyncStatus::kReady);
     for (int step = 0; step < 10; ++step) {
-      EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+      EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
     }
     system.Finish();
     const auto log = testing::internal::GetCapturedStderr();
@@ -81,7 +114,7 @@ TEST(SystemTest, StageTimingTracksStartupPeaksBeforeLidarAnchor) {
   const auto image = test_data::MakeImage(512, 512, 3);
   EXPECT_TRUE(system.AddImage({100, image}));
   EXPECT_TRUE(system.AddImage({105, image}));
-  EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
   system.Finish();
   const auto log = testing::internal::GetCapturedStderr();
   EXPECT_NE(log.find("sensor_buffer_peak queue=startup_imu count=3 span_s=4.5"),
@@ -175,11 +208,11 @@ TEST(SystemTest, StalledImageBufferFailsAfterDefaultCapacity) {
     ASSERT_TRUE(system.AddLidar(test::Scan(100)));
     for (int i = 0; i < limit; ++i) {
       ASSERT_TRUE(system.AddImage({100 + i * .0625, image}));
-      EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+      EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
     }
     EXPECT_THROW(system.AddImage({100 + limit * .0625, image}),
                  std::overflow_error);
-    EXPECT_THROW(system.ProcessNext({}), std::overflow_error);
+    EXPECT_THROW(system.Update({}), std::overflow_error);
     EXPECT_THROW(system.Finish(), std::overflow_error);
     EXPECT_FALSE(system.IsFinished());
   }
@@ -191,7 +224,7 @@ TEST(SystemTest, StalledImuBufferAcceptsExactDefaultSpanThenFails) {
   for (double timestamp : {100.0, 103.0}) {
     ASSERT_TRUE(system.AddImu(
         {timestamp, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-    EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+    EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
   }
   EXPECT_THROW(
       system.AddImu({103.125, Eigen::Vector3d::Zero(), {0, 0, -9.81}}),
@@ -208,7 +241,7 @@ TEST(SystemTest, StalledImuBufferChecksLimitsAfterDriverCorrection) {
   for (double timestamp : {90.0, 100.25}) {
     ASSERT_TRUE(system.AddImu(
         {timestamp, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-    EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+    EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
   }
   EXPECT_THROW(system.AddImu(
                    {100.25, Eigen::Vector3d::Zero(), {0, 0, -9.81}}),
@@ -226,7 +259,7 @@ TEST(SystemTest, LidarRollbackResetsCapacityWithoutCountingEmptyScans) {
   LivoxPoint point;
   point.z = 4;
   EXPECT_FALSE(system.AddLidar({102, std::vector<LivoxPoint>{point}}));
-  EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
   ASSERT_TRUE(system.AddLidar(test::Scan(99)));
   ASSERT_TRUE(system.AddLidar(test::Scan(99.25)));
   EXPECT_THROW(system.AddLidar(test::Scan(99.5)), std::overflow_error);
@@ -303,7 +336,7 @@ TEST(SystemStepTest, LidarOnlyStepPreservesAnchorAndProducesFiniteWorldCloud) {
   for (int frame = 0; frame < 2; ++frame) {
     const double timestamp = 100 + frame * .25;
     ASSERT_TRUE(session.AddLidar(test::Scan(timestamp)));
-    EXPECT_EQ(session.ProcessNext([&](const auto& result, const auto&, double) {
+    EXPECT_EQ(session.Update([&](const auto& result, const auto&, double) {
       ++updates;
       EXPECT_DOUBLE_EQ(result.timestamp, timestamp + .125);
       EXPECT_DOUBLE_EQ(result.timestamp - result.relative_time, -1);
@@ -314,7 +347,7 @@ TEST(SystemStepTest, LidarOnlyStepPreservesAnchorAndProducesFiniteWorldCloud) {
               SyncStatus::kReady);
   }
   EXPECT_EQ(updates, 2);
-  EXPECT_EQ(session.ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(session.Update({}), SyncStatus::kWaiting);
   session.Finish();
 }
 
@@ -324,10 +357,10 @@ TEST(SystemStepTest, CoverageUsesTimeBeforeSecondNanosecondQuantization) {
   LivoSystem session(options);
   ASSERT_TRUE(session.AddLidar(test::Scan(.975)));
   ASSERT_TRUE(session.AddImu({100.1, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-  EXPECT_EQ(session.ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(session.Update({}), SyncStatus::kWaiting);
   ASSERT_TRUE(session.AddImu({100.25, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   EXPECT_FALSE(session.AddImu({100., Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-  EXPECT_EQ(session.ProcessNext({}), SyncStatus::kReady);
+  EXPECT_EQ(session.Update({}), SyncStatus::kReady);
   session.Finish();
 }
 
@@ -362,7 +395,7 @@ TEST(SystemStepTest, EmptyCloudCannotErasePendingScanBeforeRollback) {
   const auto collect = [&](const auto& result, const auto&, double) {
     timestamps.push_back(result.timestamp);
   };
-  EXPECT_EQ(session.ProcessNext(collect), SyncStatus::kReady);
+  EXPECT_EQ(session.Update(collect), SyncStatus::kReady);
   ASSERT_EQ(timestamps.size(), 1u);
   EXPECT_DOUBLE_EQ(timestamps.back(), 100.125);
   ASSERT_TRUE(session.AddLidar(test::Scan(200)));
@@ -381,7 +414,7 @@ TEST(SystemStepTest, InitialImuWindowDoesNotPublishAnEstimate) {
   }
   int updates = 0;
   EXPECT_EQ(
-      session.ProcessNext([&](const auto&, const auto&, double) { ++updates; }),
+      session.Update([&](const auto&, const auto&, double) { ++updates; }),
       SyncStatus::kReady);
   EXPECT_EQ(updates, 0);
   session.Finish();
@@ -577,7 +610,7 @@ TEST(SystemTest, StartupCapacityAllowsHandoffWithCorrectedImuTimes) {
   EXPECT_EQ(stats.evicted_imu, 1u);
   EXPECT_EQ(stats.evicted_images, 1u);
   EXPECT_EQ(stats.rejected_imu, 0u);
-  EXPECT_EQ(system.ProcessNext({}), SyncStatus::kReady);
+  EXPECT_EQ(system.Update({}), SyncStatus::kReady);
   system.Finish();
 }
 
@@ -609,8 +642,8 @@ TEST(SystemTest, NegativeLidarTimeDoesNotReleaseStartupData) {
   ASSERT_TRUE(system.AddLidar(test::Scan(100)));
   EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 0u);
   ASSERT_TRUE(system.AddImu({100.125, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-  EXPECT_EQ(system.ProcessNext({}), SyncStatus::kReady);
-  EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(system.Update({}), SyncStatus::kReady);
+  EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
   system.Finish();
 }
 
@@ -629,7 +662,7 @@ TEST(SystemTest, NegativeLidarRollbackWaitsForTheNextDriverAnchor) {
     EXPECT_EQ(system.GetStartupBufferStats().pending_imu, startup_buffer ? 1u : 0u);
     ASSERT_TRUE(system.AddLidar(test::Scan(100.75)));
     EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 0u);
-    EXPECT_EQ(system.ProcessNext({}), startup_buffer ? SyncStatus::kReady
+    EXPECT_EQ(system.Update({}), startup_buffer ? SyncStatus::kReady
                                                     : SyncStatus::kWaiting);
     system.Finish();
   }
@@ -707,8 +740,8 @@ TEST(SystemTest, StartupImuCorrectionUsesFirstLidarAnchor) {
         imu_first.AddImu({time, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   }
   ASSERT_TRUE(imu_first.AddLidar(test::Scan(.975)));
-  EXPECT_EQ(lidar_first.ProcessNext({}), SyncStatus::kReady);
-  EXPECT_EQ(imu_first.ProcessNext({}), SyncStatus::kReady);
+  EXPECT_EQ(lidar_first.Update({}), SyncStatus::kReady);
+  EXPECT_EQ(imu_first.Update({}), SyncStatus::kReady);
   EXPECT_EQ(imu_first.GetStartupBufferStats().rejected_imu, 0u);
   ASSERT_TRUE(lidar_first.AddLidar(test::Scan(1.225)));
   ASSERT_TRUE(imu_first.AddLidar(test::Scan(1.225)));
@@ -716,8 +749,8 @@ TEST(SystemTest, StartupImuCorrectionUsesFirstLidarAnchor) {
       lidar_first.AddImu({100.75, Eigen::Vector3d::Zero(), {0.1, 0, -9.81}}));
   ASSERT_TRUE(
       imu_first.AddImu({100.75, Eigen::Vector3d::Zero(), {0.1, 0, -9.81}}));
-  EXPECT_EQ(lidar_first.ProcessNext({}), SyncStatus::kReady);
-  EXPECT_EQ(imu_first.ProcessNext({}), SyncStatus::kReady);
+  EXPECT_EQ(lidar_first.Update({}), SyncStatus::kReady);
+  EXPECT_EQ(imu_first.Update({}), SyncStatus::kReady);
   lidar_first.Finish();
   imu_first.Finish();
   for (const char* name : {"mat_pre.txt", "mat_out.txt", "imu.txt"}) {
@@ -796,7 +829,7 @@ TEST(SystemTest, PropagationBudgetKeepsImuAtTheLatestEstimateBoundary) {
         ASSERT_TRUE(system.AddImu(
             {time + offset, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
       }
-      ASSERT_EQ(system.ProcessNext({}), SyncStatus::kReady);
+      ASSERT_EQ(system.Update({}), SyncStatus::kReady);
     }
     ASSERT_TRUE(system.AddImu(
         {100.4375, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
@@ -823,16 +856,16 @@ TEST(SystemTest, PropagationRetainsImuForBackToBackLidarEstimates) {
   for (double time : {100.0625, 100.125}) {
     ASSERT_TRUE(system.AddImu({time, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   }
-  ASSERT_EQ(system.ProcessNext({}), SyncStatus::kReady);
+  ASSERT_EQ(system.Update({}), SyncStatus::kReady);
   ASSERT_TRUE(system.AddLidar(test::Scan(101)));
   const std::array<Imu, 3> imu = {{{100.75, {0, 0, 1}, {0, 0, -9.81}},
                                    {101.125, {0, 0, 0}, {0, 0, -9.81}},
                                    {101.25, {0, 0, 0}, {0, 0, -9.81}}}};
   for (const auto& sample : imu) ASSERT_TRUE(system.AddImu(sample));
-  ASSERT_EQ(system.ProcessNext({}), SyncStatus::kReady);
+  ASSERT_EQ(system.Update({}), SyncStatus::kReady);
   ASSERT_TRUE(system.AddLidar(test::Scan(100.5)));
   std::optional<FilterState> estimate;
-  ASSERT_EQ(system.ProcessNext([&](const auto& result, const auto&, double) {
+  ASSERT_EQ(system.Update([&](const auto& result, const auto&, double) {
               EXPECT_DOUBLE_EQ(result.timestamp, 100.625);
               estimate = result.estimate;
             }),

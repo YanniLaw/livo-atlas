@@ -58,7 +58,7 @@ class InputSealTest : public testing::Test {
     EXPECT_THROW(system.AddLidar(test::Scan(102)), std::logic_error);
     EXPECT_THROW(system.AddImu({}), std::logic_error);
     EXPECT_THROW(system.AddImage({}), std::logic_error);
-    EXPECT_THROW(system.ProcessNext({}), std::logic_error);
+    EXPECT_THROW(system.Update({}), std::logic_error);
     EXPECT_THROW(system.ProcessAvailable({}), std::logic_error);
     EXPECT_THROW(system.PropagateLatest(), std::logic_error);
   }
@@ -180,7 +180,7 @@ TEST_F(InputSealTest, InputOverflowKeepsCommittedViewsAndAnIncompleteJournal) {
     expect_failure([&] { system.AddLidar(test::Scan(102)); });
     expect_failure([&] { system.AddImu({}); });
     expect_failure([&] { system.AddImage({}); });
-    expect_failure([&] { system.ProcessNext({}); });
+    expect_failure([&] { system.Update({}); });
     expect_failure([&] { system.PropagateLatest(); });
     expect_failure([&] { system.SealInput(); });
     expect_failure([&] { system.Finish(); });
@@ -215,7 +215,7 @@ TEST_F(InputSealTest, PublishedPoseSurvivesNotificationFailure) {
   EXPECT_THROW(system.SealInput(), std::runtime_error);
   EXPECT_THROW(system.Finish(), std::runtime_error);
   EXPECT_FALSE(system.IsFinished());
-  EXPECT_THROW(system.ProcessNext({}), std::runtime_error);
+  EXPECT_THROW(system.Update({}), std::runtime_error);
   EXPECT_THROW(system.AddLidar(test::Scan(102)), std::runtime_error);
   EXPECT_EQ(Files(dataset), saved);
   KeyframeStore frames(dataset);

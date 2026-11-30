@@ -137,7 +137,7 @@ void LivoSystem::CheckInputOpen() {
     try {
       pose_graph_->RethrowFailure();
     } catch (...) {
-      PumpArchive();
+      PollBackend();
       throw;
     }
   }
@@ -424,12 +424,8 @@ bool LivoSystem::WouldExceedInputLimit(const TimedImage& image) const {
                             limits.max_span_s);
 }
 
-SyncStatus LivoSystem::ProcessNext(const ResultCallback& callback) {
-  PumpArchive();
-  return ProcessMeasurement(callback);
-}
-
-SyncStatus LivoSystem::ProcessMeasurement(const ResultCallback& callback) {
+SyncStatus LivoSystem::Update(const ResultCallback& callback) {
+  PollBackend();
   CheckInputOpen();
   const auto sync_start = StartTiming(options_.stage_timing);
   const auto status = synchronizer_.TrySynchronize(&buffers_, &measurements_);
@@ -461,8 +457,12 @@ SyncStatus LivoSystem::ProcessMeasurement(const ResultCallback& callback) {
   return status;
 }
 
+SyncStatus LivoSystem::ProcessNext(const ResultCallback& callback) {
+  return Update(callback);
+}
+
 void LivoSystem::ProcessAvailable(const ResultCallback& callback) {
-  while (ProcessNext(callback) != SyncStatus::kWaiting) {
+  while (Update(callback) != SyncStatus::kWaiting) {
   }
   WaitForKeyframes();
 }
@@ -470,7 +470,7 @@ void LivoSystem::ProcessAvailable(const ResultCallback& callback) {
 void LivoSystem::WaitForKeyframes() {
   if (!pose_graph_) return;
   while (committed_keyframes_->frame_count() < next_keyframe_id_) {
-    PumpArchive();
+    PollBackend();
     if (committed_keyframes_->frame_count() < next_keyframe_id_)
       pose_graph_->Wait();
   }
@@ -479,10 +479,10 @@ void LivoSystem::WaitForKeyframes() {
 std::exception_ptr LivoSystem::WaitForControl(
     const pose_graph::ControlReceipt& receipt) {
   for (;;) {
-    PumpArchive();
+    PollBackend();
     if (auto result = pose_graph_->CheckControl(receipt)) {
       // The receipt may have arrived just after the first publication check.
-      PumpArchive();
+      PollBackend();
       return *result;
     }
     pose_graph_->Wait(&receipt);
@@ -490,7 +490,7 @@ std::exception_ptr LivoSystem::WaitForControl(
 }
 
 void LivoSystem::SealInput() {
-  PumpArchive();
+  PollBackend();
   if (input_sealed_) return;
   try {
     if (pose_graph_) WaitForControl(*pose_graph_->SealInput());
@@ -501,7 +501,7 @@ void LivoSystem::SealInput() {
     input_sealed_ = true;
   } catch (...) {
     RecordFailure(std::current_exception());
-    PumpArchive();
+    PollBackend();
     throw;
   }
 }
@@ -516,7 +516,7 @@ void LivoSystem::Finish() {
 
 void LivoSystem::FinishSession(LoopBackend* backend) {
   try {
-    PumpArchive();
+    PollBackend();
     if (!loop_pose_updates_claimed_) writer_.Finish();
     SealInput();
     if (pose_graph_) {
@@ -524,7 +524,7 @@ void LivoSystem::FinishSession(LoopBackend* backend) {
         if (backend) {
           backend->Poll();
         } else {
-          PumpArchive();
+          PollBackend();
         }
         if (pose_graph_->Drained()) break;
         pose_graph_->Wait(nullptr, backend != nullptr);
@@ -545,7 +545,7 @@ void LivoSystem::FinishSession(LoopBackend* backend) {
       // Keep its committed view and preserve the first exception.
       try {
         auto progress = pose_graph_->TakeProgress();
-        if (progress.commit) DeliverArchiveCommit(std::move(*progress.commit));
+        if (progress.commit) ApplyBackendCommit(std::move(*progress.commit));
       } catch (...) {
       }
     }
@@ -563,7 +563,7 @@ void LivoSystem::AppendKeyframe(std::shared_ptr<const Keyframe> keyframe) {
     ++next_keyframe_id_;
   } catch (...) {
     RecordFailure(std::current_exception());
-    PumpArchive();
+    PollBackend();
     throw;
   }
 }
@@ -592,7 +592,7 @@ void LivoSystem::SetOnlineSubmapDeltaCallback(
 }
 
 void LivoSystem::ApplyPoseUpdate(const PoseUpdate& update) {
-  PumpArchive();
+  PollBackend();
   CheckOnlineMapping();
   if (finished_) throw std::logic_error("Online mapping has finished");
   if (loop_pose_updates_claimed_)
@@ -602,7 +602,7 @@ void LivoSystem::ApplyPoseUpdate(const PoseUpdate& update) {
     rejection = WaitForControl(*pose_graph_->ApplyPoseUpdate(update));
   } catch (...) {
     RecordFailure(std::current_exception());
-    PumpArchive();
+    PollBackend();
     throw;
   }
   if (rejection) std::rethrow_exception(rejection);
@@ -637,12 +637,12 @@ void LivoSystem::RecordFailure(std::exception_ptr error) noexcept {
   }
 }
 
-void LivoSystem::PumpArchive() {
+void LivoSystem::PollBackend() {
   try {
     if (pose_graph_) {
       auto progress = pose_graph_->TakeProgress();
       if (progress.failure) RecordFailure(std::move(progress.failure));
-      if (progress.commit) DeliverArchiveCommit(std::move(*progress.commit));
+      if (progress.commit) ApplyBackendCommit(std::move(*progress.commit));
     }
     if (session_error_) std::rethrow_exception(session_error_);
   } catch (...) {
@@ -651,7 +651,7 @@ void LivoSystem::PumpArchive() {
   }
 }
 
-void LivoSystem::DeliverArchiveCommit(pose_graph::ArchiveCommit commit) {
+void LivoSystem::ApplyBackendCommit(pose_graph::ArchiveCommit commit) {
   if (commit.submaps) {
     auto& update = *commit.submaps;
     if (update.keyframe) {

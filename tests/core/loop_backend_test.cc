@@ -123,7 +123,7 @@ class LoopBackendTest : public testing::Test {
         std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (!backend.GetStats().completed &&
            std::chrono::steady_clock::now() < deadline) {
-      EXPECT_EQ(system_->ProcessNext({}), SyncStatus::kWaiting);
+      EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
       backend.Poll();
       std::this_thread::yield();
     }
@@ -285,11 +285,11 @@ TEST_F(LoopBackendTest, FullQueueCanDeliverAResultAndSealInput) {
         return RunLoopTask(task, options);
       });
   Append(0, 4);
-  EXPECT_EQ(system_->ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
   ASSERT_TRUE(gate.Wait());
   EXPECT_EQ(gate.frontier(), 4u);
   Enqueue(4, 8);
-  EXPECT_EQ(system_->ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
   EXPECT_EQ(system_->GetLoopStats()->peak_queued_keyframes, 4u);
   gate.Release();
   system_->SealInput();
@@ -313,7 +313,7 @@ TEST_F(LoopBackendTest, OverflowPreservesOnlyTheCommittedPrefix) {
     return RunLoopTask(task, options);
   });
   Append(0, 4);
-  EXPECT_EQ(system_->ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
   ASSERT_TRUE(gate.Wait());
   Enqueue(4, 8);
   EXPECT_THROW(Enqueue(8, 9), std::overflow_error);
@@ -321,7 +321,7 @@ TEST_F(LoopBackendTest, OverflowPreservesOnlyTheCommittedPrefix) {
   EXPECT_EQ(system_->GetPoseFrontier().frame_count, 4u);
   EXPECT_FALSE(fs::exists(Dataset() / "frames/4"));
   EXPECT_FALSE(fs::exists(Dataset() / "frames/8"));
-  EXPECT_THROW(system_->ProcessNext({}), std::overflow_error);
+  EXPECT_THROW(system_->Update({}), std::overflow_error);
   gate.Release();
   EXPECT_THROW(system_->Finish(), std::overflow_error);
 
@@ -354,7 +354,7 @@ TEST_F(LoopBackendTest, FrontendContinuesWhileArchiveWriterIsBusy) {
   const auto collect = [&](const auto&, const auto&, double) { ++estimates; };
   for (int i = 0; i < 4; ++i) {
     ASSERT_TRUE(system_->AddLidar(test::Scan(100 + .25 * i)));
-    while (system_->ProcessNext(collect) != SyncStatus::kWaiting) {
+    while (system_->Update(collect) != SyncStatus::kWaiting) {
     }
   }
   EXPECT_GT(estimates, 0);
@@ -476,7 +476,7 @@ TEST_F(LoopBackendTest, TrueProposalCommitsBeforeFinalFinish) {
   EXPECT_GE(backend.GetStats().accepted, 1u);
   EXPECT_EQ(notifications, backend.GetStats().accepted);
   EXPECT_EQ(system_->GetPoseSnapshot()->version, backend.GetStats().accepted);
-  EXPECT_THROW(system_->ProcessNext({}), std::logic_error);
+  EXPECT_THROW(system_->Update({}), std::logic_error);
   const auto report = InspectLoopDataset(Dataset());
   EXPECT_EQ(report.status, LoopRecoveryStatus::kConsistent)
       << testing::PrintToString(report.issues);
@@ -509,7 +509,7 @@ TEST_F(LoopBackendTest, SystemOwnsBackendWithOrWithoutAnObserver) {
     LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
   }
   EXPECT_EQ(keyframes, 4);
-  EXPECT_EQ(system.ProcessNext({}), SyncStatus::kWaiting);
+  EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
   system.SetOnlineSubmapCallback({});
   system.Finish();
   system.Finish();
@@ -656,7 +656,7 @@ TEST_F(LoopBackendTest, MissingObserverCannotProduceACompleteSession) {
   LoopBackend backend(*system_, loop_test::NearbyOptions());
   Append(0, 4);
   EXPECT_THROW(backend.Finish(), std::invalid_argument);
-  EXPECT_THROW(system_->ProcessNext({}), std::invalid_argument);
+  EXPECT_THROW(system_->Update({}), std::invalid_argument);
   EXPECT_EQ(InspectLoopDataset(Dataset()).status,
             LoopRecoveryStatus::kIncomplete);
 }

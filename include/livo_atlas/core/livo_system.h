@@ -62,7 +62,7 @@ struct SensorBufferCounts {
 };
 
 // Callers serialize access to the system. Consume callback views before the
-// next ProcessNext call.
+// next Update call.
 class LivoSystem {
  public:
   using ResultCallback = std::function<void(
@@ -105,6 +105,8 @@ class LivoSystem {
   bool WouldExceedInputLimit(const Imu& imu) const;
   bool WouldExceedInputLimit(const TimedImage& image) const;
   // Reports front-end progress. Read views reflect delivered archive commits.
+  SyncStatus Update(const ResultCallback& callback);
+  // Compatibility entry point for existing SDK callers.
   SyncStatus ProcessNext(const ResultCallback& callback);
   // Drain the current sensor batch and deliver its keyframe writes.
   void ProcessAvailable(const ResultCallback& callback);
@@ -135,7 +137,6 @@ class LivoSystem {
   void FinishSession(LoopBackend* backend);
   LoopSessionStats LoopStats() const;
   void CheckInputOpen();
-  SyncStatus ProcessMeasurement(const ResultCallback& callback);
   template <typename Sample>
   void CheckBufferLimit(const char* name, const std::deque<Sample>& buffer,
                         int max_count, double timestamp);
@@ -152,8 +153,8 @@ class LivoSystem {
   void AppendKeyframe(std::shared_ptr<const Keyframe> keyframe);
   void CheckOnlineMapping() const;
   void CheckCallbackRegistration();
-  void PumpArchive();
-  void DeliverArchiveCommit(pose_graph::ArchiveCommit commit);
+  void PollBackend();
+  void ApplyBackendCommit(pose_graph::ArchiveCommit commit);
   void UpdateGeometry(const OnlineSubmapDelta& update);
   void WaitForKeyframes();
   std::exception_ptr WaitForControl(const pose_graph::ControlReceipt& receipt);

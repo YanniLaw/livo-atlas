@@ -72,12 +72,12 @@ SDK 链接 `livo_atlas::core`。启用在线关键帧和子地图后，把 `Loop
 ```cpp
 system_options.loop_closure = LoopAdmissionOptions{};
 LivoSystem system(system_options);
-system.ProcessNext(result_callback);
+system.Update(result_callback);
 system.Finish();
 const auto stats = system.GetLoopStats();
 ```
 
-`ProcessNext()` 报告前端进度，并在等待输入的周期继续收取已提交前沿。`ProcessAvailable()` 在返回前交付本次已入队的关键帧。调用方可以注册 `SetOnlineSubmapDeltaCallback()` 接收增量，或使用 `SetOnlineSubmapCallback()` 读取每次提交的完整快照。系统调用线程在锁外执行回调。回调可以读取当前前沿，后续处理在回调返回后继续。
+`Update()` 报告前端进度，并在等待输入的周期继续收取已提交前沿。`ProcessAvailable()` 在返回前交付本次已入队的关键帧。调用方可以注册 `SetOnlineSubmapDeltaCallback()` 接收增量，或使用 `SetOnlineSubmapCallback()` 读取每次提交的完整快照。系统调用线程在锁外执行回调。回调可以读取当前前沿，后续处理在回调返回后继续。
 
 `SealInput()` 通过位姿图封存输入，授权的 `ApplyPoseUpdate()` 等待正式位姿交付。正常停止依次封存、排空回环和交付回执、完成导出、写 `complete=1` 并加入工作线程。显式封存后仍允许位姿提交。
 析构停止并加入工作线程。必要写入或回调失败时，会话保留首个异常与已交付的只读前沿。回环归档的完成摘要保留 `complete=0`。
