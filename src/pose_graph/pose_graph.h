@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_POSE_GRAPH_POSE_GRAPH_H_
-#define LIVO_ATLAS_SRC_POSE_GRAPH_POSE_GRAPH_H_
+#ifndef LIVO_ATLAS_POSE_GRAPH_POSE_GRAPH_H_
+#define LIVO_ATLAS_POSE_GRAPH_POSE_GRAPH_H_
 
 #include <chrono>
 #include <condition_variable>
@@ -159,4 +159,4 @@ class PoseGraph {
 
 }  // namespace livo_atlas::pose_graph
 
-#endif  // LIVO_ATLAS_SRC_POSE_GRAPH_POSE_GRAPH_H_
+#endif  // LIVO_ATLAS_POSE_GRAPH_POSE_GRAPH_H_

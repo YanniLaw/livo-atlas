@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_IO_LOOP_VERIFIER_H_
-#define LIVO_ATLAS_SRC_IO_LOOP_VERIFIER_H_
+#ifndef LIVO_ATLAS_IO_LOOP_VERIFIER_H_
+#define LIVO_ATLAS_IO_LOOP_VERIFIER_H_
 
 #include <filesystem>
 
@@ -19,4 +19,4 @@ void VerifyLoopDataset(const std::filesystem::path& dataset,
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_IO_LOOP_VERIFIER_H_
+#endif  // LIVO_ATLAS_IO_LOOP_VERIFIER_H_

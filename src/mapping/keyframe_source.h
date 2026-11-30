@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_MAPPING_KEYFRAME_SOURCE_H_
-#define LIVO_ATLAS_SRC_MAPPING_KEYFRAME_SOURCE_H_
+#ifndef LIVO_ATLAS_MAPPING_KEYFRAME_SOURCE_H_
+#define LIVO_ATLAS_MAPPING_KEYFRAME_SOURCE_H_
 
 #include <cmath>
 #include <stdexcept>
@@ -41,4 +41,4 @@ inline Keyframe KeyframeView(const FrontendResult& result) {
 }
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_MAPPING_KEYFRAME_SOURCE_H_
+#endif  // LIVO_ATLAS_MAPPING_KEYFRAME_SOURCE_H_

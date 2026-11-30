@@ -16,8 +16,8 @@
  * limitations under the License.
  */
 
-#ifndef LIVO_ATLAS_SRC_COMMON_THREAD_POOL_H_
-#define LIVO_ATLAS_SRC_COMMON_THREAD_POOL_H_
+#ifndef LIVO_ATLAS_COMMON_THREAD_POOL_H_
+#define LIVO_ATLAS_COMMON_THREAD_POOL_H_
 
 #include <condition_variable>
 #include <deque>
@@ -80,4 +80,4 @@ class ThreadPool : public ThreadPoolInterface {
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_COMMON_THREAD_POOL_H_
+#endif  // LIVO_ATLAS_COMMON_THREAD_POOL_H_

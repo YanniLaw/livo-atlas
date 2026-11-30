@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_COMMON_ROTATION_PROJECTION_H_
-#define LIVO_ATLAS_SRC_COMMON_ROTATION_PROJECTION_H_
+#ifndef LIVO_ATLAS_COMMON_ROTATION_PROJECTION_H_
+#define LIVO_ATLAS_COMMON_ROTATION_PROJECTION_H_
 
 #include <Eigen/Core>
 #include <Eigen/LU>
@@ -20,4 +20,4 @@ inline Eigen::Matrix3d ProjectRotation(const Eigen::Matrix3d& rotation) {
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_COMMON_ROTATION_PROJECTION_H_
+#endif  // LIVO_ATLAS_COMMON_ROTATION_PROJECTION_H_

@@ -17,8 +17,8 @@
  * limitations under the License.
  */
 
-#ifndef LIVO_ATLAS_SRC_COMMON_TASK_H_
-#define LIVO_ATLAS_SRC_COMMON_TASK_H_
+#ifndef LIVO_ATLAS_COMMON_TASK_H_
+#define LIVO_ATLAS_COMMON_TASK_H_
 
 #include <functional>
 #include <memory>
@@ -77,4 +77,4 @@ class Task {
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_COMMON_TASK_H_
+#endif  // LIVO_ATLAS_COMMON_TASK_H_

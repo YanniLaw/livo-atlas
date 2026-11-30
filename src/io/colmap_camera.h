@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_IO_COLMAP_CAMERA_H_
-#define LIVO_ATLAS_SRC_IO_COLMAP_CAMERA_H_
+#ifndef LIVO_ATLAS_IO_COLMAP_CAMERA_H_
+#define LIVO_ATLAS_IO_COLMAP_CAMERA_H_
 
 #include <cstdint>
 #include <vector>
@@ -42,4 +42,4 @@ class ColmapCamera {
 };
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_IO_COLMAP_CAMERA_H_
+#endif  // LIVO_ATLAS_IO_COLMAP_CAMERA_H_

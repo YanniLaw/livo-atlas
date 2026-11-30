@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_RENDER_PROTOCOL_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_RENDER_PROTOCOL_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_RENDER_PROTOCOL_H_
+#define LIVO_ATLAS_GAUSSIAN_RENDER_PROTOCOL_H_
 
 #include <opencv2/core.hpp>
 
@@ -27,4 +27,4 @@ void ValidateGaussianRenderMessage(const cv::FileNode& header,
                                    const std::vector<std::uint8_t>& body);
 
 }  // namespace livo_atlas
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_RENDER_PROTOCOL_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_RENDER_PROTOCOL_H_

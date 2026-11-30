@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_IO_LOOP_PROPOSER_H_
-#define LIVO_ATLAS_SRC_IO_LOOP_PROPOSER_H_
+#ifndef LIVO_ATLAS_IO_LOOP_PROPOSER_H_
+#define LIVO_ATLAS_IO_LOOP_PROPOSER_H_
 
 #include <filesystem>
 
@@ -13,4 +13,4 @@ void ProposeLoopDataset(const std::filesystem::path& dataset,
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_IO_LOOP_PROPOSER_H_
+#endif  // LIVO_ATLAS_IO_LOOP_PROPOSER_H_

@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_MAPPER_IO_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_MAPPER_IO_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_MAPPER_IO_H_
+#define LIVO_ATLAS_GAUSSIAN_MAPPER_IO_H_
 
 #include <functional>
 #include <filesystem>
@@ -25,4 +25,4 @@ void PreviewIdentity(cv::FileStorage& json, const GaussianPreview& preview);
 std::vector<std::uint8_t> ViewBody(const ReconstructionView& view);
 }  // namespace gaussian_mapper_io
 }  // namespace livo_atlas
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_MAPPER_IO_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_MAPPER_IO_H_

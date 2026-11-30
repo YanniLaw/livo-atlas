@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_APP_GAUSSIAN_MAPPING_H_
-#define LIVO_ATLAS_SRC_APP_GAUSSIAN_MAPPING_H_
+#ifndef LIVO_ATLAS_APP_GAUSSIAN_MAPPING_H_
+#define LIVO_ATLAS_APP_GAUSSIAN_MAPPING_H_
 
 #include <cstdint>
 #include <memory>
@@ -73,4 +73,4 @@ class GaussianMapping {
 }  // namespace app
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_APP_GAUSSIAN_MAPPING_H_
+#endif  // LIVO_ATLAS_APP_GAUSSIAN_MAPPING_H_

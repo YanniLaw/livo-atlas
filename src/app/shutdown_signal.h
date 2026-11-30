@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_APP_SHUTDOWN_SIGNAL_H_
-#define LIVO_ATLAS_SRC_APP_SHUTDOWN_SIGNAL_H_
+#ifndef LIVO_ATLAS_APP_SHUTDOWN_SIGNAL_H_
+#define LIVO_ATLAS_APP_SHUTDOWN_SIGNAL_H_
 
 #include <signal.h>
 
@@ -23,4 +23,4 @@ class ShutdownSignal {
 
 }  // namespace livo_atlas::app
 
-#endif  // LIVO_ATLAS_SRC_APP_SHUTDOWN_SIGNAL_H_
+#endif  // LIVO_ATLAS_APP_SHUTDOWN_SIGNAL_H_

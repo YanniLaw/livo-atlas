@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_COMMON_TIMING_H_
-#define LIVO_ATLAS_SRC_COMMON_TIMING_H_
+#ifndef LIVO_ATLAS_COMMON_TIMING_H_
+#define LIVO_ATLAS_COMMON_TIMING_H_
 
 #include <chrono>
 #include <iomanip>
@@ -31,4 +31,4 @@ inline void LogStageTiming(const char* stage, SteadyClock::time_point start) {
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_COMMON_TIMING_H_
+#endif  // LIVO_ATLAS_COMMON_TIMING_H_

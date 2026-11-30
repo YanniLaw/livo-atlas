@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_APP_GAUSSIAN_VIEW_BRIDGE_H_
-#define LIVO_ATLAS_SRC_APP_GAUSSIAN_VIEW_BRIDGE_H_
+#ifndef LIVO_ATLAS_APP_GAUSSIAN_VIEW_BRIDGE_H_
+#define LIVO_ATLAS_APP_GAUSSIAN_VIEW_BRIDGE_H_
 
 #include <cstdint>
 #include <mutex>
@@ -69,4 +69,4 @@ class GaussianViewBridge {
 
 }  // namespace livo_atlas::app
 
-#endif  // LIVO_ATLAS_SRC_APP_GAUSSIAN_VIEW_BRIDGE_H_
+#endif  // LIVO_ATLAS_APP_GAUSSIAN_VIEW_BRIDGE_H_

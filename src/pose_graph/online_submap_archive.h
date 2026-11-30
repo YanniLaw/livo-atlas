@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_POSE_GRAPH_ONLINE_SUBMAP_ARCHIVE_H_
-#define LIVO_ATLAS_SRC_POSE_GRAPH_ONLINE_SUBMAP_ARCHIVE_H_
+#ifndef LIVO_ATLAS_POSE_GRAPH_ONLINE_SUBMAP_ARCHIVE_H_
+#define LIVO_ATLAS_POSE_GRAPH_ONLINE_SUBMAP_ARCHIVE_H_
 
 #include <filesystem>
 #include <memory>
@@ -41,4 +41,4 @@ class OnlineSubmapArchive {
 
 }  // namespace livo_atlas::pose_graph
 
-#endif  // LIVO_ATLAS_SRC_POSE_GRAPH_ONLINE_SUBMAP_ARCHIVE_H_
+#endif  // LIVO_ATLAS_POSE_GRAPH_ONLINE_SUBMAP_ARCHIVE_H_

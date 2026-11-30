@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_MAPPING_GEOMETRY_MAP_SAMPLING_H_
-#define LIVO_ATLAS_SRC_MAPPING_GEOMETRY_MAP_SAMPLING_H_
+#ifndef LIVO_ATLAS_MAPPING_GEOMETRY_MAP_SAMPLING_H_
+#define LIVO_ATLAS_MAPPING_GEOMETRY_MAP_SAMPLING_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -41,4 +41,4 @@ class GeometryMapSampler {
 
 }  // namespace livo_atlas::geometry_map_detail
 
-#endif  // LIVO_ATLAS_SRC_MAPPING_GEOMETRY_MAP_SAMPLING_H_
+#endif  // LIVO_ATLAS_MAPPING_GEOMETRY_MAP_SAMPLING_H_

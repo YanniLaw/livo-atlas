@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_MAPPING_GEOMETRY_VALIDATION_H_
-#define LIVO_ATLAS_SRC_MAPPING_GEOMETRY_VALIDATION_H_
+#ifndef LIVO_ATLAS_MAPPING_GEOMETRY_VALIDATION_H_
+#define LIVO_ATLAS_MAPPING_GEOMETRY_VALIDATION_H_
 
 #include <cstdint>
 #include <vector>
@@ -20,4 +20,4 @@ std::vector<OnlineSubmap> ReviseSubmapTail(
 
 }  // namespace livo_atlas::geometry_detail
 
-#endif  // LIVO_ATLAS_SRC_MAPPING_GEOMETRY_VALIDATION_H_
+#endif  // LIVO_ATLAS_MAPPING_GEOMETRY_VALIDATION_H_

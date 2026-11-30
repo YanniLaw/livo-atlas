@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_IO_DATASET_METADATA_H_
-#define LIVO_ATLAS_SRC_IO_DATASET_METADATA_H_
+#ifndef LIVO_ATLAS_IO_DATASET_METADATA_H_
+#define LIVO_ATLAS_IO_DATASET_METADATA_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -58,4 +58,4 @@ void WriteYaml(const std::filesystem::path& path, Write write) {
 }  // namespace dataset_metadata
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_IO_DATASET_METADATA_H_
+#endif  // LIVO_ATLAS_IO_DATASET_METADATA_H_

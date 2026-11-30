@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_RENDER_METADATA_PROTOCOL_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_RENDER_METADATA_PROTOCOL_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_RENDER_METADATA_PROTOCOL_H_
+#define LIVO_ATLAS_GAUSSIAN_RENDER_METADATA_PROTOCOL_H_
 
 #include <opencv2/core.hpp>
 
@@ -16,4 +16,4 @@ GaussianRenderMetadata DecodeGaussianRenderMetadata(
     const std::vector<std::uint64_t>& frames);
 
 }  // namespace livo_atlas
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_RENDER_METADATA_PROTOCOL_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_RENDER_METADATA_PROTOCOL_H_

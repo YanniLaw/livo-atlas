@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_IO_LOOP_ADMISSION_IO_H_
-#define LIVO_ATLAS_SRC_IO_LOOP_ADMISSION_IO_H_
+#ifndef LIVO_ATLAS_IO_LOOP_ADMISSION_IO_H_
+#define LIVO_ATLAS_IO_LOOP_ADMISSION_IO_H_
 
 #include <cstdint>
 #include <filesystem>
@@ -43,4 +43,4 @@ void CheckVerification(const cv::FileNode& node, const OnlineSubmap& target,
 }  // namespace loop_admission_io
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_IO_LOOP_ADMISSION_IO_H_
+#endif  // LIVO_ATLAS_IO_LOOP_ADMISSION_IO_H_

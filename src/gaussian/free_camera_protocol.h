@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_FREE_CAMERA_PROTOCOL_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_FREE_CAMERA_PROTOCOL_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_FREE_CAMERA_PROTOCOL_H_
+#define LIVO_ATLAS_GAUSSIAN_FREE_CAMERA_PROTOCOL_H_
 
 #include <string>
 
@@ -32,4 +32,4 @@ bool IsCurrentFreeCameraReply(const GaussianFreeCameraResult& result,
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_FREE_CAMERA_PROTOCOL_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_FREE_CAMERA_PROTOCOL_H_

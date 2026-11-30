@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_LOOP_CLOSURE_LOOP_QUERY_H_
-#define LIVO_ATLAS_SRC_LOOP_CLOSURE_LOOP_QUERY_H_
+#ifndef LIVO_ATLAS_LOOP_CLOSURE_LOOP_QUERY_H_
+#define LIVO_ATLAS_LOOP_CLOSURE_LOOP_QUERY_H_
 
 #include <functional>
 #include <memory>
@@ -28,4 +28,4 @@ void ScheduleLoopQuery(
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_LOOP_CLOSURE_LOOP_QUERY_H_
+#endif  // LIVO_ATLAS_LOOP_CLOSURE_LOOP_QUERY_H_

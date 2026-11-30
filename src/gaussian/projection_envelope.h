@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_PROJECTION_ENVELOPE_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_PROJECTION_ENVELOPE_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_PROJECTION_ENVELOPE_H_
+#define LIVO_ATLAS_GAUSSIAN_PROJECTION_ENVELOPE_H_
 
 #include "livo_atlas/gaussian/gaussian_map.h"
 
@@ -17,4 +17,4 @@ GaussianEnvelope ProjectGaussianEnvelope(
     const RigidTransform& camera_from_submap, double coordinate_abs_upper);
 
 }  // namespace livo_atlas
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_PROJECTION_ENVELOPE_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_PROJECTION_ENVELOPE_H_

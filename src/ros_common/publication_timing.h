@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_ROS_COMMON_PUBLICATION_TIMING_H_
-#define LIVO_ATLAS_SRC_ROS_COMMON_PUBLICATION_TIMING_H_
+#ifndef LIVO_ATLAS_ROS_COMMON_PUBLICATION_TIMING_H_
+#define LIVO_ATLAS_ROS_COMMON_PUBLICATION_TIMING_H_
 
 #include "common/timing.h"
 #include "livo_atlas/frontend/synchronized_measurements.h"
@@ -37,4 +37,4 @@ class PublicationTiming {
 
 }  // namespace livo_atlas::ros_detail
 
-#endif  // LIVO_ATLAS_SRC_ROS_COMMON_PUBLICATION_TIMING_H_
+#endif  // LIVO_ATLAS_ROS_COMMON_PUBLICATION_TIMING_H_

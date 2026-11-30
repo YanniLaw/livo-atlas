@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_MAPPING_POSE_MATH_H_
-#define LIVO_ATLAS_SRC_MAPPING_POSE_MATH_H_
+#ifndef LIVO_ATLAS_MAPPING_POSE_MATH_H_
+#define LIVO_ATLAS_MAPPING_POSE_MATH_H_
 #include <Eigen/Geometry>
 #include <stdexcept>
 #include <vector>
@@ -44,4 +44,4 @@ inline bool Equal(const RigidTransform& a, const RigidTransform& b) {
          Eigen::AngleAxisd(a.rotation.transpose() * b.rotation).angle() <= 1e-9;
 }
 }  // namespace livo_atlas::pose_math
-#endif  // LIVO_ATLAS_SRC_MAPPING_POSE_MATH_H_
+#endif  // LIVO_ATLAS_MAPPING_POSE_MATH_H_

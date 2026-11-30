@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_POSE_GRAPH_LOOP_COMMIT_H_
-#define LIVO_ATLAS_SRC_POSE_GRAPH_LOOP_COMMIT_H_
+#ifndef LIVO_ATLAS_POSE_GRAPH_LOOP_COMMIT_H_
+#define LIVO_ATLAS_POSE_GRAPH_LOOP_COMMIT_H_
 
 #include <optional>
 #include <vector>
@@ -25,4 +25,4 @@ LoopCommitCheck CheckLoopCommit(const LoopTask& task,
                                 const std::vector<double>& current_timestamps);
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_POSE_GRAPH_LOOP_COMMIT_H_
+#endif  // LIVO_ATLAS_POSE_GRAPH_LOOP_COMMIT_H_

@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_IO_LOOP_DIAGNOSTICS_H_
-#define LIVO_ATLAS_SRC_IO_LOOP_DIAGNOSTICS_H_
+#ifndef LIVO_ATLAS_IO_LOOP_DIAGNOSTICS_H_
+#define LIVO_ATLAS_IO_LOOP_DIAGNOSTICS_H_
 
 #include <opencv2/core/persistence.hpp>
 
@@ -13,4 +13,4 @@ void WriteMatch(cv::FileStorage& yaml, const LoopCandidate& candidate,
 
 }  // namespace livo_atlas::loop_diagnostics
 
-#endif  // LIVO_ATLAS_SRC_IO_LOOP_DIAGNOSTICS_H_
+#endif  // LIVO_ATLAS_IO_LOOP_DIAGNOSTICS_H_

@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_MAPPING_SUBMAP_POSE_COMPARISON_H_
-#define LIVO_ATLAS_SRC_MAPPING_SUBMAP_POSE_COMPARISON_H_
+#ifndef LIVO_ATLAS_MAPPING_SUBMAP_POSE_COMPARISON_H_
+#define LIVO_ATLAS_MAPPING_SUBMAP_POSE_COMPARISON_H_
 
 #include "livo_atlas/mapping/submap_pose_change.h"
 
@@ -20,4 +20,4 @@ class SubmapPoseComparison {
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_MAPPING_SUBMAP_POSE_COMPARISON_H_
+#endif  // LIVO_ATLAS_MAPPING_SUBMAP_POSE_COMPARISON_H_

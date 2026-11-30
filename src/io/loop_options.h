@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_IO_LOOP_OPTIONS_H_
-#define LIVO_ATLAS_SRC_IO_LOOP_OPTIONS_H_
+#ifndef LIVO_ATLAS_IO_LOOP_OPTIONS_H_
+#define LIVO_ATLAS_IO_LOOP_OPTIONS_H_
 
 #include <cmath>
 #include <limits>
@@ -76,4 +76,4 @@ void Write(cv::FileStorage& yaml, LoopSearchOptions search,
 
 }  // namespace livo_atlas::loop_options
 
-#endif  // LIVO_ATLAS_SRC_IO_LOOP_OPTIONS_H_
+#endif  // LIVO_ATLAS_IO_LOOP_OPTIONS_H_

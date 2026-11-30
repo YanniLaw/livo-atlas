@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_SUBMAP_PROTOCOL_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_SUBMAP_PROTOCOL_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_SUBMAP_PROTOCOL_H_
+#define LIVO_ATLAS_GAUSSIAN_SUBMAP_PROTOCOL_H_
 
 #include <cstddef>
 #include <cstdint>
@@ -23,4 +23,4 @@ void ValidateGaussianSubmapMessage(const cv::FileNode& header,
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_SUBMAP_PROTOCOL_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_SUBMAP_PROTOCOL_H_

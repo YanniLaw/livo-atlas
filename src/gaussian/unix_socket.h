@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_UNIX_SOCKET_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_UNIX_SOCKET_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_UNIX_SOCKET_H_
+#define LIVO_ATLAS_GAUSSIAN_UNIX_SOCKET_H_
 
 #include <chrono>
 #include <cstddef>
@@ -16,4 +16,4 @@ void WriteExact(int fd, const std::uint8_t* data, std::size_t size,
 
 }  // namespace livo_atlas::gaussian_detail
 
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_UNIX_SOCKET_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_UNIX_SOCKET_H_

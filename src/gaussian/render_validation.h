@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_RENDER_VALIDATION_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_RENDER_VALIDATION_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_RENDER_VALIDATION_H_
+#define LIVO_ATLAS_GAUSSIAN_RENDER_VALIDATION_H_
 
 #include "livo_atlas/gaussian/gaussian_render.h"
 
@@ -18,4 +18,4 @@ void ValidateRenderMetrics(const GaussianRenderMetrics& metrics, int pixels);
 void ValidateRenderImage(const GaussianRender& render);
 
 }  // namespace livo_atlas
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_RENDER_VALIDATION_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_RENDER_VALIDATION_H_

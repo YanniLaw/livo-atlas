@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_SRC_GAUSSIAN_EVALUATION_PROTOCOL_H_
-#define LIVO_ATLAS_SRC_GAUSSIAN_EVALUATION_PROTOCOL_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_EVALUATION_PROTOCOL_H_
+#define LIVO_ATLAS_GAUSSIAN_EVALUATION_PROTOCOL_H_
 
 #include "gaussian/wire_protocol.h"
 #include "livo_atlas/gaussian/gaussian_evaluation.h"
@@ -16,4 +16,4 @@ std::string CheckGaussianEvaluationReply(
     const GaussianMessage& message, const GaussianEvaluationRequest& request);
 
 }  // namespace livo_atlas
-#endif  // LIVO_ATLAS_SRC_GAUSSIAN_EVALUATION_PROTOCOL_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_EVALUATION_PROTOCOL_H_
