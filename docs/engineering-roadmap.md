@@ -118,6 +118,10 @@ CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统
 [实施计划](superpowers/plans/2026-12-01-slam-processing.md) ·
 [双 ROS 与整包回放验证](slam-processing-validation.md)
 
+后续改造规划了带测量数据的传感器分发回调，以及独立的后端提交入口。
+[传感器分发设计](superpowers/specs/2026-12-01-slam-dispatch-design.md) ·
+[实施计划](superpowers/plans/2026-12-01-slam-dispatch.md)
+
 位姿图使用 Cartographer 2.0.0 的 `ThreadPool`、`Task` 和 `WorkQueue`。单线程执行线
 依序写入观测及成员修订、调度回环、验收提案并提交正式位姿。几何验证、GTSAM 试算和写入在交接锁外执行。
 `LivoSystem` 收取已提交前沿并向 SDK、轨迹、几何地图和高斯输出交付。
