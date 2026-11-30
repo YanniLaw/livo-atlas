@@ -106,14 +106,14 @@ CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统
 
 ## ROS 执行器与后端线程
 
-当前两端共用 `src/app/livo_main.cc`。Noetic 用 `ros::AsyncSpinner` 接收消息，主循环调用
-`ProcessNext()`。Humble 使用 `MultiThreadedExecutor`，处理定时器串行持有前端状态。
+两端共用 `src/app/livo_main.cc`。Noetic 用 `ros::AsyncSpinner`，Humble 用
+`MultiThreadedExecutor` 接收消息。回调把测量送入 `SensorQueue`，由同一实现的
+独立处理线程串行调用 `LivoSystem::Update()`。传感器入队和位姿图提交唤醒处理线程。
 启用相关功能后，`PoseGraph`、`OnlineGaussianMapper`、Gaussian 预览输出、轨迹和几何地图输出
 各有后台线程。GPU 训练另由 Python worker 进程执行。编译支持时，LIO 和 VIO 内部还会并行计算。
 [共用主入口](../src/app/livo_main.cc) · [Humble 节点](../src/ros2/livo_node.cc) ·
 [回环所有权与停止](online-loop-backend.md#sdk-所有权与停止)
 
-后续将两端的在线调度收敛为同一个处理循环，由传感器队列和后端提交唤醒。
 [共用 SLAM 处理流程设计](superpowers/specs/2026-12-01-slam-processing-design.md) ·
 [实施计划](superpowers/plans/2026-12-01-slam-processing.md)
 

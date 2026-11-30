@@ -28,7 +28,7 @@ if(UNIX)
     src/app/shutdown_signal.cc)
   target_include_directories(shutdown_signal_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 endif()
-if(TARGET fastlivo_mapping AND TARGET livo_atlas_online_gaussian)
+if(TARGET fastlivo_mapping)
   if(LIVO_ATLAS_ROS_VERSION STREQUAL "1")
     set(shutdown_python_path "${CATKIN_DEVEL_PREFIX}/lib/python3/dist-packages:$ENV{PYTHONPATH}")
     set(shutdown_library_path "${CATKIN_DEVEL_PREFIX}/lib:${PROJECT_BINARY_DIR}:$ENV{LD_LIBRARY_PATH}")
@@ -36,6 +36,17 @@ if(TARGET fastlivo_mapping AND TARGET livo_atlas_online_gaussian)
     set(shutdown_python_path "${PROJECT_BINARY_DIR}/rosidl_generator_py:$ENV{PYTHONPATH}")
     set(shutdown_library_path "${PROJECT_BINARY_DIR}:$ENV{LD_LIBRARY_PATH}")
   endif()
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME shutdown_process_idle COMMAND ${Python3_EXECUTABLE}
+      ${PROJECT_SOURCE_DIR}/tests/ros_common/shutdown_process.py
+      --ros-version ${LIVO_ATLAS_ROS_VERSION}
+      --executable $<TARGET_FILE:fastlivo_mapping> --idle)
+    set_tests_properties(shutdown_process_idle PROPERTIES TIMEOUT 40
+      ENVIRONMENT "PYTHONPATH=${shutdown_python_path};LD_LIBRARY_PATH=${shutdown_library_path};ROS_DOMAIN_ID=98"
+      RUN_SERIAL TRUE)
+  endif()
+endif()
+if(TARGET fastlivo_mapping AND TARGET livo_atlas_online_gaussian)
   foreach(shutdown_case int term slow timeout evaluation_refusal)
     set(shutdown_args --signal SIGINT)
     if(shutdown_case STREQUAL "evaluation_refusal")
@@ -214,13 +225,15 @@ if(LIVO_ATLAS_ROS_VERSION STREQUAL "1")
     tests/ros1/node_test.cc tests/ros1/livo_publisher_test.cc tests/ros1/node_options_test.cc
     tests/ros1/keyframe_trajectory_publisher_test.cc
     tests/ros1/geometry_map_publisher_test.cc)
-  target_include_directories(lidar_callback_test PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+  target_include_directories(lidar_callback_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/src)
   target_link_libraries(lidar_callback_test livo_atlas_ros1_node)
   add_dependencies(lidar_callback_test ${PROJECT_NAME}_generate_messages_cpp)
   find_package(tf2_msgs REQUIRED)
   target_include_directories(lidar_callback_test PRIVATE ${tf2_msgs_INCLUDE_DIRS})
   catkin_add_executable_with_gtest(global_output_clock_test tests/ros1/global_output_clock_test.cc)
-  target_include_directories(global_output_clock_test PRIVATE ${PROJECT_SOURCE_DIR}/tests ${tf2_msgs_INCLUDE_DIRS})
+  target_include_directories(global_output_clock_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/src ${tf2_msgs_INCLUDE_DIRS})
   target_link_libraries(global_output_clock_test livo_atlas_ros1_node)
   catkin_add_executable_with_gtest(keyframe_trajectory_shutdown_test
     tests/ros1/keyframe_trajectory_shutdown_test.cc)
@@ -237,7 +250,8 @@ if(LIVO_ATLAS_ROS_VERSION STREQUAL "2")
   livo_atlas_test(ros2_session_test tests/ros2/session_test.cc)
   target_link_libraries(ros2_session_test livo_atlas_core livo_atlas_ros2_conversions)
   add_executable(ros2_node_test tests/ros2/node_options_test.cc tests/ros2/node_test.cc tests/ros2/livo_publisher_test.cc tests/ros2/global_output_clock_test.cc tests/ros2/image_history_test.cc tests/ros2/ros_main.cc tests/ros2/keyframe_trajectory_publisher_test.cc tests/ros2/geometry_map_publisher_test.cc)
-  target_include_directories(ros2_node_test PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+  target_include_directories(ros2_node_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/tests ${PROJECT_SOURCE_DIR}/src)
   target_link_libraries(ros2_node_test GTest::GTest livo_atlas_ros2_node ${CMAKE_DL_LIBS})
   find_package(tf2_msgs REQUIRED)
   find_package(rosgraph_msgs REQUIRED)

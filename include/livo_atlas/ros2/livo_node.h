@@ -2,7 +2,8 @@
 #define LIVO_ATLAS_ROS2_LIVO_NODE_H_
 
 #include <chrono>
-#include <functional>
+#include <exception>
+#include <optional>
 
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -19,38 +20,33 @@ namespace livo_atlas::ros2 {
 
 class LivoNode {
  public:
-  // The processing group owns the system while the executor is running.
   LivoNode(rclcpp::Node& node, const NodeOptions& parameters,
-           LivoSystem& system,
-           std::function<void()> poll_background_outputs = {});
+           ros_detail::SensorQueue& sensor_queue);
   ~LivoNode();
   LivoNode(const LivoNode&) = delete;
   LivoNode& operator=(const LivoNode&) = delete;
-  SyncStatus ProcessNext();  // Processing group or stopped executor only.
-  void RethrowCallbackFailure();
-  // Call once the executor has stopped.
-  void DrainInput();
-  void ReportInputs();
+
+  void PublishResult(const FrontendResult& result,
+                     const ColoredCloud::ConstPtr& colored_cloud,
+                     double elapsed,
+                     const std::optional<MapCorrection>& correction);
+  void PublishImu(const PropagationResult& result);
+  void Fail(std::exception_ptr error);
 
  private:
-  NodeOptions parameters_;
-  LivoSystem& system_;
-  std::function<void()> poll_background_outputs_;
   LivoPublisher publisher_;
   rclcpp::Context::SharedPtr context_;
-  ros_detail::SensorQueue input_;
-  std::chrono::steady_clock::time_point next_propagation_;
+  ros_detail::SensorQueue& sensor_queue_;
+  const bool stage_timing_;
   std::chrono::steady_clock::time_point last_propagation_;
   // Destroy callback sources before the state they access.
   rclcpp::CallbackGroup::SharedPtr lidar_group_;
   rclcpp::CallbackGroup::SharedPtr imu_group_;
   rclcpp::CallbackGroup::SharedPtr image_group_;
-  rclcpp::CallbackGroup::SharedPtr processing_group_;
   rclcpp::Subscription<livox_ros_driver2::msg::CustomMsg>::SharedPtr livox_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_;
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imu_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_;
-  rclcpp::TimerBase::SharedPtr processing_;
 };
 
 }  // namespace livo_atlas::ros2

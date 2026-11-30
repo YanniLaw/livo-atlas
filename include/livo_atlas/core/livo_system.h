@@ -117,6 +117,8 @@ class LivoSystem {
   std::optional<PropagationResult> PropagateLatest();
   // Close input and seal the tail while keeping pose updates available.
   void SealInput();
+  // Check for a terminal error without advancing sensor processing.
+  void RethrowFailure();
   // Record a terminal failure from the owner before an unsuccessful shutdown.
   void RecordFailure(std::exception_ptr error) noexcept;
   // Input overflow and persistence failures stop the session. Subsequent input,

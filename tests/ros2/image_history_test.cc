@@ -15,6 +15,7 @@
 #include "livo_atlas/ros2/livo_node.h"
 #include "livo_atlas/ros2/node_options.h"
 #include "ros2/fixtures.h"
+#include "ros_common/processing.h"
 
 #if defined(__linux__)
 namespace {
@@ -59,7 +60,9 @@ TEST(Ros2NodeTest, ConfiguresTheActualImagePublisherHistory) {
       const auto options = ReadNodeOptions(*node);
       LivoSystem system(options.livo.system);
       image_history = 0;
-      LivoNode mapper(*node, options, system);
+      ros_detail::SensorQueue queue(options.livo.system.sensor_buffer,
+                                    options.livo.system.stage_timing);
+      LivoNode mapper(*node, options, queue);
       EXPECT_EQ(image_history.load(), static_cast<std::size_t>(depth));
       system.Finish();
     }

@@ -55,7 +55,7 @@ class GaussianMapping {
 
   void ObserveDelta(const OnlineSubmapDelta& update);
   void Poll();
-  void FinishPublication();
+  void StopPreview();
   bool Finish(const OnlineGaussianOptions& options);
 
  private:

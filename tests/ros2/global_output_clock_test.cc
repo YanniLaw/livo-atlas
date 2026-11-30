@@ -1,3 +1,5 @@
+#include <atomic>
+
 #include <opencv2/core.hpp>
 #include <rosgraph_msgs/msg/clock.hpp>
 
@@ -7,6 +9,7 @@
 #include "livo_atlas/ros2/keyframe_trajectory_publisher.h"
 #include "livo_atlas/ros2/livo_node.h"
 #include "ros2/global_output_test_support.h"
+#include "ros_common/processing_test_support.h"
 #include "trajectory_fixture.h"
 
 namespace livo_atlas::ros2::test_support {
@@ -157,25 +160,30 @@ TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
   parameters.livo.global_output.enabled = true;
   {
     LivoSystem system(parameters.livo.system);
-    int polls = 0;
-    LivoNode mapper(*node_, parameters, system, [&] { ++polls; });
+    ros_detail::ProcessingEvents events;
+    ros_detail::SensorQueue queue(
+        parameters.livo.system.sensor_buffer, parameters.livo.system.stage_timing,
+        [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
+    LivoNode mapper(*node_, parameters, queue);
+    std::atomic<int> polls{0};
+    ros_test::ProcessingThread owner(
+        queue, system, events, mapper, /*steady_imu_timer=*/true,
+        /*global_output=*/true, [&] { ++polls; });
     ASSERT_TRUE(Wait([&] {
       return odom_sub_->get_publisher_count() && tf_sub_->get_publisher_count();
     }));
-    ASSERT_TRUE(system.AddLidar(::livo_atlas::test::Scan(100)));
-    ASSERT_EQ(mapper.ProcessNext(), SyncStatus::kReady);
+    ASSERT_TRUE(queue.Push(::livo_atlas::test::Scan(100)));
     ASSERT_TRUE(Wait([&] { return odometry_.size() == 1; }));
-    const int before = polls;
-    for (int i = 0; i < 3; ++i)
-      EXPECT_EQ(mapper.ProcessNext(), SyncStatus::kWaiting);
-    EXPECT_GE(polls, before + 3);
+    const int before = polls.load();
+    EXPECT_TRUE(Wait([&] { return polls.load() >= before + 3; }));
     Drain();
     EXPECT_TRUE(global_.empty());
     SetTime(10);
-    ASSERT_TRUE(system.AddLidar(::livo_atlas::test::Scan(100.25)));
-    ASSERT_EQ(mapper.ProcessNext(), SyncStatus::kReady);
+    ASSERT_TRUE(queue.Push(::livo_atlas::test::Scan(100.25)));
     ASSERT_TRUE(
         Wait([&] { return global_.size() == 1 && odometry_.size() == 2; }));
+    owner.Stop();
+    EXPECT_NO_THROW(ros_detail::DrainSensors(queue, system));
     EXPECT_EQ(system.GetMapCorrection().pose_version, 0u);
     EXPECT_NEAR(global_[0].pose.position.x, odometry_[1].pose.pose.position.x,
                 1e-9);

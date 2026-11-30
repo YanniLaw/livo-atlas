@@ -1,4 +1,4 @@
-"""Check terminal reception from the actual node with a paused ROS clock."""
+"""Check shutdown of the actual node with a paused ROS clock."""
 import argparse
 import json
 import os
@@ -102,8 +102,8 @@ def validate_result(report, *, expect_timeout=False, repeat_signal=False,
     assert samples[-1] == stopped[0], report
     assert 'stop' in report['peer_events'], report
     if expect_timeout:
-        assert finalization['status'] != 'succeeded', report
-        assert finalization.get('reason') == 'incomplete_shutdown', report
+        assert finalization.get('status') == 'failed', report
+        assert finalization.get('reason') == 'Socket transfer timed out', report
         assert finalization.get('worker_stopped') == 0, report
         assert not report['peer_error'] or not report['peer_error'].startswith('ValueError'), report
     else:
@@ -116,6 +116,7 @@ def main():
     parser.add_argument('--ros-version', type=int, choices=(1, 2), required=True)
     parser.add_argument('--executable', type=Path, required=True)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--idle', action='store_true')
     parser.add_argument('--signal', choices=('SIGINT', 'SIGTERM'), default='SIGINT')
     parser.add_argument('--stop-delay', type=float, default=0)
     parser.add_argument('--expect-timeout', action='store_true')
@@ -134,14 +135,20 @@ def main():
     params = {}
     for name in ('avia.yaml', 'backend.yaml', 'gaussian.yaml', 'camera_pinhole.yaml'):
         params.update(load_config(REPO / 'config' / name))
-    params.update({'use_sim_time': True, 'output.directory': str(output / 'node'),
-                   'keyframes.enabled': True, 'submaps.enabled': True,
-                   'submaps.mode': 'online', 'gaussian.enabled': True,
-                   'gaussian.persist_submaps': True, 'gaussian.joint_render_enabled': True,
-                   'gaussian.publish_preview': True, 'gaussian.finalize_on_shutdown': True,
-                   'gaussian.finalize_timeout_ms': 100 if args.expect_timeout else 3000,
-                   'gaussian.shutdown_timeout_ms': 100 if args.expect_timeout else 3000,
-                   'gaussian.output_directory': str(output / 'gaussian')})
+    params.update({'use_sim_time': True, 'output.directory': str(output / 'node')})
+    if args.idle:
+        params.update({'common.img_en': 0, 'imu.imu_en': False,
+                       'uav.imu_rate_odom': False, 'keyframes.enabled': False,
+                       'submaps.enabled': False, 'loop_closure.enabled': False,
+                       'global_output.enabled': False, 'gaussian.enabled': False})
+    else:
+        params.update({'keyframes.enabled': True, 'submaps.enabled': True,
+                       'submaps.mode': 'online', 'gaussian.enabled': True,
+                       'gaussian.persist_submaps': True, 'gaussian.joint_render_enabled': True,
+                       'gaussian.publish_preview': True, 'gaussian.finalize_on_shutdown': True,
+                       'gaussian.finalize_timeout_ms': 100 if args.expect_timeout else 3000,
+                       'gaussian.shutdown_timeout_ms': 100 if args.expect_timeout else 3000,
+                       'gaussian.output_directory': str(output / 'gaussian')})
     if args.reject_evaluation:
         sys.path.insert(0,str(REPO/'tests/3dgs_probe'))
         from test_holdout_split import sample_manifest
@@ -161,9 +168,10 @@ def main():
                    LIVO_SHUTDOWN_RELEASE_FILE=str(released))
     try:
         with tempfile.TemporaryDirectory(prefix='livo-stop-') as ipc:
-            path = Path(ipc) / 'worker.sock'
-            params['gaussian.socket_path'] = str(path)
-            peer = EmptyPeer(path, args.stop_delay)
+            if not args.idle:
+                path = Path(ipc) / 'worker.sock'
+                params['gaussian.socket_path'] = str(path)
+                peer = EmptyPeer(path, args.stop_delay)
 
             def receive(message):
                 samples.append(dict(status=int(message.status), reason=message.reason,
@@ -191,44 +199,65 @@ def main():
                             raise RuntimeError('Private ROS master did not start')
                         time.sleep(.02)
                 import rospy
-                from livo_atlas.msg import GaussianRenderFrame
                 rospy.init_node('shutdown_observer', disable_signals=True)
                 shutdown_ros = lambda: rospy.signal_shutdown('test finished')
                 for key, value in params.items():
                     camera = key.startswith('cam_') or key == 'scale'
                     name = ('/laserMapping/' if camera else '/') + key.replace('.', '/')
                     rospy.set_param(name, value)
-                reader = rospy.Subscriber('/gaussian_render', GaussianRenderFrame,
-                                          receive, queue_size=10)
+                if not args.idle:
+                    from livo_atlas.msg import GaussianRenderFrame
+                    reader = rospy.Subscriber('/gaussian_render', GaussianRenderFrame,
+                                              receive, queue_size=10)
                 poll = lambda: time.sleep(.005)
                 command = [str(args.executable.resolve())]
             else:
                 import yaml
                 import rclpy
                 from rclpy.qos import QoSProfile, DurabilityPolicy, ReliabilityPolicy
-                from livo_atlas.msg import GaussianRenderFrame
                 os.environ.update(env)
                 rclpy.init()
                 observer = rclpy.create_node('shutdown_observer')
                 def shutdown_ros():
                     observer.destroy_node()
                     rclpy.shutdown()
-                qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
-                                 durability=DurabilityPolicy.TRANSIENT_LOCAL)
-                reader = observer.create_subscription(GaussianRenderFrame,
-                                                       '/gaussian_render', receive, qos)
+                if not args.idle:
+                    from livo_atlas.msg import GaussianRenderFrame
+                    qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
+                                     durability=DurabilityPolicy.TRANSIENT_LOCAL)
+                    reader = observer.create_subscription(GaussianRenderFrame,
+                                                           '/gaussian_render', receive, qos)
                 poll = lambda: rclpy.spin_once(observer, timeout_sec=.005)
                 config = output / 'parameters.yaml'
                 config.write_text(yaml.safe_dump({'laserMapping': {'ros__parameters': params}}))
                 command = [str(args.executable.resolve()), '--ros-args', '--params-file', str(config)]
-            log = (output / 'node.log').open('w')
+            node_log = output / 'node.log'
+            log = node_log.open('w')
             logs.append(log)
             process = subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
             deadline = time.monotonic() + 15
-            while not samples:
+            while True:
                 poll()
                 if process.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('No initial preview from the actual node')
+                    raise RuntimeError(f'Node did not become ready. See {node_log}')
+                if args.idle:
+                    if 'livo_atlas frontend ready' in node_log.read_text():
+                        break
+                elif samples:
+                    break
+            if args.idle:
+                # Give the processing thread time to enter its idle wait.
+                time.sleep(.1)
+                began = time.monotonic()
+                process.send_signal(getattr(signal, args.signal))
+                returncode = process.wait(timeout=8)
+                report = dict(directory=str(output), returncode=returncode,
+                              elapsed_seconds=time.monotonic() - began, signal=args.signal)
+                (output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
+                assert report['returncode'] == 0, report
+                assert report['elapsed_seconds'] < 5, report
+                print(json.dumps(report), flush=True)
+                return
             if args.reject_evaluation:
                 # Let the deliberate capability refusal reach owner Poll before
                 # requesting a normal, non-finalizing shutdown.

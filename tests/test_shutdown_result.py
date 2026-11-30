@@ -11,7 +11,7 @@ def result(timeout=False):
                 repeated=True, late_signal_sent=True, peer_events=['hello', 'stop'],
                 peer_error=None, elapsed_seconds=.5,
                 finalization=dict(status='failed' if timeout else 'succeeded',
-                                  reason='incomplete_shutdown' if timeout else '',
+                                  reason='Socket transfer timed out' if timeout else '',
                                   worker_stopped=0 if timeout else 1))
 
 
@@ -27,7 +27,8 @@ class ShutdownResultTest(unittest.TestCase):
             validate_result(report, repeat_signal=True)
 
     def test_timeout_requires_the_reason_and_an_unstopped_worker(self):
-        for field, value in [('reason', 'storage_error'), ('worker_stopped', 1)]:
+        for field, value in [('status', 'timed_out'),
+                             ('reason', 'incomplete_shutdown'), ('worker_stopped', 1)]:
             for missing in (False, True):
                 report = result(True)
                 if missing:

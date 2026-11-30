@@ -1,5 +1,6 @@
 #include "livo_atlas/ros1/livo_node.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -18,6 +19,7 @@
 #include "core/fixtures.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
 #include "ros1/global_output_test_support.h"
+#include "ros_common/processing_test_support.h"
 
 #include "livo_atlas/common/logging.h"
 
@@ -59,9 +61,12 @@ void VerifyRollbackPipeline(int lidar_type) {
   ros::NodeHandle node;
   auto parameters = Options(lidar_type);
   LivoSystem session(parameters.livo.system);
-  LivoNode adapter(node, parameters, session);
+  ros_detail::SensorQueue queue(parameters.livo.system.sensor_buffer,
+                               parameters.livo.system.stage_timing);
+  LivoNode adapter(node, parameters, queue);
   std::vector<nav_msgs::Odometry> poses;
   std::vector<PointCloud> clouds;
+  const auto result = ros_test::PublishResults(adapter, session);
   auto odom = node.subscribe<nav_msgs::Odometry>(
       "/aft_mapped_to_init", 10,
       [&](const nav_msgs::Odometry::ConstPtr& msg) { poses.push_back(*msg); });
@@ -132,22 +137,26 @@ void VerifyRollbackPipeline(int lidar_type) {
   publish(90, 44, 1);
   publish(91, 44, 2);
   PumpCallbacks();
-  ASSERT_EQ(adapter.ProcessNext(), SyncStatus::kReady);
+  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+            SyncStatus::kReady);
   ASSERT_TRUE(WaitFor([&] { return poses.size() == 1 && clouds.size() == 1; }));
   ASSERT_FALSE(clouds.back().empty());
   for (const auto& p : clouds.back()) EXPECT_FLOAT_EQ(p.intensity, 23);
   publish(200, 55);
   publish(199, 77);
   PumpCallbacks();
-  ASSERT_EQ(adapter.ProcessNext(), SyncStatus::kReady);
+  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+            SyncStatus::kReady);
   ASSERT_TRUE(WaitFor([&] { return poses.size() == 2 && clouds.size() == 2; }));
   for (const auto& p : clouds.back()) EXPECT_FLOAT_EQ(p.intensity, 77);
   for (const auto& p : poses)
     EXPECT_TRUE(std::isfinite(p.pose.pose.position.x));
-  EXPECT_EQ(adapter.ProcessNext(), SyncStatus::kWaiting);
+  EXPECT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+            SyncStatus::kWaiting);
   session.Finish();
   testing::internal::CaptureStderr();
-  adapter.ReportInputs();
+  queue.LogSensorStats(session.GetSensorBufferCounts(),
+                       session.GetStartupBufferStats());
   EXPECT_NE(
       testing::internal::GetCapturedStderr().find("lidar=5 imu=0 image=0"),
       std::string::npos);
@@ -158,11 +167,9 @@ TEST(Ros1NodeTest, LivoxTransportRejectsBadRollbackWithoutErasingPendingInput) {
 }
 
 TEST(Ros1NodeTest, ReportsStartupBufferOverflow) {
-  ros::NodeHandle node;
-  auto parameters = Options(kLivox);
-  parameters.livo.system = test::Options(FrontendMode::kLidarInertialVisual);
-  LivoSystem session(parameters.livo.system);
-  LivoNode adapter(node, parameters, session);
+  const auto options = test::Options(FrontendMode::kLidarInertialVisual);
+  LivoSystem session(options);
+  ros_detail::SensorQueue queue(options.sensor_buffer, options.stage_timing);
   const cv::Mat image(1, 1, CV_8UC3, cv::Scalar(1, 2, 3));
   for (int i = 0; i < 2001; ++i)
     ASSERT_TRUE(session.AddImu(
@@ -171,7 +178,8 @@ TEST(Ros1NodeTest, ReportsStartupBufferOverflow) {
     ASSERT_TRUE(session.AddImage({100 + i * .03, image}));
   session.Finish();
   testing::internal::CaptureStderr();
-  adapter.ReportInputs();
+  queue.LogSensorStats(session.GetSensorBufferCounts(),
+                       session.GetStartupBufferStats());
   const auto output = testing::internal::GetCapturedStderr();
   EXPECT_NE(output.find("lidar=0 imu=0 image=0"), std::string::npos);
   EXPECT_NE(output.find("imu_buffered=2001 image_buffered=9"),
@@ -183,9 +191,14 @@ TEST(Ros1NodeTest, ReportsStartupBufferOverflow) {
 TEST(Ros1NodeTest, SubscriptionHandsOffImuToSystemOwner) {
   ros::NodeHandle node;
   auto parameters = Options(kLivox);
-  parameters.livo.system.frontend.imu.enabled = true;
-  LivoSystem system(parameters.livo.system);
-  LivoNode adapter(node, parameters, system);
+  auto& options = parameters.livo.system;
+  options.frontend.imu.enabled = true;
+  LivoSystem system(options);
+  ros_detail::ProcessingEvents events;
+  ros_detail::SensorQueue queue(
+      options.sensor_buffer, options.stage_timing,
+      [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
+  LivoNode adapter(node, parameters, queue);
   auto publisher =
       node.advertise<sensor_msgs::Imu>(parameters.livo.imu_topic, 10);
   ASSERT_TRUE(WaitFor([&] { return publisher.getNumSubscribers() == 1; }));
@@ -195,7 +208,15 @@ TEST(Ros1NodeTest, SubscriptionHandsOffImuToSystemOwner) {
   publisher.publish(message);
   PumpCallbacks();
   EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 0u);
-  EXPECT_EQ(adapter.ProcessNext(), SyncStatus::kWaiting);
+  std::atomic<bool> imu_transferred{false};
+  ros_test::ProcessingThread owner(
+      queue, system, events, adapter, /*steady_imu_timer=*/false,
+      /*global_output=*/false, [&] {
+        imu_transferred = system.GetStartupBufferStats().pending_imu == 1;
+      });
+  EXPECT_TRUE(WaitFor([&] { return imu_transferred.load(); }));
+  owner.Stop();
+  EXPECT_NO_THROW(queue.RethrowFailure());
   EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 1u);
   system.Finish();
 }
@@ -207,7 +228,8 @@ TEST(Ros1NodeTest, IngressOverflowFailsTheSession) {
   options.frontend.imu.enabled = true;
   options.sensor_buffer.max_imu_samples = 1;
   LivoSystem system(options);
-  LivoNode adapter(node, parameters, system);
+  ros_detail::SensorQueue queue(options.sensor_buffer, options.stage_timing);
+  LivoNode adapter(node, parameters, queue);
   auto publisher =
       node.advertise<sensor_msgs::Imu>(parameters.livo.imu_topic, 10);
   ASSERT_TRUE(WaitFor([&] { return publisher.getNumSubscribers() == 1; }));
@@ -219,7 +241,7 @@ TEST(Ros1NodeTest, IngressOverflowFailsTheSession) {
   publisher.publish(message);
   PumpCallbacks();
   EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 0u);
-  EXPECT_THROW(adapter.DrainInput(), std::overflow_error);
+  EXPECT_THROW(ros_detail::DrainSensors(queue, system), std::overflow_error);
   EXPECT_THROW(system.Finish(), std::overflow_error);
   EXPECT_FALSE(system.IsFinished());
 }
@@ -233,7 +255,9 @@ TEST(Ros1NodeTest, PublishesFromTheInjectedSystem) {
   ros::NodeHandle node;
   auto parameters = Options(kLivox);
   LivoSystem session(parameters.livo.system);
-  LivoNode adapter(node, parameters, session);
+  ros_detail::SensorQueue queue(parameters.livo.system.sensor_buffer,
+                               parameters.livo.system.stage_timing);
+  LivoNode adapter(node, parameters, queue);
   int poses = 0;
   auto sub = node.subscribe<nav_msgs::Odometry>(
       "/aft_mapped_to_init", 10, [&](const nav_msgs::Odometry::ConstPtr& msg) {
@@ -242,23 +266,28 @@ TEST(Ros1NodeTest, PublishesFromTheInjectedSystem) {
       });
   ASSERT_TRUE(WaitFor([&] { return sub.getNumPublishers() > 0; }));
   ASSERT_TRUE(session.AddLidar(test::Scan(100)));
-  ASSERT_EQ(adapter.ProcessNext(), SyncStatus::kReady);
+  const auto result = ros_test::PublishResults(adapter, session);
+  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+            SyncStatus::kReady);
   ASSERT_TRUE(WaitFor([&] { return poses == 1; }));
   session.Finish();
 }
 
 TEST(Ros1NodeTest,
      PollsBackgroundOutputsWhileWaitingAndPropagatesErrors) {
-  ros::NodeHandle node;
   const auto parameters = Options(kLivox);
   LivoSystem system(parameters.livo.system);
+  ros_detail::ProcessingEvents events;
+  ros_detail::SensorQueue queue(parameters.livo.system.sensor_buffer,
+                               parameters.livo.system.stage_timing);
   int calls = 0;
-  LivoNode adapter(node, parameters, system, [&] {
+  ros_detail::ProcessingCallbacks callbacks;
+  callbacks.poll_outputs = [&] {
     if (++calls == 2) throw 47;
-  });
-  EXPECT_EQ(adapter.ProcessNext(), SyncStatus::kWaiting);
-  EXPECT_EQ(calls, 1);
-  EXPECT_THROW(adapter.ProcessNext(), int);
+  };
+  EXPECT_THROW(ros_detail::RunProcessing(queue, system, events, callbacks,
+                                        /*steady_imu_timer=*/false),
+               int);
   EXPECT_EQ(calls, 2);
   system.Finish();
 }
@@ -280,13 +309,10 @@ class GlobalNodeTest : public GlobalOutputTest {
     parameters.livo.system = PrepareSystemOptions(options);
     parameters.livo.global_output = {true, true, "map"};
     system_ = std::make_unique<LivoSystem>(parameters.livo.system);
-    mapper_ = std::make_unique<LivoNode>(node_, parameters, *system_, [this] {
-      ++polls_;
-      if (pending_shift_ != 0 && system_->GetPoseFrontier().frame_count > 0) {
-        Commit(pending_shift_);
-        pending_shift_ = 0;
-      }
-    });
+    queue_ = std::make_unique<ros_detail::SensorQueue>(
+        parameters.livo.system.sensor_buffer,
+        parameters.livo.system.stage_timing);
+    mapper_ = std::make_unique<LivoNode>(node_, parameters, *queue_);
     ASSERT_TRUE(Wait([&] {
       return odom_sub_.getNumPublishers() && tf_sub_.getNumPublishers();
     }));
@@ -302,9 +328,21 @@ class GlobalNodeTest : public GlobalOutputTest {
     system_->ApplyPoseUpdate(update);
   }
 
+  SyncStatus ProcessAndPoll() {
+    const auto result =
+        ros_test::PublishResults(*mapper_, *system_, /*global_output=*/true);
+    const auto step = ros_detail::ProcessSensors(*queue_, *system_, result);
+    ++polls_;
+    if (pending_shift_ != 0 && system_->GetPoseFrontier().frame_count > 0) {
+      Commit(pending_shift_);
+      pending_shift_ = 0;
+    }
+    return step.status;
+  }
+
   void Sample(int i) {
     ASSERT_TRUE(system_->AddLidar(::livo_atlas::test::Scan(100 + .25 * i)));
-    ASSERT_EQ(mapper_->ProcessNext(), SyncStatus::kReady);
+    ASSERT_EQ(ProcessAndPoll(), SyncStatus::kReady);
     ASSERT_TRUE(Wait(
         [&] { return odometry_.size() == static_cast<std::size_t>(i + 1); }));
     Drain();
@@ -319,6 +357,7 @@ class GlobalNodeTest : public GlobalOutputTest {
 
   std::filesystem::path directory_;
   std::unique_ptr<LivoSystem> system_;
+  std::unique_ptr<ros_detail::SensorQueue> queue_;
   std::unique_ptr<LivoNode> mapper_;
   int polls_ = 0;
   double pending_shift_ = 0;
@@ -338,7 +377,7 @@ TEST_F(GlobalNodeTest, GlobalOutputTracksOnlyCommittedOwnerVersion) {
               1e-9);
   ASSERT_TRUE(Wait([&] {
     if (pending_shift_ != 0)
-      EXPECT_EQ(mapper_->ProcessNext(), SyncStatus::kWaiting);
+      EXPECT_EQ(ProcessAndPoll(), SyncStatus::kWaiting);
     return pending_shift_ == 0;
   }));
   EXPECT_EQ(system_->GetMapCorrection().pose_version, 1u);
@@ -351,7 +390,7 @@ TEST_F(GlobalNodeTest, GlobalOutputTracksOnlyCommittedOwnerVersion) {
   const auto first_count = system_->GetMapCorrection().frame_count;
   pending_shift_ = 4;
   const int before = polls_;
-  EXPECT_EQ(mapper_->ProcessNext(), SyncStatus::kWaiting);
+  EXPECT_EQ(ProcessAndPoll(), SyncStatus::kWaiting);
   EXPECT_GT(polls_, before);
   EXPECT_EQ(system_->GetMapCorrection().pose_version, 2u);
   Drain();
@@ -373,9 +412,9 @@ TEST_F(GlobalNodeTest, FinalDrainDoesNotInventPublication) {
   Sample(0);
   ASSERT_FALSE(HasFatalFailure());
   ASSERT_EQ(global_.size(), 1);
-  // Main has left its callback loop before draining the owner. Stop the test
-  // node timers too, while the observer remains alive to catch extra output.
+  // Withdraw the adapter while the observer remains alive to catch extra output.
   mapper_.reset();
+  ros_detail::DrainSensors(*queue_, *system_);
   system_->SealInput();
   // The owner can still commit a finished backend result after input is sealed.
   Commit(5);

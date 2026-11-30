@@ -171,6 +171,9 @@ TEST_F(LoopBackendTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
 
   for (int count = 1; count <= 2; ++count) {
     ASSERT_TRUE(wake->WaitFor(count));
+    EXPECT_NO_THROW(system_->RethrowFailure());
+    EXPECT_EQ(system_->GetKeyframeReadView().frame_count(),
+              static_cast<std::uint64_t>(count - 1));
     EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
     EXPECT_EQ(system_->GetKeyframeReadView().frame_count(),
               static_cast<std::uint64_t>(count));
@@ -191,6 +194,7 @@ TEST_F(LoopBackendTest, BackendFailureNotifiesWithoutSensorInput) {
   Enqueue(0, 1);
 
   ASSERT_TRUE(wake->WaitFor(1));
+  EXPECT_THROW(system_->RethrowFailure(), std::runtime_error);
   EXPECT_THROW(system_->Update({}), std::runtime_error);
   EXPECT_EQ(system_->GetKeyframeReadView().frame_count(), 0u);
   EXPECT_THROW(system_->Finish(), std::runtime_error);

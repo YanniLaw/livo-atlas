@@ -1,5 +1,5 @@
-add_executable(fastlivo_mapping src/app/livo_main.cc src/app/gaussian_mapping.cc
-  src/app/shutdown_signal.cc)
+add_executable(fastlivo_mapping src/app/livo_main.cc src/app/livo_app.cc
+  src/app/gaussian_mapping.cc src/app/shutdown_signal.cc)
 target_include_directories(fastlivo_mapping PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(fastlivo_mapping PRIVATE
   LIVO_ATLAS_ROS_VERSION=${LIVO_ATLAS_ROS_VERSION}

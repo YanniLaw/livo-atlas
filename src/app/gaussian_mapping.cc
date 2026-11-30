@@ -178,7 +178,7 @@ void GaussianMapping::Poll() {
   if (publication_) publication_->Observe(mapper_->GetRenderSnapshot());
 }
 
-void GaussianMapping::FinishPublication() {
+void GaussianMapping::StopPreview() {
   free_camera_.reset();
   if (!publication_) return;
 
@@ -339,7 +339,7 @@ void GaussianMapping::ObserveDelta(const OnlineSubmapDelta&) {}
 
 void GaussianMapping::Poll() {}
 
-void GaussianMapping::FinishPublication() {}
+void GaussianMapping::StopPreview() {}
 
 bool GaussianMapping::Finish(const OnlineGaussianOptions&) { return true; }
 

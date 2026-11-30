@@ -15,6 +15,7 @@
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/ros2/livo_node.h"
 #include "ros2/fixtures.h"
+#include "ros_common/processing.h"
 
 namespace livo_atlas::ros2 {
 
@@ -24,7 +25,9 @@ void ConstructNode(const std::vector<rclcpp::Parameter>& parameters) {
                     rclcpp::NodeOptions().parameter_overrides(parameters));
   const auto config = ReadNodeOptions(node);
   LivoSystem session(config.livo.system);
-  LivoNode adapter(node, config, session);
+  ros_detail::SensorQueue queue(config.livo.system.sensor_buffer,
+                                config.livo.system.stage_timing);
+  LivoNode adapter(node, config, queue);
 }
 }  // namespace
 

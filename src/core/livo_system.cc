@@ -136,7 +136,7 @@ LivoSystem::LivoSystem(SystemOptions options,
   }
 }
 
-void LivoSystem::CheckInputOpen() {
+void LivoSystem::RethrowFailure() {
   if (session_error_) std::rethrow_exception(session_error_);
   if (pose_graph_) {
     try {
@@ -146,6 +146,10 @@ void LivoSystem::CheckInputOpen() {
       throw;
     }
   }
+}
+
+void LivoSystem::CheckInputOpen() {
+  RethrowFailure();
   if (input_sealed_) throw std::logic_error("System input has been sealed");
 }
 
