@@ -65,8 +65,8 @@ class GaussianMapping {
   std::unique_ptr<GaussianRenderPublisher> publisher_;
   std::unique_ptr<GaussianRenderOutput> publication_;
   std::unique_ptr<GaussianViewBridge> free_camera_;
-  std::uint64_t reported_render_job_ = 0;
-  std::uint64_t reported_render_wait_ = 0;
+  std::uint64_t logged_render_job_id_ = 0;
+  std::uint64_t logged_wait_change_count_ = 0;
 #endif
 };
 

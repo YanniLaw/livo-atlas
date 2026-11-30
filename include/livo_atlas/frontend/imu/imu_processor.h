@@ -48,8 +48,8 @@ class ImuProcessor {
   void DisableGravityEstimation();
   void DisableBiasEstimation();
   void DisableExposureEstimation();
-  void Process(SynchronizedMeasurements &lidar_meas, FilterState &stat,
-               PointCloud::Ptr cur_pcl_un_);
+  void Process(SynchronizedMeasurements& measurements, FilterState& state,
+               PointCloud::Ptr undistorted_cloud);
   void UndistortCloud(SynchronizedMeasurements &lidar_meas,
                       FilterState &state_inout, PointCloud &pcl_out);
 
@@ -74,24 +74,25 @@ class ImuProcessor {
                      int &N);
   void PredictWithoutImu(SynchronizedMeasurements &meas,
                          FilterState &state_inout, PointCloud &pcl_out);
-  PointCloud pcl_wait_proc;
-  livo_atlas::Imu last_imu;
-  PointCloud::Ptr cur_pcl_un_;
-  std::vector<Pose6D> IMUpose;
-  Matrix3d Lid_rot_to_IMU;
-  Vector3d Lid_offset_to_IMU;
-  Vector3d mean_acc;
-  Vector3d mean_gyr;
-  Vector3d angvel_last;
-  Vector3d acc_s_last;
-  double last_prop_end_time = 0.0;
-  double time_last_scan;
-  int init_iter_num = 1, MAX_INI_COUNT = 20;
-  bool b_first_frame = true;
-  bool imu_en = true;
-  bool gravity_est_en = true;
-  bool ba_bg_est_en = true;
-  bool exposure_estimate_en = true;
+  PointCloud cloud_to_undistort_;
+  livo_atlas::Imu last_imu_;
+  PointCloud::Ptr undistorted_cloud_;
+  std::vector<Pose6D> imu_poses_;
+  Matrix3d imu_from_lidar_rotation_;
+  Vector3d imu_from_lidar_translation_;
+  Vector3d mean_acceleration_;
+  Vector3d mean_angular_velocity_;
+  Vector3d last_angular_velocity_;
+  Vector3d last_world_acceleration_;
+  double last_propagation_end_time_ = 0.0;
+  double last_scan_time_;
+  int initialization_sample_count_ = 1;
+  int initialization_sample_limit_ = 20;
+  bool is_first_frame_ = true;
+  bool imu_enabled_ = true;
+  bool estimate_gravity_ = true;
+  bool estimate_imu_bias_ = true;
+  bool estimate_exposure_ = true;
 };
 
 }  // namespace livo_atlas

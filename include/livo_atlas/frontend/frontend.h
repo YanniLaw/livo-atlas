@@ -39,7 +39,8 @@ class Frontend {
  private:
   void CaptureOutput(FrontendResult* result);
   void AlignGravity();
-  void TransformCloud(const PointCloud::Ptr& input, PointCloud* output);
+  void TransformLidarCloudToWorld(const PointCloud::Ptr& lidar_cloud,
+                                  PointCloud* world_cloud);
   bool ProcessLidar();
   bool ProcessVisual(SynchronizedMeasurements& measurements,
                      double relative_time);
@@ -54,8 +55,8 @@ class Frontend {
   std::unique_ptr<Camera> camera_;
   std::unique_ptr<VIOManager> visual_;
   PointCloud::Ptr undistorted_{new PointCloud};
-  PointCloud::Ptr down_body_{new PointCloud};
-  PointCloud::Ptr down_world_{new PointCloud};
+  PointCloud::Ptr downsampled_lidar_cloud_{new PointCloud};
+  PointCloud::Ptr downsampled_world_cloud_{new PointCloud};
   PointCloud::Ptr world_{new PointCloud};
   std::vector<PointWithCovariance> points_;
   pcl::VoxelGrid<Point> filter_;

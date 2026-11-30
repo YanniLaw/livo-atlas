@@ -49,10 +49,12 @@ using ros_detail::SensorDispatcher;
 constexpr auto kStopCheckInterval = std::chrono::milliseconds(5);
 constexpr bool kUseSteadyImuClock = LIVO_ATLAS_ROS_VERSION == 2;
 
-void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
-               const ShutdownSignal& signal, SensorDispatcher& dispatcher,
-               LivoSystem& system, ros_integration::LivoNode& ros_node,
-               ProcessingEvents& events, std::function<void()> poll_outputs) {
+void RunMappingNode(const std::shared_ptr<RosNode>& node,
+                    const LivoConfig& config, const ShutdownSignal& signal,
+                    SensorDispatcher& dispatcher, LivoSystem& system,
+                    ros_integration::LivoNode& livo_node,
+                    ProcessingEvents& events,
+                    std::function<void()> poll_outputs) {
 #if LIVO_ATLAS_ROS_VERSION == 1
   const auto middleware_ok = [] { return ros::ok(); };
 #else
@@ -70,28 +72,31 @@ void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
   }
 
   ProcessingCallbacks callbacks;
-  callbacks.result = [&](const FrontendResult& result,
-                         const ColoredCloud::ConstPtr& cloud, double elapsed) {
+  callbacks.on_frontend_result = [&](const FrontendResult& result,
+                                     const ColoredCloud::ConstPtr& cloud,
+                                     double elapsed) {
     std::optional<MapCorrection> correction;
     if (config.global_output.enabled && result.kind != UpdateKind::kVisual &&
         middleware_ok()) {
       correction = system.GetMapCorrection();
     }
-    ros_node.PublishResult(result, cloud, elapsed, correction);
+    livo_node.PublishResult(result, cloud, elapsed, correction);
   };
   if (config.system.propagate_imu) {
-    callbacks.publish_imu = [&](const PropagationResult& result) {
-      ros_node.PublishImu(result);
+    callbacks.on_imu_propagation = [&](const PropagationResult& result) {
+      livo_node.PublishImu(result);
     };
   }
   callbacks.poll_outputs = std::move(poll_outputs);
 
 #if LIVO_ATLAS_ROS_VERSION == 1
-  ros::Timer propagation;
+  ros::Timer imu_propagation_timer;
   if (config.system.propagate_imu) {
-    propagation = node->createTimer(
+    imu_propagation_timer = node->createTimer(
         ros::Duration(0.004),
-        [&](const ros::TimerEvent&) { events.Notify(ProcessingEvent::kImu); });
+        [&](const ros::TimerEvent&) {
+          events.Notify(ProcessingEvent::kImuPropagationDue);
+        });
   }
   ros::AsyncSpinner executor(config.executor_threads);
 #else
@@ -108,7 +113,7 @@ void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
     try {
       executor.cancel();
     } catch (...) {
-      if (middleware_ok()) ros_node.Fail(std::current_exception());
+      if (middleware_ok()) livo_node.Fail(std::current_exception());
     }
   });
 #endif
@@ -117,12 +122,12 @@ void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
     events.Stop();
     return;
   }
-  std::thread processing([&] {
+  std::thread processing_thread([&] {
     try {
       RunProcessing(dispatcher, system, events, callbacks, kUseSteadyImuClock);
     } catch (...) {
       events.Stop();
-      ros_node.Fail(std::current_exception());
+      livo_node.Fail(std::current_exception());
       processing_failed.store(true, std::memory_order_relaxed);
     }
   });
@@ -142,16 +147,16 @@ void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
 #endif
   } catch (...) {
     events.Stop();
-    processing.join();
+    processing_thread.join();
     throw;
   }
-  processing.join();
+  processing_thread.join();
 }
 
 }  // namespace
 
 int RunLivo(int argc, char** argv) {
-  int result = 0;
+  int exit_code = 0;
   // Keep ownership through catch reporting and the final middleware shutdown.
   std::optional<ShutdownSignal> shutdown_signal;
   try {
@@ -171,12 +176,12 @@ int RunLivo(int argc, char** argv) {
     GaussianMapping::ValidateConfig(parameters.livo);
     ProcessingEvents events;
     LivoSystem system(parameters.livo.system,
-                      [&] { events.Notify(ProcessingEvent::kBackend); });
+                      [&] { events.Notify(ProcessingEvent::kBackendReady); });
     SensorDispatcher dispatcher(
         parameters.livo.system.sensor_buffer,
         parameters.livo.system.stage_timing,
         ros_detail::MakeMeasurementCallback(system),
-        [&] { events.Notify(ProcessingEvent::kSensor); });
+        [&] { events.Notify(ProcessingEvent::kSensorReady); });
     std::function<void()> poll_background_outputs;
     GaussianMapping gaussian(*node, system, parameters.livo);
     // The worker joins before its captured publisher handles are destroyed.
@@ -219,15 +224,16 @@ int RunLivo(int argc, char** argv) {
         gaussian.Poll();
       };
     }
-    ros_integration::LivoNode ros_node(*node, parameters, dispatcher);
+    ros_integration::LivoNode livo_node(*node, parameters, dispatcher);
     const auto log_sensor_stats = [&] {
       dispatcher.LogSensorStats(system.GetSensorBufferCounts(),
                                 system.GetStartupBufferStats());
     };
     bool finishing = false;
     try {
-      RunOnline(node, parameters.livo, *shutdown_signal, dispatcher, system,
-                ros_node, events, std::move(poll_background_outputs));
+      RunMappingNode(node, parameters.livo, *shutdown_signal, dispatcher,
+                     system, livo_node, events,
+                     std::move(poll_background_outputs));
       dispatcher.RethrowFailure();
       system.RethrowFailure();
       finishing = true;
@@ -236,7 +242,7 @@ int RunLivo(int argc, char** argv) {
       ros_detail::DrainSensors(dispatcher, system);
     } catch (...) {
       const auto error = std::current_exception();
-      if (!finishing) ros_node.Fail(error);
+      if (!finishing) livo_node.Fail(error);
       system.RecordFailure(error);
       log_sensor_stats();
       throw;
@@ -258,7 +264,7 @@ int RunLivo(int argc, char** argv) {
         LOG(INFO) << "livo_atlas loop detection: detected=" << s.detected;
       }
     }
-    if (!gaussian.Finish(parameters.livo.gaussian)) result = 1;
+    if (!gaussian.Finish(parameters.livo.gaussian)) exit_code = 1;
     if (trajectory) {
       trajectory->Finish();
       const auto s = trajectory->GetStats();
@@ -311,17 +317,17 @@ int RunLivo(int argc, char** argv) {
     }
   } catch (const std::exception& error) {
     LOG(ERROR) << "LIVO initialization or processing failed: " << error.what();
-    result = 1;
+    exit_code = 1;
   } catch (...) {
     LOG(ERROR) << "LIVO initialization or processing failed: unknown exception";
-    result = 1;
+    exit_code = 1;
   }
 #if LIVO_ATLAS_ROS_VERSION == 1
   ros::shutdown();
 #else
   rclcpp::shutdown();
 #endif
-  return result;
+  return exit_code;
 }
 
 }  // namespace livo_atlas::app

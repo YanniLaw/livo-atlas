@@ -187,7 +187,9 @@ TEST_F(SensorDispatcherTest, PreservesDriverFixAnchorOrderAndImageFifo) {
   ASSERT_TRUE(input.Add(Imu{100.125}));
   ASSERT_TRUE(input.Add(TimedImage{101.8, image}));
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
-  EXPECT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kWaiting);
+  EXPECT_EQ(
+      ProcessSensors(input, system, {}).sync_status,
+      SyncStatus::kWaiting);
   const auto counts = system.GetSensorBufferCounts();
   EXPECT_EQ(counts.lidar, 2u);
   // The two IMUs map to 100.25 and 101.125 with the corresponding LiDAR
@@ -203,7 +205,7 @@ TEST_F(SensorDispatcherTest, BoundsEachStepAndDrainsAllReadyInput) {
   for (int scan = 0; scan < 40; ++scan) {
     ASSERT_TRUE(input.Add(test::Scan(100 + scan * 0.05)));
   }
-  EXPECT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  EXPECT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 31u);
   DrainSensors(input, system);
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
@@ -232,11 +234,11 @@ TEST_F(SensorDispatcherTest, DrainsReadyScansBeforeRefillingAFullSystemQueue) {
                          MakeMeasurementCallback(system));
   ASSERT_TRUE(input.Add(test::Scan(100)));
   ASSERT_TRUE(input.Add(test::Scan(100.1)));
-  ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  ASSERT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
   ASSERT_EQ(system.GetSensorBufferCounts().lidar, 1u);
   ASSERT_TRUE(input.Add(test::Scan(100.2)));
   ASSERT_TRUE(input.Add(test::Scan(100.3)));
-  EXPECT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  EXPECT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
   EXPECT_NO_THROW(DrainSensors(input, system));
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
 }
@@ -261,9 +263,15 @@ TEST_F(SensorDispatcherTest, ProcessesReadyScansBeforeExceedingTheirSpan) {
                            MakeMeasurementCallback(system));
     ASSERT_TRUE(input.Add(test::Scan(timestamp)));
     ASSERT_TRUE(input.Add(test::Scan(timestamp + 0.2)));
-    EXPECT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
-    EXPECT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
-    EXPECT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kWaiting);
+    EXPECT_EQ(
+        ProcessSensors(input, system, {}).sync_status,
+        SyncStatus::kReady);
+    EXPECT_EQ(
+        ProcessSensors(input, system, {}).sync_status,
+        SyncStatus::kReady);
+    EXPECT_EQ(
+        ProcessSensors(input, system, {}).sync_status,
+        SyncStatus::kWaiting);
   }
 }
 
@@ -278,13 +286,13 @@ TEST_F(SensorDispatcherTest, WaitingContinuesAfterFullBatch) {
   }
 
   const auto first = ProcessSensors(input, system, {});
-  EXPECT_EQ(first.status, SyncStatus::kWaiting);
-  EXPECT_TRUE(first.more_work);
+  EXPECT_EQ(first.sync_status, SyncStatus::kWaiting);
+  EXPECT_TRUE(first.needs_sensor_step);
   EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 32u);
 
   const auto second = ProcessSensors(input, system, {});
-  EXPECT_EQ(second.status, SyncStatus::kWaiting);
-  EXPECT_FALSE(second.more_work);
+  EXPECT_EQ(second.sync_status, SyncStatus::kWaiting);
+  EXPECT_FALSE(second.needs_sensor_step);
   EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 33u);
 }
 
@@ -298,22 +306,22 @@ TEST_F(SensorDispatcherTest, WaitingContinuesAfterTransferringBlockedHead) {
   ASSERT_TRUE(input.Add(test::Scan(100)));
   ASSERT_TRUE(input.Add(Imu{100.0625, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   ASSERT_TRUE(input.Add(Imu{100.125, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-  ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  ASSERT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
   ASSERT_TRUE(input.Add(test::Scan(101)));
   ASSERT_TRUE(input.Add(Imu{100.75, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   ASSERT_TRUE(input.Add(Imu{101.0625, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   ASSERT_TRUE(input.Add(Imu{101.125, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-  ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  ASSERT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
   ASSERT_EQ(system.GetSensorBufferCounts().propagation_imu, 3u);
 
   ASSERT_TRUE(system.AddLidar(test::Scan(101.25)));
   ASSERT_TRUE(input.Add(Imu{101.375, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   const auto waiting = ProcessSensors(input, system, {});
-  EXPECT_EQ(waiting.status, SyncStatus::kWaiting);
-  EXPECT_TRUE(waiting.more_work);
+  EXPECT_EQ(waiting.sync_status, SyncStatus::kWaiting);
+  EXPECT_TRUE(waiting.needs_sensor_step);
   EXPECT_FALSE(input.HasPending());
 
-  EXPECT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  EXPECT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
 }
 
 TEST_F(SensorDispatcherTest, DroppedImageKeepsProcessingRunnable) {
@@ -326,10 +334,10 @@ TEST_F(SensorDispatcherTest, DroppedImageKeepsProcessingRunnable) {
   ASSERT_TRUE(input.Add(TimedImage{100, {}}));
 
   const auto dropped = ProcessSensors(input, system, {});
-  EXPECT_EQ(dropped.status, SyncStatus::kImageDropped);
-  EXPECT_TRUE(dropped.more_work);
+  EXPECT_EQ(dropped.sync_status, SyncStatus::kImageDropped);
+  EXPECT_TRUE(dropped.needs_sensor_step);
   EXPECT_FALSE(input.HasPending());
-  EXPECT_FALSE(ProcessSensors(input, system, {}).more_work);
+  EXPECT_FALSE(ProcessSensors(input, system, {}).needs_sensor_step);
 }
 
 TEST_F(SensorDispatcherTest, OverflowNotifiesOnce) {

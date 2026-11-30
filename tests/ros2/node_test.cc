@@ -138,7 +138,7 @@ TEST(Ros2NodeTest, ActualDdsPublishesLidarPoseCloudAndTransform) {
   ros_detail::SensorDispatcher queue(
       config.livo.system.sensor_buffer, config.livo.system.stage_timing,
       ros_detail::MakeMeasurementCallback(session),
-      [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
+      [&] { events.Notify(ros_detail::ProcessingEvent::kSensorReady); });
   LivoNode mapper(*node, config, queue);
   ros_test::ProcessingThread owner(queue, session, events, mapper,
                                    /*steady_imu_timer=*/true);
@@ -253,7 +253,7 @@ TEST(Ros2NodeTest, PublishesFromTheInjectedSystem) {
   ASSERT_GT(sub->get_publisher_count(), 0u);
   ASSERT_TRUE(session.AddLidar(test::Scan(100)));
   const auto result = ros_test::PublishResults(adapter, session);
-  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).sync_status,
             SyncStatus::kReady);
   while (poses == 0 && std::chrono::steady_clock::now() < deadline) {
     executor.spin_some();
@@ -273,7 +273,7 @@ TEST(Ros2NodeTest, DrainsAConversionThatStartedBeforeStop) {
   ros_detail::SensorDispatcher queue(
       options.sensor_buffer, options.stage_timing,
       ros_detail::MakeMeasurementCallback(system),
-      [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
+      [&] { events.Notify(ros_detail::ProcessingEvent::kSensorReady); });
   LivoNode adapter(node, parameters, queue);
   ros_test::ProcessingThread owner(queue, system, events, adapter,
                                    /*steady_imu_timer=*/true);
@@ -354,7 +354,7 @@ class GlobalNodeTest : public GlobalOutputTest {
       Commit(pending_shift_);
       pending_shift_ = 0;
     }
-    return step.status;
+    return step.sync_status;
   }
 
   void Sample(int i) {

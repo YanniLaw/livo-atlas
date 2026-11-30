@@ -16,11 +16,11 @@ namespace {
 
 using DispatchStatus = SensorDispatcher::DispatchStatus;
 
-constexpr std::size_t kBatchSize = 32;
-constexpr auto kImuInterval = std::chrono::milliseconds(4);
-constexpr auto kOutputInterval = std::chrono::milliseconds(1);
+constexpr std::size_t kMaxDispatchBatchSize = 32;
+constexpr auto kImuPropagationInterval = std::chrono::milliseconds(4);
+constexpr auto kOutputPollInterval = std::chrono::milliseconds(1);
 
-std::size_t Index(ProcessingEvent event) {
+std::size_t EventIndex(ProcessingEvent event) {
   return static_cast<std::size_t>(event);
 }
 
@@ -44,8 +44,9 @@ SensorDispatcher::MeasurementCallback MakeMeasurementCallback(
   };
 }
 
-ProcessingStep ProcessSensors(SensorDispatcher& dispatcher, LivoSystem& system,
-                              const LivoSystem::ResultCallback& on_result) {
+ProcessingStep ProcessSensors(
+    SensorDispatcher& dispatcher, LivoSystem& system,
+    const LivoSystem::ResultCallback& on_frontend_result) {
   const SensorDispatcher::CapacityCheck would_exceed =
       [&system](const auto& measurement) {
         return std::visit(
@@ -56,7 +57,7 @@ ProcessingStep ProcessSensors(SensorDispatcher& dispatcher, LivoSystem& system,
       };
   auto dispatch = DispatchStatus::kEmpty;
   std::size_t dispatched = 0;
-  for (; dispatched < kBatchSize; ++dispatched) {
+  for (; dispatched < kMaxDispatchBatchSize; ++dispatched) {
     dispatch = dispatcher.DispatchOne(would_exceed);
     if (dispatch != DispatchStatus::kDispatched) break;
   }
@@ -64,18 +65,20 @@ ProcessingStep ProcessSensors(SensorDispatcher& dispatcher, LivoSystem& system,
     dispatcher.SampleCombinedPeaks(system.GetSensorBufferCounts());
   }
 
-  const auto status = system.Update(on_result);
+  const auto sync_status = system.Update(on_frontend_result);
   bool dispatched_after_wait = false;
-  if (dispatch == DispatchStatus::kDeferred && status == SyncStatus::kWaiting) {
+  if (dispatch == DispatchStatus::kDeferred &&
+      sync_status == SyncStatus::kWaiting) {
     // Synchronization could not free capacity. Apply the ordinary admission
     // rules to the same head before considering any later input.
     dispatched_after_wait =
         dispatcher.DispatchOne() == DispatchStatus::kDispatched;
     dispatcher.SampleCombinedPeaks(system.GetSensorBufferCounts());
   }
-  const bool more_work = status != SyncStatus::kWaiting ||
-                         dispatched_after_wait || dispatcher.HasPending();
-  return {status, more_work};
+  const bool needs_sensor_step = sync_status != SyncStatus::kWaiting ||
+                                 dispatched_after_wait ||
+                                 dispatcher.HasPending();
+  return {sync_status, needs_sensor_step};
 }
 
 void DrainSensors(SensorDispatcher& dispatcher, LivoSystem& system) {
@@ -100,7 +103,7 @@ void DrainSensors(SensorDispatcher& dispatcher, LivoSystem& system) {
 void ProcessingEvents::Notify(ProcessingEvent event) {
   {
     const std::lock_guard<std::mutex> lock(mutex_);
-    pending_.set(Index(event));
+    pending_events_.set(EventIndex(event));
   }
   condition_.notify_one();
 }
@@ -108,7 +111,7 @@ void ProcessingEvents::Notify(ProcessingEvent event) {
 void ProcessingEvents::Stop() {
   {
     const std::lock_guard<std::mutex> lock(mutex_);
-    stop_ = true;
+    stop_requested_ = true;
   }
   condition_.notify_one();
 }
@@ -119,61 +122,68 @@ void RunProcessing(SensorDispatcher& dispatcher, LivoSystem& system,
                    bool use_steady_imu_clock) {
   using Clock = std::chrono::steady_clock;
   const auto no_deadline = Clock::time_point::max();
-  auto next_imu = callbacks.publish_imu && use_steady_imu_clock
-                      ? Clock::now()
-                      : no_deadline;
-  auto next_output = no_deadline;
+  auto next_imu_propagation =
+      callbacks.on_imu_propagation && use_steady_imu_clock ? Clock::now()
+                                                        : no_deadline;
+  auto next_output_poll = no_deadline;
   if (callbacks.poll_outputs) {
     {
       const std::lock_guard<std::mutex> lock(events.mutex_);
-      if (events.stop_) return;
+      if (events.stop_requested_) return;
     }
     callbacks.poll_outputs();
-    next_output = Clock::now() + kOutputInterval;
+    next_output_poll = Clock::now() + kOutputPollInterval;
   }
 
-  bool more_work = false;
+  bool needs_sensor_step = false;
   while (true) {
-    std::bitset<3> pending;
+    std::bitset<3> pending_events;
     {
       std::unique_lock<std::mutex> lock(events.mutex_);
       const auto ready = [&] {
-        return events.stop_ || events.pending_.any() || more_work;
+        return events.stop_requested_ || events.pending_events_.any() ||
+               needs_sensor_step;
       };
-      const auto deadline = std::min(next_imu, next_output);
+      const auto deadline = std::min(next_imu_propagation, next_output_poll);
       if (deadline == no_deadline) {
         events.condition_.wait(lock, ready);
       } else {
         events.condition_.wait_until(lock, deadline, ready);
       }
-      if (events.stop_) return;
-      pending = std::exchange(events.pending_, {});
+      if (events.stop_requested_) return;
+      pending_events = std::exchange(events.pending_events_, {});
     }
 
-    if (pending.test(Index(ProcessingEvent::kBackend))) {
+    if (pending_events.test(EventIndex(ProcessingEvent::kBackendReady))) {
       dispatcher.RethrowFailure();
       system.HandleBackendReady();
     }
-    if (more_work || pending.test(Index(ProcessingEvent::kSensor))) {
-      more_work =
-          ProcessSensors(dispatcher, system, callbacks.result).more_work;
+    if (needs_sensor_step ||
+        pending_events.test(EventIndex(ProcessingEvent::kSensorReady))) {
+      needs_sensor_step =
+          ProcessSensors(dispatcher, system, callbacks.on_frontend_result)
+              .needs_sensor_step;
     }
-    if (callbacks.publish_imu) {
+    if (callbacks.on_imu_propagation) {
       const auto now = Clock::now();
-      const bool due = use_steady_imu_clock
-                           ? now >= next_imu
-                           : pending.test(Index(ProcessingEvent::kImu));
+      const bool due =
+          use_steady_imu_clock
+              ? now >= next_imu_propagation
+              : pending_events.test(
+                    EventIndex(ProcessingEvent::kImuPropagationDue));
       if (due) {
-        if (use_steady_imu_clock) next_imu = now + kImuInterval;
+        if (use_steady_imu_clock) {
+          next_imu_propagation = now + kImuPropagationInterval;
+        }
         if (const auto propagated = system.PropagateLatest()) {
-          callbacks.publish_imu(*propagated);
+          callbacks.on_imu_propagation(*propagated);
         }
       }
     }
     if (callbacks.poll_outputs) {
       const auto now = Clock::now();
-      if (now >= next_output) {
-        next_output = now + kOutputInterval;
+      if (now >= next_output_poll) {
+        next_output_poll = now + kOutputPollInterval;
         callbacks.poll_outputs();
       }
     }

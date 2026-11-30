@@ -138,7 +138,7 @@ void VerifyRollbackPipeline(int lidar_type) {
   publish(90, 44, 1);
   publish(91, 44, 2);
   PumpCallbacks();
-  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).sync_status,
             SyncStatus::kReady);
   ASSERT_TRUE(WaitFor([&] { return poses.size() == 1 && clouds.size() == 1; }));
   ASSERT_FALSE(clouds.back().empty());
@@ -146,13 +146,13 @@ void VerifyRollbackPipeline(int lidar_type) {
   publish(200, 55);
   publish(199, 77);
   PumpCallbacks();
-  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).sync_status,
             SyncStatus::kReady);
   ASSERT_TRUE(WaitFor([&] { return poses.size() == 2 && clouds.size() == 2; }));
   for (const auto& p : clouds.back()) EXPECT_FLOAT_EQ(p.intensity, 77);
   for (const auto& p : poses)
     EXPECT_TRUE(std::isfinite(p.pose.pose.position.x));
-  EXPECT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+  EXPECT_EQ(ros_detail::ProcessSensors(queue, session, result).sync_status,
             SyncStatus::kWaiting);
   session.Finish();
   testing::internal::CaptureStderr();
@@ -201,7 +201,7 @@ TEST(Ros1NodeTest, SubscriptionHandsOffImuToSystemOwner) {
   ros_detail::SensorDispatcher queue(
       options.sensor_buffer, options.stage_timing,
       ros_detail::MakeMeasurementCallback(system),
-      [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
+      [&] { events.Notify(ros_detail::ProcessingEvent::kSensorReady); });
   LivoNode adapter(node, parameters, queue);
   auto publisher =
       node.advertise<sensor_msgs::Imu>(parameters.livo.imu_topic, 10);
@@ -274,7 +274,7 @@ TEST(Ros1NodeTest, PublishesFromTheInjectedSystem) {
   ASSERT_TRUE(WaitFor([&] { return sub.getNumPublishers() > 0; }));
   ASSERT_TRUE(session.AddLidar(test::Scan(100)));
   const auto result = ros_test::PublishResults(adapter, session);
-  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).status,
+  ASSERT_EQ(ros_detail::ProcessSensors(queue, session, result).sync_status,
             SyncStatus::kReady);
   ASSERT_TRUE(WaitFor([&] { return poses == 1; }));
   session.Finish();
@@ -346,7 +346,7 @@ class GlobalNodeTest : public GlobalOutputTest {
       Commit(pending_shift_);
       pending_shift_ = 0;
     }
-    return step.status;
+    return step.sync_status;
   }
 
   void Sample(int i) {

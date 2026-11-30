@@ -155,7 +155,7 @@ TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
     ros_detail::SensorDispatcher queue(
         parameters.livo.system.sensor_buffer, parameters.livo.system.stage_timing,
         ros_detail::MakeMeasurementCallback(system),
-        [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
+        [&] { events.Notify(ros_detail::ProcessingEvent::kSensorReady); });
     LivoNode mapper(node_, parameters, queue);
     std::atomic<int> polls{0};
     ros_test::ProcessingThread owner(

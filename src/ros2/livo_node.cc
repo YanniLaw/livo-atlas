@@ -17,9 +17,9 @@ namespace {
 using ros_detail::Sensor;
 using ros_detail::SensorDispatcher;
 
-void StopOnFailure(SensorDispatcher& input, rclcpp::Context& context,
+void StopOnFailure(SensorDispatcher& dispatcher, rclcpp::Context& context,
                    std::exception_ptr error) {
-  input.Fail(std::move(error));
+  dispatcher.Fail(std::move(error));
   try {
     context.shutdown("LIVO callback failed");
   } catch (const std::exception& error) {
@@ -30,12 +30,12 @@ void StopOnFailure(SensorDispatcher& input, rclcpp::Context& context,
 }
 
 template <typename Callback>
-void RunCallback(SensorDispatcher& input, rclcpp::Context& context,
+void RunCallback(SensorDispatcher& dispatcher, rclcpp::Context& context,
                  Callback callback) {
   try {
     callback();
   } catch (...) {
-    StopOnFailure(input, context, std::current_exception());
+    StopOnFailure(dispatcher, context, std::current_exception());
   }
 }
 
@@ -43,24 +43,24 @@ template <typename Message, typename Sample, typename Converter>
 typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
     rclcpp::Node& node, const std::string& topic, int depth,
     const std::string& reliability, rclcpp::CallbackGroup::SharedPtr group,
-    SensorDispatcher& input, Sensor sensor, Converter convert) {
+    SensorDispatcher& dispatcher, Sensor sensor, Converter convert) {
   auto qos = rclcpp::SensorDataQoS().keep_last(depth);
   if (reliability == "reliable") qos.reliable();
   rclcpp::SubscriptionOptions options;
   options.callback_group = std::move(group);
   options.event_callbacks.message_lost_callback =
-      [&input, sensor](rclcpp::QOSMessageLostInfo& info) {
+      [&dispatcher, sensor](rclcpp::QOSMessageLostInfo& info) {
         if (info.total_count_change > 0) {
-          input.RecordTransportLoss(sensor, info.total_count_change);
+          dispatcher.RecordTransportLoss(sensor, info.total_count_change);
         }
       };
-  auto callback = [&input, sensor, convert,
+  auto callback = [&dispatcher, sensor, convert,
                    context = node.get_node_base_interface()->get_context()](
                       typename Message::ConstSharedPtr message) {
-    RunCallback(input, *context, [&] {
-      ros_detail::ConvertAndEnqueue<Sample>(input, sensor, [&](Sample* sample) {
-        return convert(*message, sample);
-      });
+    RunCallback(dispatcher, *context, [&] {
+      ros_detail::ConvertAndEnqueue<Sample>(
+          dispatcher, sensor,
+          [&](Sample* sample) { return convert(*message, sample); });
     });
   };
   try {

@@ -194,7 +194,9 @@ class LivoSystem {
   bool finished_ = false;
   bool loop_pose_updates_claimed_ = false;
   LoopBackend* active_loop_backend_ = nullptr;
-  double last_lidar_ = -1, last_imu_ = -1, last_image_ = -1;
+  double last_lidar_time_ = -1;
+  double last_imu_time_ = -1;
+  double last_image_time_ = -1;
   std::uint64_t image_count_ = 0;
   std::deque<Imu> startup_imu_;
   StartupBufferStats startup_stats_;
@@ -202,9 +204,12 @@ class LivoSystem {
   BufferPeak startup_imu_peak_, startup_image_peak_;
   std::deque<Imu> propagation_buffer_;
   Imu newest_imu_;
-  bool new_imu_ = false, state_updated_ = false, have_estimate_ = false;
-  FilterState latest_state_, propagated_;
-  double latest_time_ = 0, last_from_end_ = 0;
+  bool has_new_imu_ = false;
+  bool estimate_needs_replay_ = false;
+  bool has_estimate_ = false;
+  FilterState latest_estimate_, propagated_;
+  double latest_estimate_time_ = 0;
+  double last_propagation_offset_s_ = 0;
 };
 
 }  // namespace livo_atlas

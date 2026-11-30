@@ -12,25 +12,30 @@
 namespace livo_atlas::ros_detail {
 
 struct ProcessingStep {
-  SyncStatus status;
-  bool more_work;
+  SyncStatus sync_status;
+  bool needs_sensor_step;
 };
 
 SensorDispatcher::MeasurementCallback MakeMeasurementCallback(
     LivoSystem& system);
 
 // Dispatch a bounded batch and perform at most one frontend update.
-ProcessingStep ProcessSensors(SensorDispatcher& dispatcher, LivoSystem& system,
-                              const LivoSystem::ResultCallback& on_result);
+ProcessingStep ProcessSensors(
+    SensorDispatcher& dispatcher, LivoSystem& system,
+    const LivoSystem::ResultCallback& on_frontend_result);
 
 // Stop the subscription callbacks before draining.
 void DrainSensors(SensorDispatcher& dispatcher, LivoSystem& system);
 
-enum class ProcessingEvent { kSensor, kBackend, kImu };
+enum class ProcessingEvent {
+  kSensorReady,
+  kBackendReady,
+  kImuPropagationDue,
+};
 
 struct ProcessingCallbacks {
-  LivoSystem::ResultCallback result;
-  std::function<void(const PropagationResult&)> publish_imu;
+  LivoSystem::ResultCallback on_frontend_result;
+  std::function<void(const PropagationResult&)> on_imu_propagation;
   std::function<void()> poll_outputs;
 };
 
@@ -45,13 +50,13 @@ class ProcessingEvents {
 
   std::mutex mutex_;
   std::condition_variable condition_;
-  std::bitset<3> pending_;
-  bool stop_ = false;
+  std::bitset<3> pending_events_;
+  bool stop_requested_ = false;
 };
 
 // Owns the system until Stop or a processing exception. Provide the optional
 // callbacks only for enabled work. The steady clock schedules IMU propagation
-// when selected. Otherwise, kImu notifications drive propagation.
+// when selected. Otherwise, kImuPropagationDue events drive propagation.
 void RunProcessing(SensorDispatcher& dispatcher, LivoSystem& system,
                    ProcessingEvents& events,
                    const ProcessingCallbacks& callbacks,

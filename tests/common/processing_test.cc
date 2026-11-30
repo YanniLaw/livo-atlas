@@ -98,11 +98,15 @@ class ProcessingTest : public testing::Test {
     ASSERT_TRUE(system.AddLidar(test::Scan(100)));
     ASSERT_TRUE(system.AddImu(StationaryImu(100.0625)));
     ASSERT_TRUE(system.AddImu(StationaryImu(100.125)));
-    ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+    ASSERT_EQ(
+        ProcessSensors(input, system, {}).sync_status,
+        SyncStatus::kReady);
     ASSERT_TRUE(system.AddLidar(test::Scan(101)));
     ASSERT_TRUE(system.AddImu(StationaryImu(101.0625)));
     ASSERT_TRUE(system.AddImu(StationaryImu(101.125)));
-    ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+    ASSERT_EQ(
+        ProcessSensors(input, system, {}).sync_status,
+        SyncStatus::kReady);
     ASSERT_TRUE(system.AddImu(StationaryImu(101.25)));
 
     // Queue a scan without a sensor notification to isolate propagation.
@@ -111,13 +115,15 @@ class ProcessingTest : public testing::Test {
     Signal published;
     double timestamp = 0;
     ProcessingCallbacks callbacks;
-    callbacks.publish_imu = [&](const PropagationResult& result) {
+    callbacks.on_imu_propagation = [&](const PropagationResult& result) {
       timestamp = result.timestamp;
       published.Advance();
     };
     ProcessingThread owner(input, system, events, callbacks,
                            use_steady_imu_clock);
-    if (!use_steady_imu_clock) events.Notify(ProcessingEvent::kImu);
+    if (!use_steady_imu_clock) {
+      events.Notify(ProcessingEvent::kImuPropagationDue);
+    }
 
     ASSERT_TRUE(published.WaitFor(1));
     events.Stop();
@@ -141,22 +147,22 @@ TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
   ProcessingEvents events;
   SensorDispatcher input(options_.sensor_buffer, false,
                          MakeMeasurementCallback(system),
-                         [&] { events.Notify(ProcessingEvent::kSensor); });
+                         [&] { events.Notify(ProcessingEvent::kSensorReady); });
   ASSERT_TRUE(system.AddLidar(test::Scan(100)));
   ASSERT_TRUE(system.AddImu(StationaryImu(100.0625)));
   ASSERT_TRUE(system.AddImu(StationaryImu(100.125)));
-  ASSERT_EQ(ProcessSensors(input, system, {}).status, SyncStatus::kReady);
+  ASSERT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
 
   Signal started_update;
   Signal release_update;
   Signal published_imu;
   double timestamp = 0;
   ProcessingCallbacks callbacks;
-  callbacks.result = [&](const auto&, const auto&, double) {
+  callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
     started_update.Advance();
     EXPECT_TRUE(release_update.WaitFor(1));
   };
-  callbacks.publish_imu = [&](const auto& result) {
+  callbacks.on_imu_propagation = [&](const auto& result) {
     timestamp = result.timestamp;
     published_imu.Advance();
   };
@@ -167,7 +173,7 @@ TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
   ProcessingThread owner(input, system, events, callbacks);
   ASSERT_TRUE(started_update.WaitFor(1));
   const bool accepted = input.Add(StationaryImu(101.25));
-  events.Notify(ProcessingEvent::kImu);
+  events.Notify(ProcessingEvent::kImuPropagationDue);
   release_update.Advance();
   ASSERT_TRUE(accepted);
   ASSERT_TRUE(published_imu.WaitFor(1));
@@ -186,11 +192,13 @@ TEST_F(ProcessingTest,
                          MakeMeasurementCallback(system));
   Signal updates;
   ProcessingCallbacks callbacks;
-  callbacks.result = [&](const auto&, const auto&, double) { updates.Advance(); };
+  callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
+    updates.Advance();
+  };
   for (int scan = 0; scan < 40; ++scan) {
     ASSERT_TRUE(input.Add(test::Scan(100 + scan * 0.05)));
   }
-  events.Notify(ProcessingEvent::kSensor);
+  events.Notify(ProcessingEvent::kSensorReady);
   ProcessingThread owner(input, system, events, callbacks);
   ASSERT_TRUE(updates.WaitFor(40));
 
@@ -207,7 +215,7 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
   ProcessingEvents events;
   Signal committed;
   LivoSystem system(options_,
-                    [&] { events.Notify(ProcessingEvent::kBackend); });
+                    [&] { events.Notify(ProcessingEvent::kBackendReady); });
   system.SetOnlineSubmapDeltaCallback([&](const auto& delta) {
     if (delta.keyframe) committed.Advance();
   });
@@ -221,7 +229,7 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
   ASSERT_TRUE(input.Add(test::Scan(102)));
   std::size_t frontend_updates = 0;
   ProcessingCallbacks callbacks;
-  callbacks.result = [&](const auto&, const auto&, double) {
+  callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
     ++frontend_updates;
   };
   ProcessingThread owner(input, system, events, callbacks);
@@ -235,10 +243,12 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 1u);
   ASSERT_TRUE(input.HasPending());
 
-  EXPECT_EQ(ProcessSensors(input, system, callbacks.result).status,
-            SyncStatus::kReady);
-  EXPECT_EQ(ProcessSensors(input, system, callbacks.result).status,
-            SyncStatus::kReady);
+  EXPECT_EQ(
+      ProcessSensors(input, system, callbacks.on_frontend_result).sync_status,
+      SyncStatus::kReady);
+  EXPECT_EQ(
+      ProcessSensors(input, system, callbacks.on_frontend_result).sync_status,
+      SyncStatus::kReady);
   EXPECT_EQ(frontend_updates, 2u);
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
   EXPECT_FALSE(input.HasPending());
@@ -250,7 +260,7 @@ TEST_F(ProcessingTest, AppliesBackendCommitBeforeDispatchWhenBothReady) {
   ProcessingEvents events;
   Signal backend_ready;
   LivoSystem system(options_, [&] {
-    events.Notify(ProcessingEvent::kBackend);
+    events.Notify(ProcessingEvent::kBackendReady);
     backend_ready.Advance();
   });
   std::size_t first_commits = 0;
@@ -272,7 +282,7 @@ TEST_F(ProcessingTest, AppliesBackendCommitBeforeDispatchWhenBothReady) {
         admitted.Advance();
         return accepted;
       },
-      [&] { events.Notify(ProcessingEvent::kSensor); });
+      [&] { events.Notify(ProcessingEvent::kSensorReady); });
   ASSERT_TRUE(input.Add(test::Scan(101)));
   const ProcessingCallbacks callbacks;
   ProcessingThread owner(input, system, events, callbacks);
@@ -294,7 +304,7 @@ TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {
   Signal output_polls;
   std::size_t frontend_updates = 0;
   ProcessingCallbacks callbacks;
-  callbacks.result = [&](const auto&, const auto&, double) {
+  callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
     ++frontend_updates;
   };
   callbacks.poll_outputs = [&] { output_polls.Advance(); };
@@ -321,7 +331,7 @@ TEST_F(ProcessingTest, CallbackFailureWakesOwnerWithoutAQueuedSample) {
   ProcessingEvents events;
   SensorDispatcher input(options_.sensor_buffer, false,
                          MakeMeasurementCallback(system),
-                         [&] { events.Notify(ProcessingEvent::kSensor); });
+                         [&] { events.Notify(ProcessingEvent::kSensorReady); });
   const ProcessingCallbacks callbacks;
   ProcessingThread owner(input, system, events, callbacks);
   input.Fail(std::make_exception_ptr(std::runtime_error("callback failed")));

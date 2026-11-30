@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_FRONTEND_IMAGE_OPTIONS_H_
-#define LIVO_ATLAS_FRONTEND_IMAGE_OPTIONS_H_
+#ifndef LIVO_ATLAS_FRONTEND_VISION_IMAGE_OPTIONS_H_
+#define LIVO_ATLAS_FRONTEND_VISION_IMAGE_OPTIONS_H_
 
 #include <string>
 
@@ -12,4 +12,4 @@ std::string ValidateImageOptions(const CameraConfig& camera,
                                  const VisualOptions& visual);
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_FRONTEND_IMAGE_OPTIONS_H_
+#endif  // LIVO_ATLAS_FRONTEND_VISION_IMAGE_OPTIONS_H_

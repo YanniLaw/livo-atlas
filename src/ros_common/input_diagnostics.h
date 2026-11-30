@@ -15,12 +15,12 @@
 namespace livo_atlas::ros_detail {
 
 template <typename Sample, typename Converter>
-void ConvertAndEnqueue(SensorDispatcher& input, Sensor sensor,
+void ConvertAndEnqueue(SensorDispatcher& dispatcher, Sensor sensor,
                        Converter convert) {
   constexpr const char* kStages[] = {"lidar_conversion", "imu_conversion",
                                      "image_conversion"};
-  input.RecordReceived(sensor);
-  const auto start = StartTiming(input.stage_timing());
+  dispatcher.RecordReceived(sensor);
+  const auto start = StartTiming(dispatcher.stage_timing());
   Sample sample;
   std::string error;
   try {
@@ -28,16 +28,16 @@ void ConvertAndEnqueue(SensorDispatcher& input, Sensor sensor,
   } catch (const std::invalid_argument& invalid) {
     error = invalid.what();
   }
-  const auto converted = StartTiming(input.stage_timing());
+  const auto conversion_end = StartTiming(dispatcher.stage_timing());
   if (!error.empty()) {
-    input.RecordConversionRejection(sensor);
+    dispatcher.RecordConversionRejection(sensor);
     LOG(WARNING) << error;
   } else {
-    input.Add(std::move(sample));
+    dispatcher.Add(std::move(sample));
   }
-  if (input.stage_timing()) {
+  if (dispatcher.stage_timing()) {
     LogStageTiming(kStages[static_cast<std::size_t>(sensor)],
-                   converted - start);
+                   conversion_end - start);
   }
 }
 

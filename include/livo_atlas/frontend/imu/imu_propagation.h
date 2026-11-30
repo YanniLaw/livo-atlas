@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_FRONTEND_IMU_PROPAGATION_H_
-#define LIVO_ATLAS_FRONTEND_IMU_PROPAGATION_H_
+#ifndef LIVO_ATLAS_FRONTEND_IMU_IMU_PROPAGATION_H_
+#define LIVO_ATLAS_FRONTEND_IMU_IMU_PROPAGATION_H_
 
 #include "livo_atlas/common/filter_state.h"
 
@@ -10,4 +10,4 @@ void PropagateImu(FilterState* state, double dt, Eigen::Vector3d acceleration,
                   double mean_acceleration_norm);
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_FRONTEND_IMU_PROPAGATION_H_
+#endif  // LIVO_ATLAS_FRONTEND_IMU_IMU_PROPAGATION_H_

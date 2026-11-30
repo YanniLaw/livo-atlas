@@ -20,12 +20,13 @@ using ros_detail::SensorDispatcher;
 
 template <typename Message, typename Sample, typename Converter>
 ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
-                                int depth, SensorDispatcher& input,
+                                int depth, SensorDispatcher& dispatcher,
                                 Sensor sensor, Converter convert) {
   using Event = ros::MessageEvent<const Message>;
   return node.subscribe<Message, const Event&>(
       topic, depth,
-      [&input, sensor, convert, connection = boost::shared_ptr<ros::M_string>(),
+      [&dispatcher, sensor, convert,
+       connection = boost::shared_ptr<ros::M_string>(),
        sequence = std::uint32_t{0}](const Event& event) mutable {
         try {
           const auto& message = *event.getMessage();
@@ -34,15 +35,15 @@ ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
           // Only count forward gaps on the same publisher connection.
           if (header && header == connection && delta > 1 &&
               delta < 0x80000000u) {
-            input.RecordTransportLoss(sensor, delta - 1);
+            dispatcher.RecordTransportLoss(sensor, delta - 1);
           }
           connection = header;
           sequence = message.header.seq;
           ros_detail::ConvertAndEnqueue<Sample>(
-              input, sensor,
+              dispatcher, sensor,
               [&](Sample* sample) { return convert(message, sample); });
         } catch (...) {
-          input.Fail(std::current_exception());
+          dispatcher.Fail(std::current_exception());
           ros::requestShutdown();
         }
       });

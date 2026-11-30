@@ -65,7 +65,7 @@ class SensorDispatcher {
 
   struct Entry {
     Measurement measurement;
-    Clock::time_point enqueued;
+    Clock::time_point enqueue_time;
   };
 
   struct TransportCounters {
@@ -78,8 +78,8 @@ class SensorDispatcher {
     std::size_t pending = 0;
     std::size_t peak = 0;
     std::size_t combined_peak = 0;
-    std::uint64_t overflow = 0;
-    std::uint64_t closed = 0;
+    std::uint64_t overflow_rejected = 0;
+    std::uint64_t closed_rejected = 0;
   };
 
   const bool stage_timing_;

@@ -70,14 +70,14 @@ SyncStatus SynchronizeLivo(double exposure_time, SensorBuffers* buffers,
   if (output.last_lidar_update_time < 0.0) {
     output.last_lidar_update_time = buffers->point_clouds.front().timestamp;
   }
-  const auto& latest_cloud = buffers->point_clouds.back();
-  const double latest_cloud_time =
-      latest_cloud.timestamp + latest_cloud.cloud->back().curvature / 1000.0;
+  const auto& latest_scan = buffers->point_clouds.back();
+  const double latest_scan_end_time =
+      latest_scan.timestamp + latest_scan.cloud->back().curvature / 1000.0;
   if (image_time < output.last_lidar_update_time + 0.00001) {
     buffers->images.pop_front();
     return SyncStatus::kImageDropped;
   }
-  if (image_time > latest_cloud_time ||
+  if (image_time > latest_scan_end_time ||
       image_time > buffers->imu.back().timestamp) {
     return SyncStatus::kWaiting;
   }
@@ -104,15 +104,17 @@ SyncStatus SynchronizeLivo(double exposure_time, SensorBuffers* buffers,
     const auto& scan = buffers->point_clouds.front();
     if (scan.timestamp > image_time) break;
     if (!IsEmpty(scan)) {
-      const double frame_time = scan.timestamp;
-      const float cutoff_ms = (group.lidar_update_time - frame_time) * 1000.0f;
+      const double scan_start_time = scan.timestamp;
+      const float cutoff_ms =
+          (group.lidar_update_time - scan_start_time) * 1000.0f;
       for (auto point : scan.cloud->points) {
         if (point.curvature < cutoff_ms) {
           point.curvature +=
-              (frame_time - output.last_lidar_update_time) * 1000.0f;
+              (scan_start_time - output.last_lidar_update_time) * 1000.0f;
           output.current_cloud->points.push_back(point);
         } else {
-          point.curvature += (frame_time - group.lidar_update_time) * 1000.0f;
+          point.curvature +=
+              (scan_start_time - group.lidar_update_time) * 1000.0f;
           output.next_cloud->points.push_back(point);
         }
       }

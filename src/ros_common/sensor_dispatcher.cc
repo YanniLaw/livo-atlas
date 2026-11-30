@@ -57,37 +57,38 @@ void SensorDispatcher::RecordTransportLoss(Sensor sensor, std::uint64_t count) {
 }
 
 bool SensorDispatcher::Add(Measurement measurement) {
-  const auto id = measurement.index();
+  const auto sensor_index = measurement.index();
   const auto start = StartTiming(stage_timing_);
-  Clock::time_point enqueued;
+  Clock::time_point enqueue_time;
   bool accepted = false;
   {
     const std::lock_guard<std::mutex> lock(mutex_);
-    auto& counters = counters_[id];
+    auto& counters = counters_[sensor_index];
     if (closed_) {
-      ++counters.closed;
+      ++counters.closed_rejected;
       return false;
     }
-    if (counters.pending == limits_[id]) {
+    if (counters.pending == limits_[sensor_index]) {
       std::ostringstream message;
-      message << "ROS sensor input overflow: " << kSensors[id]
-              << " count=" << counters.pending << " limit=" << limits_[id]
+      message << "ROS sensor input overflow: " << kSensors[sensor_index]
+              << " count=" << counters.pending
+              << " limit=" << limits_[sensor_index]
               << " timestamp=" << std::setprecision(17)
               << std::visit([](const auto& m) { return m.timestamp; },
                             measurement);
       failure_ = std::make_exception_ptr(std::overflow_error(message.str()));
       closed_ = true;
-      ++counters.overflow;
+      ++counters.overflow_rejected;
     } else {
-      enqueued = StartTiming(stage_timing_);
-      queue_.push_back({std::move(measurement), enqueued});
+      enqueue_time = StartTiming(stage_timing_);
+      queue_.push_back({std::move(measurement), enqueue_time});
       ++counters.pending;
       counters.peak = std::max(counters.peak, counters.pending);
       accepted = true;
     }
   }
   if (accepted && stage_timing_) {
-    LogStageTiming(kEnqueueStages[id], enqueued - start);
+    LogStageTiming(kEnqueueStages[sensor_index], enqueue_time - start);
   }
   if (on_ready_) on_ready_();
   return accepted;
@@ -139,9 +140,11 @@ SensorDispatcher::DispatchStatus SensorDispatcher::DispatchOne(
     --counters_[entry->measurement.index()].pending;
     queue_.pop_front();
   }
-  const auto id = entry->measurement.index();
-  LogStageTiming(kResidenceStages[id], entry->enqueued);
-  if (!on_measurement_(std::move(entry->measurement))) ++system_rejected_[id];
+  const auto sensor_index = entry->measurement.index();
+  LogStageTiming(kResidenceStages[sensor_index], entry->enqueue_time);
+  if (!on_measurement_(std::move(entry->measurement))) {
+    ++system_rejected_[sensor_index];
+  }
   return DispatchStatus::kDispatched;
 }
 
@@ -184,8 +187,8 @@ void SensorDispatcher::LogSensorStats(const SensorBufferCounts& counts,
               << transport_[i].conversion_rejected.load(
                      std::memory_order_relaxed)
               << " system_rejected=" << system_rejected_[i]
-              << " overflow_rejected=" << queue.overflow
-              << " closed_rejected=" << queue.closed;
+              << " overflow_rejected=" << queue.overflow_rejected
+              << " closed_rejected=" << queue.closed_rejected;
   }
 }
 

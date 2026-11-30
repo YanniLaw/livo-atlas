@@ -185,12 +185,12 @@ void Frontend::AlignGravity() {
   gravity_aligned_ = true;
 }
 
-void Frontend::TransformCloud(const PointCloud::Ptr& input,
-                              PointCloud* output) {
-  PointCloud().swap(*output);
-  output->reserve(input->size());
+void Frontend::TransformLidarCloudToWorld(const PointCloud::Ptr& lidar_cloud,
+                                         PointCloud* world_cloud) {
+  PointCloud().swap(*world_cloud);
+  world_cloud->reserve(lidar_cloud->size());
   const auto& extrinsics = options_.calibration.imu_from_lidar;
-  for (const auto& point : input->points) {
+  for (const auto& point : lidar_cloud->points) {
     Eigen::Vector3d position(point.x, point.y, point.z);
     position = (state_.rot_end *
                     (extrinsics.rotation * position + extrinsics.translation) +
@@ -200,18 +200,19 @@ void Frontend::TransformCloud(const PointCloud::Ptr& input,
     transformed.y = position(1);
     transformed.z = position(2);
     transformed.intensity = point.intensity;
-    output->points.push_back(transformed);
+    world_cloud->points.push_back(transformed);
   }
 }
 
 bool Frontend::ProcessLidar() {
   if (undistorted_->empty()) return false;
   filter_.setInputCloud(undistorted_);
-  filter_.filter(*down_body_);
-  map_->feats_down_body_ = down_body_;
-  TransformCloud(down_body_, down_world_.get());
-  map_->feats_down_world_ = down_world_;
-  map_->feats_down_size_ = down_body_->points.size();
+  filter_.filter(*downsampled_lidar_cloud_);
+  map_->feats_down_body_ = downsampled_lidar_cloud_;
+  TransformLidarCloudToWorld(downsampled_lidar_cloud_,
+                            downsampled_world_cloud_.get());
+  map_->feats_down_world_ = downsampled_world_cloud_;
+  map_->feats_down_size_ = downsampled_lidar_cloud_->points.size();
   if (!map_initialized_) {
     map_initialized_ = true;
     map_->BuildVoxelMap();
@@ -221,7 +222,7 @@ bool Frontend::ProcessLidar() {
   points_ = map_->pv_list_;
 
   PointCloud::Ptr world_lidar(new PointCloud);
-  TransformCloud(down_body_, world_lidar.get());
+  TransformLidarCloudToWorld(downsampled_lidar_cloud_, world_lidar.get());
   const auto& extrinsics = options_.calibration.imu_from_lidar;
   for (std::size_t i = 0; i < world_lidar->points.size(); ++i) {
     const auto& point = world_lidar->points[i];
@@ -239,7 +240,7 @@ bool Frontend::ProcessLidar() {
   if (map_->config_setting_.map_sliding_en) map_->SlideMap();
 
   const PointCloud::Ptr input =
-      options_.dense_cloud ? undistorted_ : down_body_;
+      options_.dense_cloud ? undistorted_ : downsampled_lidar_cloud_;
   PointCloud::Ptr world(new PointCloud(input->size(), 1));
   for (std::size_t i = 0; i < input->size(); ++i) {
     const auto& point = input->points[i];

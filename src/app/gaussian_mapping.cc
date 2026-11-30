@@ -163,17 +163,17 @@ void GaussianMapping::Poll() {
       free_camera_->PublishExpiry(*expiry);
   }
   const auto stats = mapper_->GetRenderStats();
-  if (stats.wait_changes != reported_render_wait_) {
+  if (stats.wait_changes != logged_wait_change_count_) {
     LOG(INFO) << "livo_atlas gaussian joint waiting: reason="
               << stats.wait_reason
               << " map_sequence=" << stats.wait_map_sequence
               << " changes=" << stats.wait_changes;
-    reported_render_wait_ = stats.wait_changes;
+    logged_wait_change_count_ = stats.wait_changes;
   }
   const auto render = mapper_->GetLatestRender();
-  if (render && render->request.job_id != reported_render_job_) {
+  if (render && render->request.job_id != logged_render_job_id_) {
     ReportJointRender(*render);
-    reported_render_job_ = render->request.job_id;
+    logged_render_job_id_ = render->request.job_id;
   }
   if (publication_) publication_->Observe(mapper_->GetRenderSnapshot());
 }
