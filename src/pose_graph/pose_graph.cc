@@ -24,10 +24,12 @@ void Require(bool condition, const char* message) {
 
 }  // namespace
 
-PoseGraph::PoseGraph(const SystemOptions& options)
+PoseGraph::PoseGraph(const SystemOptions& options,
+                     std::function<void()> on_ready)
     : keyframes_(options.exporter.directory / "keyframes",
                  options.frontend.calibration),
       groups_(options.submaps.max_keyframes),
+      on_ready_(std::move(on_ready)),
       stage_timing_(options.stage_timing),
       num_background_threads_(options.num_background_threads),
       thread_pool_(
@@ -225,6 +227,7 @@ void PoseGraph::Publish(ArchiveCommit commit, bool appended_keyframe,
     published_stats_ = stats_;
   }
   condition_.notify_all();
+  if (on_ready_) on_ready_();
 }
 
 ArchiveProgress PoseGraph::TakeProgress() {
@@ -286,12 +289,17 @@ void PoseGraph::RethrowFailure() const {
 }
 
 std::exception_ptr PoseGraph::Cancel(std::exception_ptr error) noexcept {
+  bool first_failure = false;
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!failure_) failure_ = std::move(error);
+    if (!failure_ && error) {
+      failure_ = std::move(error);
+      first_failure = true;
+    }
     error = failure_;
   }
   condition_.notify_all();
+  if (first_failure && on_ready_) on_ready_();
   return error;
 }
 

@@ -52,7 +52,7 @@ class ControlReceipt {
 // write. The worker yields whenever the publication slot is occupied.
 class PoseGraph {
  public:
-  explicit PoseGraph(const SystemOptions& options);
+  PoseGraph(const SystemOptions& options, std::function<void()> on_ready);
   ~PoseGraph();
 
   KeyframeReadView InitialReadView() const;
@@ -118,6 +118,7 @@ class PoseGraph {
   std::unique_ptr<LoopClosureStore> journal_;
   LoopAdmissionOptions options_;
   LoopTaskRunner runner_;
+  const std::function<void()> on_ready_;
   const bool stage_timing_;
   const int num_background_threads_;
   bool standalone_ = false;

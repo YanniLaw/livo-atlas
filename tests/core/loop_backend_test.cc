@@ -9,6 +9,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -137,6 +138,63 @@ class LoopBackendTest : public testing::Test {
   std::unique_ptr<LivoSystem> system_;
 };
 
+
+class BackendWake {
+ public:
+  void Notify() {
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      ++count_;
+    }
+    condition_.notify_one();
+  }
+
+  bool WaitFor(int count) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    return condition_.wait_for(lock, std::chrono::seconds(5),
+                               [&] { return count_ >= count; });
+  }
+
+ private:
+  std::mutex mutex_;
+  std::condition_variable condition_;
+  int count_ = 0;
+};
+
+TEST_F(LoopBackendTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
+  auto wake = std::make_shared<BackendWake>();
+  auto options = options_;
+  options.exporter.directory /= "notifier";
+  system_ =
+      std::make_unique<LivoSystem>(options, [wake] { wake->Notify(); });
+  Enqueue(0, 2);
+
+  for (int count = 1; count <= 2; ++count) {
+    ASSERT_TRUE(wake->WaitFor(count));
+    EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
+    EXPECT_EQ(system_->GetKeyframeReadView().frame_count(),
+              static_cast<std::uint64_t>(count));
+  }
+  system_->Finish();
+  EXPECT_TRUE(system_->IsFinished());
+}
+
+TEST_F(LoopBackendTest, BackendFailureNotifiesWithoutSensorInput) {
+  auto wake = std::make_shared<BackendWake>();
+  auto options = options_;
+  options.exporter.directory /= "notifier";
+  system_ =
+      std::make_unique<LivoSystem>(options, [wake] { wake->Notify(); });
+  const auto pending = system_->GetKeyframeReadView().directory() /
+                       "frames/.pending-0";
+  ASSERT_TRUE(static_cast<bool>(std::ofstream(pending)));
+  Enqueue(0, 1);
+
+  ASSERT_TRUE(wake->WaitFor(1));
+  EXPECT_THROW(system_->Update({}), std::runtime_error);
+  EXPECT_EQ(system_->GetKeyframeReadView().frame_count(), 0u);
+  EXPECT_THROW(system_->Finish(), std::runtime_error);
+}
 TEST_F(LoopBackendTest, LatestOnlyButCompleteMetadata) {
   Gate gate;
   const auto options = loop_test::NearbyOptions();

@@ -103,13 +103,18 @@ bool ExceedsBufferLimit(const std::deque<Sample>& buffer, int max_count,
 }  // namespace
 
 LivoSystem::LivoSystem(SystemOptions options)
+    : LivoSystem(std::move(options), {}) {}
+
+LivoSystem::LivoSystem(SystemOptions options,
+                       BackendReadyCallback on_backend_ready)
     : options_(PrepareSystemOptions(std::move(options))),
       synchronizer_(options_.frontend_mode(), options_.exposure_time),
       frontend_(options_.frontend),
       colorizer_(options_.colorizer),
       keyframe_selector_(options_.frontend_mode(), options_.keyframes),
       pose_graph_(options_.keyframes.enabled
-                      ? std::make_unique<pose_graph::PoseGraph>(options_)
+                      ? std::make_unique<pose_graph::PoseGraph>(
+                            options_, std::move(on_backend_ready))
                       : nullptr),
       writer_(options_.exporter) {
   const auto& pre = options_.preprocess;

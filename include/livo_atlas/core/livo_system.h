@@ -67,6 +67,7 @@ class LivoSystem {
  public:
   using ResultCallback = std::function<void(
       const FrontendResult&, const ColoredCloud::ConstPtr&, double)>;
+  using BackendReadyCallback = std::function<void()>;
   using OnlineSubmapCallback = std::function<void(const OnlineSubmapUpdate&)>;
   using OnlineSubmapDeltaCallback =
       std::function<void(const OnlineSubmapDelta&)>;
@@ -87,6 +88,9 @@ class LivoSystem {
   GeometrySubmap GetGeometrySubmap(std::uint64_t id);
   GeometryCacheStats GetGeometryStats() const;
   explicit LivoSystem(SystemOptions options);
+  // The callback may run on a backend thread. It only wakes the owner and
+  // must return without throwing or accessing this system.
+  LivoSystem(SystemOptions options, BackendReadyCallback on_backend_ready);
   ~LivoSystem();
   LivoSystem(const LivoSystem&) = delete;
   LivoSystem& operator=(const LivoSystem&) = delete;
