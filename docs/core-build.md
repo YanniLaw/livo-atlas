@@ -179,10 +179,11 @@ visual_point 归 mapping，Frame/Feature 归视觉前端；目录不强制对应
 [本轮迁移表](p4-naming-validation.md)。六个指定类型名保留，类型归 `livo_atlas`。
 外部工程应更新实际调用方，不再使用转发头或废弃别名。
 
-共用应用入口读取 `ReadNodeOptions(node)`，创建 `SensorQueue` 和 `LivoSystem`，
-把队列交给 `LivoNode(node, options, queue)`。ROS 执行器接收消息，独立的共用
-处理线程转交测量并调用 `Update()`。应用退出时停止回调和处理线程，排空可处理的
-输入，再调用 `Finish()`。使用 ROS 接入类的调用方按这个构造和调度方式迁移。
+共用应用入口读取 `ReadNodeOptions(node)`，创建 `LivoSystem` 和 `SensorDispatcher`，
+把分发器交给 `LivoNode(node, options, dispatcher)`。ROS 回调转换测量后调用 `Add()`。
+独立处理线程经分发器的回调接纳测量，然后调用 `Update()`。后端就绪事件由处理线程
+直接交给 `LivoSystem::HandleBackendReady()`。应用退出时停止回调和处理线程，排空可处理
+的输入，再调用 `Finish()`。使用 ROS 接入类的下游需要按这个构造和调度方式迁移并重编译。
 
 `CloudColorizer::Process(result)` 返回 `ColoredCloud::ConstPtr`；空指针表示没有有效云，
 非空空云保留原发布节奏。`LivoPublisher` 负责 ROS 消息与 TF；`LivoExporter` 负责文件，
