@@ -25,8 +25,9 @@ void ConstructNode(const std::vector<rclcpp::Parameter>& parameters) {
                     rclcpp::NodeOptions().parameter_overrides(parameters));
   const auto config = ReadNodeOptions(node);
   LivoSystem session(config.livo.system);
-  ros_detail::SensorQueue queue(config.livo.system.sensor_buffer,
-                                config.livo.system.stage_timing);
+  ros_detail::SensorDispatcher queue(
+      config.livo.system.sensor_buffer, config.livo.system.stage_timing,
+      ros_detail::MakeMeasurementCallback(session));
   LivoNode adapter(node, config, queue);
 }
 }  // namespace

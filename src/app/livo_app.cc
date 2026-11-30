@@ -17,7 +17,7 @@
 #include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/trajectory_output.h"
-#include "livo_atlas/ros_common/sensor_queue.h"
+#include "livo_atlas/ros_common/sensor_dispatcher.h"
 #include "ros_common/processing.h"
 #if LIVO_ATLAS_ROS_VERSION == 1
 #include <ros/spinner.h>
@@ -44,13 +44,13 @@ using ros_detail::ProcessingCallbacks;
 using ros_detail::ProcessingEvent;
 using ros_detail::ProcessingEvents;
 using ros_detail::RunProcessing;
-using ros_detail::SensorQueue;
+using ros_detail::SensorDispatcher;
 
 constexpr auto kStopCheckInterval = std::chrono::milliseconds(5);
 constexpr bool kSteadyImuTimer = LIVO_ATLAS_ROS_VERSION == 2;
 
 void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
-               const ShutdownSignal& signal, SensorQueue& queue,
+               const ShutdownSignal& signal, SensorDispatcher& dispatcher,
                LivoSystem& system, ros_integration::LivoNode& ros_node,
                ProcessingEvents& events, std::function<void()> poll_outputs) {
 #if LIVO_ATLAS_ROS_VERSION == 1
@@ -119,7 +119,7 @@ void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
   }
   std::thread processing([&] {
     try {
-      RunProcessing(queue, system, events, callbacks, kSteadyImuTimer);
+      RunProcessing(dispatcher, system, events, callbacks, kSteadyImuTimer);
     } catch (...) {
       events.Stop();
       ros_node.Fail(std::current_exception());
@@ -170,11 +170,13 @@ int RunLivo(int argc, char** argv) {
     const auto parameters = ros_integration::ReadNodeOptions(*node);
     GaussianMapping::ValidateConfig(parameters.livo);
     ProcessingEvents events;
-    SensorQueue queue(parameters.livo.system.sensor_buffer,
-                      parameters.livo.system.stage_timing,
-                      [&] { events.Notify(ProcessingEvent::kSensor); });
     LivoSystem system(parameters.livo.system,
                       [&] { events.Notify(ProcessingEvent::kBackend); });
+    SensorDispatcher dispatcher(
+        parameters.livo.system.sensor_buffer,
+        parameters.livo.system.stage_timing,
+        ros_detail::MakeMeasurementCallback(system),
+        [&] { events.Notify(ProcessingEvent::kSensor); });
     std::function<void()> poll_background_outputs;
     GaussianMapping gaussian(*node, system, parameters.livo);
     // The worker joins before its captured publisher handles are destroyed.
@@ -217,21 +219,21 @@ int RunLivo(int argc, char** argv) {
         gaussian.Poll();
       };
     }
-    ros_integration::LivoNode ros_node(*node, parameters, queue);
+    ros_integration::LivoNode ros_node(*node, parameters, dispatcher);
     const auto log_sensor_stats = [&] {
-      queue.LogSensorStats(system.GetSensorBufferCounts(),
-                           system.GetStartupBufferStats());
+      dispatcher.LogSensorStats(system.GetSensorBufferCounts(),
+                                system.GetStartupBufferStats());
     };
     bool finishing = false;
     try {
-      RunOnline(node, parameters.livo, *shutdown_signal, queue, system,
+      RunOnline(node, parameters.livo, *shutdown_signal, dispatcher, system,
                 ros_node, events, std::move(poll_background_outputs));
-      queue.RethrowFailure();
+      dispatcher.RethrowFailure();
       system.RethrowFailure();
       finishing = true;
       // Withdraw preview output before terminal backend work can block.
       gaussian.StopPreview();
-      ros_detail::DrainSensors(queue, system);
+      ros_detail::DrainSensors(dispatcher, system);
     } catch (...) {
       const auto error = std::current_exception();
       if (!finishing) ros_node.Fail(error);

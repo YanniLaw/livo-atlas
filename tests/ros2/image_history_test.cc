@@ -60,8 +60,9 @@ TEST(Ros2NodeTest, ConfiguresTheActualImagePublisherHistory) {
       const auto options = ReadNodeOptions(*node);
       LivoSystem system(options.livo.system);
       image_history = 0;
-      ros_detail::SensorQueue queue(options.livo.system.sensor_buffer,
-                                    options.livo.system.stage_timing);
+      ros_detail::SensorDispatcher queue(
+          options.livo.system.sensor_buffer, options.livo.system.stage_timing,
+          ros_detail::MakeMeasurementCallback(system));
       LivoNode mapper(*node, options, queue);
       EXPECT_EQ(image_history.load(), static_cast<std::size_t>(depth));
       system.Finish();

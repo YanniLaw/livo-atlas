@@ -11,14 +11,14 @@
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/ros1/livo_publisher.h"
 #include "livo_atlas/ros1/node_options.h"
-#include "livo_atlas/ros_common/sensor_queue.h"
+#include "livo_atlas/ros_common/sensor_dispatcher.h"
 
 namespace livo_atlas::ros1 {
 
 class LivoNode {
  public:
   LivoNode(ros::NodeHandle& node, const NodeOptions& parameters,
-           ros_detail::SensorQueue& sensor_queue);
+           ros_detail::SensorDispatcher& dispatcher);
   ~LivoNode();
   LivoNode(const LivoNode&) = delete;
   LivoNode& operator=(const LivoNode&) = delete;
@@ -33,7 +33,7 @@ class LivoNode {
  private:
   image_transport::ImageTransport transport_;
   LivoPublisher publisher_;
-  ros_detail::SensorQueue& sensor_queue_;
+  ros_detail::SensorDispatcher& dispatcher_;
   const bool stage_timing_;
   std::chrono::steady_clock::time_point last_propagation_;
   // Destroy callback sources before the state they access.

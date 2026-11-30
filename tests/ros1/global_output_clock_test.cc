@@ -152,8 +152,9 @@ TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
   {
     LivoSystem system(parameters.livo.system);
     ros_detail::ProcessingEvents events;
-    ros_detail::SensorQueue queue(
+    ros_detail::SensorDispatcher queue(
         parameters.livo.system.sensor_buffer, parameters.livo.system.stage_timing,
+        ros_detail::MakeMeasurementCallback(system),
         [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
     LivoNode mapper(node_, parameters, queue);
     std::atomic<int> polls{0};
@@ -163,14 +164,14 @@ TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
     ASSERT_TRUE(Wait([&] {
       return odom_sub_.getNumPublishers() && tf_sub_.getNumPublishers();
     }));
-    ASSERT_TRUE(queue.Push(::livo_atlas::test::Scan(100)));
+    ASSERT_TRUE(queue.Add(::livo_atlas::test::Scan(100)));
     ASSERT_TRUE(Wait([&] { return odometry_.size() == 1; }));
     const int before = polls.load();
     EXPECT_TRUE(Wait([&] { return polls.load() >= before + 3; }));
     Drain();
     EXPECT_TRUE(global_.empty());
     SetTime(10);
-    ASSERT_TRUE(queue.Push(::livo_atlas::test::Scan(100.25)));
+    ASSERT_TRUE(queue.Add(::livo_atlas::test::Scan(100.25)));
     ASSERT_TRUE(
         Wait([&] { return global_.size() == 1 && odometry_.size() == 2; }));
     owner.Stop();

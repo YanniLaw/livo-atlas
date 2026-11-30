@@ -269,11 +269,11 @@ if(LIVO_ATLAS_ROS_VERSION STREQUAL "2")
 endif()
 
 livo_atlas_test(livo_system_test tests/core/livo_system_test.cc)
-livo_atlas_test(sensor_queue_test tests/common/sensor_queue_test.cc
-  src/ros_common/sensor_queue.cc src/ros_common/processing.cc)
-target_include_directories(sensor_queue_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
+livo_atlas_test(sensor_dispatcher_test tests/common/sensor_dispatcher_test.cc
+  src/ros_common/sensor_dispatcher.cc src/ros_common/processing.cc)
+target_include_directories(sensor_dispatcher_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 livo_atlas_test(processing_test tests/common/processing_test.cc
-  src/ros_common/sensor_queue.cc src/ros_common/processing.cc)
+  src/ros_common/sensor_dispatcher.cc src/ros_common/processing.cc)
 target_include_directories(processing_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 if(NOT LIVO_ATLAS_ROS_VERSION STREQUAL "1")
   set_tests_properties(processing_test PROPERTIES TIMEOUT 30)

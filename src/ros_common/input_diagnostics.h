@@ -10,12 +10,13 @@
 #include "common/timing.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_system.h"
-#include "livo_atlas/ros_common/sensor_queue.h"
+#include "livo_atlas/ros_common/sensor_dispatcher.h"
 
 namespace livo_atlas::ros_detail {
 
 template <typename Sample, typename Converter>
-void ConvertAndEnqueue(SensorQueue& input, Sensor sensor, Converter convert) {
+void ConvertAndEnqueue(SensorDispatcher& input, Sensor sensor,
+                       Converter convert) {
   constexpr const char* kStages[] = {"lidar_conversion", "imu_conversion",
                                      "image_conversion"};
   input.RecordReceived(sensor);
@@ -32,7 +33,7 @@ void ConvertAndEnqueue(SensorQueue& input, Sensor sensor, Converter convert) {
     input.RecordConversionRejection(sensor);
     LOG(WARNING) << error;
   } else {
-    input.Push(std::move(sample));
+    input.Add(std::move(sample));
   }
   if (input.stage_timing()) {
     LogStageTiming(kStages[static_cast<std::size_t>(sensor)],

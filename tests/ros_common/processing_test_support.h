@@ -28,7 +28,7 @@ LivoSystem::ResultCallback PublishResults(Node& node, LivoSystem& system,
 class ProcessingThread {
  public:
   template <typename Node>
-  ProcessingThread(ros_detail::SensorQueue& queue, LivoSystem& system,
+  ProcessingThread(ros_detail::SensorDispatcher& queue, LivoSystem& system,
                    ros_detail::ProcessingEvents& events, Node& node,
                    bool steady_imu_timer, bool global_output = false,
                    std::function<void()> poll_outputs = {})

@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_ROS_COMMON_SENSOR_QUEUE_H_
-#define LIVO_ATLAS_ROS_COMMON_SENSOR_QUEUE_H_
+#ifndef LIVO_ATLAS_ROS_COMMON_SENSOR_DISPATCHER_H_
+#define LIVO_ATLAS_ROS_COMMON_SENSOR_DISPATCHER_H_
 
 #include <array>
 #include <atomic>
@@ -10,7 +10,6 @@
 #include <exception>
 #include <functional>
 #include <mutex>
-#include <optional>
 #include <variant>
 
 #include "livo_atlas/sensor/lidar_scan.h"
@@ -24,36 +23,39 @@ struct StartupBufferStats;
 
 namespace ros_detail {
 
-// Enumerator values correspond to SensorQueue::Measurement alternatives.
+// Enumerator values correspond to SensorDispatcher::Measurement alternatives.
 enum class Sensor { kLidar, kImu, kImage };
 
-// Subscription callbacks produce owned measurements. One system owner
-// consumes them in enqueue order, including the LiDAR anchors for driver_fix.
-class SensorQueue {
+// Subscription callbacks enqueue owned measurements. One system owner
+// dispatches them in enqueue order, including the LiDAR anchors for driver_fix.
+class SensorDispatcher {
  public:
   using Measurement = std::variant<LidarScan, Imu, TimedImage>;
+  using MeasurementCallback = std::function<bool(Measurement)>;
+  using CapacityCheck = std::function<bool(const Measurement&)>;
+  enum class DispatchStatus { kEmpty, kDeferred, kDispatched };
 
   // on_ready must not throw. It runs after enqueueing or storing the first
   // failure, with the queue lock released.
-  SensorQueue(const SensorBufferOptions& limits, bool stage_timing,
-              std::function<void()> on_ready = {});
+  SensorDispatcher(const SensorBufferOptions& limits, bool stage_timing,
+                   MeasurementCallback on_measurement,
+                   std::function<void()> on_ready = {});
 
   void RecordReceived(Sensor sensor);
   void RecordConversionRejection(Sensor sensor);
   void RecordTransportLoss(Sensor sensor, std::uint64_t count);
   bool stage_timing() const { return stage_timing_; }
-  bool Push(Measurement measurement);
+  bool Add(Measurement measurement);
   void Fail(std::exception_ptr error);
   void RethrowFailure() const;
 
-  // Only the consumer may inspect and remove the front. The view remains
-  // valid until that consumer pops it, including while producers append.
-  const Measurement* Front() const;
-  std::optional<Measurement> TryPop();
+  // Only the owner dispatches. Both callbacks run outside the queue lock and
+  // must not reenter DispatchOne(). A deferred head stays in the queue.
+  DispatchStatus DispatchOne(const CapacityCheck& would_exceed = {});
+  bool HasPending() const;
   void Close();
 
   // Called by the system owner.
-  void RecordSystemAdmission(Sensor sensor, bool accepted);
   void SampleCombinedPeaks(const SensorBufferCounts& counts);
   void LogSensorStats(const SensorBufferCounts& counts,
                       const StartupBufferStats& startup) const;
@@ -81,6 +83,7 @@ class SensorQueue {
   };
 
   const bool stage_timing_;
+  const MeasurementCallback on_measurement_;
   const std::function<void()> on_ready_;
   const std::array<std::size_t, 3> limits_;
   std::array<TransportCounters, 3> transport_;
@@ -95,4 +98,4 @@ class SensorQueue {
 }  // namespace ros_detail
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_ROS_COMMON_SENSOR_QUEUE_H_
+#endif  // LIVO_ATLAS_ROS_COMMON_SENSOR_DISPATCHER_H_

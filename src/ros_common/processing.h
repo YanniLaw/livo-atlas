@@ -7,7 +7,7 @@
 #include <mutex>
 
 #include "livo_atlas/core/livo_system.h"
-#include "livo_atlas/ros_common/sensor_queue.h"
+#include "livo_atlas/ros_common/sensor_dispatcher.h"
 
 namespace livo_atlas::ros_detail {
 
@@ -16,12 +16,15 @@ struct ProcessingStep {
   bool more_work;
 };
 
-// Transfer a bounded batch and perform at most one frontend update.
-ProcessingStep ProcessSensors(SensorQueue& input, LivoSystem& system,
+SensorDispatcher::MeasurementCallback MakeMeasurementCallback(
+    LivoSystem& system);
+
+// Dispatch a bounded batch and perform at most one frontend update.
+ProcessingStep ProcessSensors(SensorDispatcher& input, LivoSystem& system,
                               const LivoSystem::ResultCallback& result);
 
 // Stop the subscription callbacks before draining.
-void DrainSensors(SensorQueue& input, LivoSystem& system);
+void DrainSensors(SensorDispatcher& input, LivoSystem& system);
 
 enum class ProcessingEvent { kSensor, kBackend, kImu };
 
@@ -37,7 +40,7 @@ class ProcessingEvents {
   void Stop();
 
  private:
-  friend void RunProcessing(SensorQueue&, LivoSystem&, ProcessingEvents&,
+  friend void RunProcessing(SensorDispatcher&, LivoSystem&, ProcessingEvents&,
                             const ProcessingCallbacks&, bool);
 
   std::mutex mutex_;
@@ -49,7 +52,7 @@ class ProcessingEvents {
 // Owns the system until Stop or a processing exception. Provide the optional
 // callbacks only for enabled work. With a steady IMU timer disabled,
 // propagation is driven by kImu notifications.
-void RunProcessing(SensorQueue& input, LivoSystem& system,
+void RunProcessing(SensorDispatcher& input, LivoSystem& system,
                    ProcessingEvents& events,
                    const ProcessingCallbacks& callbacks,
                    bool steady_imu_timer);

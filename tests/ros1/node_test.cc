@@ -61,8 +61,9 @@ void VerifyRollbackPipeline(int lidar_type) {
   ros::NodeHandle node;
   auto parameters = Options(lidar_type);
   LivoSystem session(parameters.livo.system);
-  ros_detail::SensorQueue queue(parameters.livo.system.sensor_buffer,
-                               parameters.livo.system.stage_timing);
+  ros_detail::SensorDispatcher queue(
+      parameters.livo.system.sensor_buffer, parameters.livo.system.stage_timing,
+      ros_detail::MakeMeasurementCallback(session));
   LivoNode adapter(node, parameters, queue);
   std::vector<nav_msgs::Odometry> poses;
   std::vector<PointCloud> clouds;
@@ -169,7 +170,9 @@ TEST(Ros1NodeTest, LivoxTransportRejectsBadRollbackWithoutErasingPendingInput) {
 TEST(Ros1NodeTest, ReportsStartupBufferOverflow) {
   const auto options = test::Options(FrontendMode::kLidarInertialVisual);
   LivoSystem session(options);
-  ros_detail::SensorQueue queue(options.sensor_buffer, options.stage_timing);
+  ros_detail::SensorDispatcher queue(
+      options.sensor_buffer, options.stage_timing,
+      ros_detail::MakeMeasurementCallback(session));
   const cv::Mat image(1, 1, CV_8UC3, cv::Scalar(1, 2, 3));
   for (int i = 0; i < 2001; ++i)
     ASSERT_TRUE(session.AddImu(
@@ -195,8 +198,9 @@ TEST(Ros1NodeTest, SubscriptionHandsOffImuToSystemOwner) {
   options.frontend.imu.enabled = true;
   LivoSystem system(options);
   ros_detail::ProcessingEvents events;
-  ros_detail::SensorQueue queue(
+  ros_detail::SensorDispatcher queue(
       options.sensor_buffer, options.stage_timing,
+      ros_detail::MakeMeasurementCallback(system),
       [&] { events.Notify(ros_detail::ProcessingEvent::kSensor); });
   LivoNode adapter(node, parameters, queue);
   auto publisher =
@@ -228,7 +232,9 @@ TEST(Ros1NodeTest, IngressOverflowFailsTheSession) {
   options.frontend.imu.enabled = true;
   options.sensor_buffer.max_imu_samples = 1;
   LivoSystem system(options);
-  ros_detail::SensorQueue queue(options.sensor_buffer, options.stage_timing);
+  ros_detail::SensorDispatcher queue(
+      options.sensor_buffer, options.stage_timing,
+      ros_detail::MakeMeasurementCallback(system));
   LivoNode adapter(node, parameters, queue);
   auto publisher =
       node.advertise<sensor_msgs::Imu>(parameters.livo.imu_topic, 10);
@@ -255,8 +261,9 @@ TEST(Ros1NodeTest, PublishesFromTheInjectedSystem) {
   ros::NodeHandle node;
   auto parameters = Options(kLivox);
   LivoSystem session(parameters.livo.system);
-  ros_detail::SensorQueue queue(parameters.livo.system.sensor_buffer,
-                               parameters.livo.system.stage_timing);
+  ros_detail::SensorDispatcher queue(
+      parameters.livo.system.sensor_buffer, parameters.livo.system.stage_timing,
+      ros_detail::MakeMeasurementCallback(session));
   LivoNode adapter(node, parameters, queue);
   int poses = 0;
   auto sub = node.subscribe<nav_msgs::Odometry>(
@@ -278,8 +285,9 @@ TEST(Ros1NodeTest,
   const auto parameters = Options(kLivox);
   LivoSystem system(parameters.livo.system);
   ros_detail::ProcessingEvents events;
-  ros_detail::SensorQueue queue(parameters.livo.system.sensor_buffer,
-                               parameters.livo.system.stage_timing);
+  ros_detail::SensorDispatcher queue(
+      parameters.livo.system.sensor_buffer, parameters.livo.system.stage_timing,
+      ros_detail::MakeMeasurementCallback(system));
   int calls = 0;
   ros_detail::ProcessingCallbacks callbacks;
   callbacks.poll_outputs = [&] {
@@ -309,9 +317,10 @@ class GlobalNodeTest : public GlobalOutputTest {
     parameters.livo.system = PrepareSystemOptions(options);
     parameters.livo.global_output = {true, true, "map"};
     system_ = std::make_unique<LivoSystem>(parameters.livo.system);
-    queue_ = std::make_unique<ros_detail::SensorQueue>(
+    queue_ = std::make_unique<ros_detail::SensorDispatcher>(
         parameters.livo.system.sensor_buffer,
-        parameters.livo.system.stage_timing);
+        parameters.livo.system.stage_timing,
+        ros_detail::MakeMeasurementCallback(*system_));
     mapper_ = std::make_unique<LivoNode>(node_, parameters, *queue_);
     ASSERT_TRUE(Wait([&] {
       return odom_sub_.getNumPublishers() && tf_sub_.getNumPublishers();
@@ -357,7 +366,7 @@ class GlobalNodeTest : public GlobalOutputTest {
 
   std::filesystem::path directory_;
   std::unique_ptr<LivoSystem> system_;
-  std::unique_ptr<ros_detail::SensorQueue> queue_;
+  std::unique_ptr<ros_detail::SensorDispatcher> queue_;
   std::unique_ptr<LivoNode> mapper_;
   int polls_ = 0;
   double pending_shift_ = 0;

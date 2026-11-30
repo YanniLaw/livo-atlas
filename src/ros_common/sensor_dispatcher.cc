@@ -1,4 +1,4 @@
-#include "livo_atlas/ros_common/sensor_queue.h"
+#include "livo_atlas/ros_common/sensor_dispatcher.h"
 
 #include <algorithm>
 #include <iomanip>
@@ -28,28 +28,35 @@ std::array<std::size_t, 3> Buffered(const SensorBufferCounts& counts) {
 
 }  // namespace
 
-SensorQueue::SensorQueue(const SensorBufferOptions& limits, bool stage_timing,
-                         std::function<void()> on_ready)
+SensorDispatcher::SensorDispatcher(
+    const SensorBufferOptions& limits, bool stage_timing,
+    MeasurementCallback on_measurement, std::function<void()> on_ready)
     : stage_timing_(stage_timing),
+      on_measurement_(std::move(on_measurement)),
       on_ready_(std::move(on_ready)),
       limits_{static_cast<std::size_t>(limits.max_lidar_scans),
               static_cast<std::size_t>(limits.max_imu_samples),
-              static_cast<std::size_t>(limits.max_images)} {}
+              static_cast<std::size_t>(limits.max_images)} {
+  if (!on_measurement_) {
+    throw std::invalid_argument(
+        "SensorDispatcher requires a measurement callback");
+  }
+}
 
-void SensorQueue::RecordReceived(Sensor sensor) {
+void SensorDispatcher::RecordReceived(Sensor sensor) {
   transport_[Index(sensor)].received.fetch_add(1, std::memory_order_relaxed);
 }
 
-void SensorQueue::RecordConversionRejection(Sensor sensor) {
+void SensorDispatcher::RecordConversionRejection(Sensor sensor) {
   transport_[Index(sensor)].conversion_rejected.fetch_add(
       1, std::memory_order_relaxed);
 }
 
-void SensorQueue::RecordTransportLoss(Sensor sensor, std::uint64_t count) {
+void SensorDispatcher::RecordTransportLoss(Sensor sensor, std::uint64_t count) {
   transport_[Index(sensor)].lost.fetch_add(count, std::memory_order_relaxed);
 }
 
-bool SensorQueue::Push(Measurement measurement) {
+bool SensorDispatcher::Add(Measurement measurement) {
   const auto id = measurement.index();
   const auto start = StartTiming(stage_timing_);
   Clock::time_point enqueued;
@@ -86,7 +93,7 @@ bool SensorQueue::Push(Measurement measurement) {
   return accepted;
 }
 
-void SensorQueue::Fail(std::exception_ptr error) {
+void SensorDispatcher::Fail(std::exception_ptr error) {
   {
     const std::lock_guard<std::mutex> lock(mutex_);
     if (failure_) return;
@@ -96,42 +103,54 @@ void SensorQueue::Fail(std::exception_ptr error) {
   if (error && on_ready_) on_ready_();
 }
 
-void SensorQueue::RethrowFailure() const {
+void SensorDispatcher::RethrowFailure() const {
   const std::lock_guard<std::mutex> lock(mutex_);
   if (failure_) std::rethrow_exception(failure_);
 }
 
-const SensorQueue::Measurement* SensorQueue::Front() const {
+bool SensorDispatcher::HasPending() const {
   const std::lock_guard<std::mutex> lock(mutex_);
   if (failure_) std::rethrow_exception(failure_);
-  return queue_.empty() ? nullptr : &queue_.front().measurement;
+  return !queue_.empty();
 }
 
-std::optional<SensorQueue::Measurement> SensorQueue::TryPop() {
+SensorDispatcher::DispatchStatus SensorDispatcher::DispatchOne(
+    const CapacityCheck& would_exceed) {
+  bool deferred = false;
+  if (would_exceed) {
+    const Measurement* head;
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (failure_) std::rethrow_exception(failure_);
+      if (queue_.empty()) return DispatchStatus::kEmpty;
+      head = &queue_.front().measurement;
+    }
+    // Producers only append. The sole consumer keeps the head alive.
+    deferred = would_exceed(*head);
+  }
+
   std::optional<Entry> entry;
   {
     const std::lock_guard<std::mutex> lock(mutex_);
     if (failure_) std::rethrow_exception(failure_);
-    if (queue_.empty()) return std::nullopt;
+    if (deferred) return DispatchStatus::kDeferred;
+    if (queue_.empty()) return DispatchStatus::kEmpty;
     entry.emplace(std::move(queue_.front()));
     --counters_[entry->measurement.index()].pending;
     queue_.pop_front();
   }
   const auto id = entry->measurement.index();
   LogStageTiming(kResidenceStages[id], entry->enqueued);
-  return std::move(entry->measurement);
+  if (!on_measurement_(std::move(entry->measurement))) ++system_rejected_[id];
+  return DispatchStatus::kDispatched;
 }
 
-void SensorQueue::Close() {
+void SensorDispatcher::Close() {
   const std::lock_guard<std::mutex> lock(mutex_);
   closed_ = true;
 }
 
-void SensorQueue::RecordSystemAdmission(Sensor sensor, bool accepted) {
-  if (!accepted) ++system_rejected_[Index(sensor)];
-}
-
-void SensorQueue::SampleCombinedPeaks(const SensorBufferCounts& counts) {
+void SensorDispatcher::SampleCombinedPeaks(const SensorBufferCounts& counts) {
   const auto buffered = Buffered(counts);
   const std::lock_guard<std::mutex> lock(mutex_);
   for (std::size_t i = 0; i < counters_.size(); ++i) {
@@ -141,8 +160,8 @@ void SensorQueue::SampleCombinedPeaks(const SensorBufferCounts& counts) {
   }
 }
 
-void SensorQueue::LogSensorStats(const SensorBufferCounts& counts,
-                                 const StartupBufferStats& startup) const {
+void SensorDispatcher::LogSensorStats(const SensorBufferCounts& counts,
+                                      const StartupBufferStats& startup) const {
   const auto buffered = Buffered(counts);
   std::array<QueueCounters, 3> counters;
   {
