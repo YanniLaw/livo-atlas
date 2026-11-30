@@ -28,18 +28,18 @@ LivoSystem::ResultCallback PublishResults(Node& node, LivoSystem& system,
 class ProcessingThread {
  public:
   template <typename Node>
-  ProcessingThread(ros_detail::SensorDispatcher& queue, LivoSystem& system,
+  ProcessingThread(ros_detail::SensorDispatcher& dispatcher, LivoSystem& system,
                    ros_detail::ProcessingEvents& events, Node& node,
-                   bool steady_imu_timer, bool global_output = false,
+                   bool use_steady_imu_clock, bool global_output = false,
                    std::function<void()> poll_outputs = {})
       : events_(events),
-        thread_([&queue, &system, &events, &node, steady_imu_timer,
+        thread_([&dispatcher, &system, &events, &node, use_steady_imu_clock,
                  callbacks = ros_detail::ProcessingCallbacks{
                      PublishResults(node, system, global_output), {},
                      std::move(poll_outputs)}] {
           try {
-            ros_detail::RunProcessing(queue, system, events, callbacks,
-                                      steady_imu_timer);
+            ros_detail::RunProcessing(dispatcher, system, events, callbacks,
+                                      use_steady_imu_clock);
           } catch (...) {
             node.Fail(std::current_exception());
           }

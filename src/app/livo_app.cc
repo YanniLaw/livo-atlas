@@ -47,7 +47,7 @@ using ros_detail::RunProcessing;
 using ros_detail::SensorDispatcher;
 
 constexpr auto kStopCheckInterval = std::chrono::milliseconds(5);
-constexpr bool kSteadyImuTimer = LIVO_ATLAS_ROS_VERSION == 2;
+constexpr bool kUseSteadyImuClock = LIVO_ATLAS_ROS_VERSION == 2;
 
 void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
                const ShutdownSignal& signal, SensorDispatcher& dispatcher,
@@ -119,7 +119,7 @@ void RunOnline(const std::shared_ptr<RosNode>& node, const LivoConfig& config,
   }
   std::thread processing([&] {
     try {
-      RunProcessing(dispatcher, system, events, callbacks, kSteadyImuTimer);
+      RunProcessing(dispatcher, system, events, callbacks, kUseSteadyImuClock);
     } catch (...) {
       events.Stop();
       ros_node.Fail(std::current_exception());

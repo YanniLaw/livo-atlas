@@ -44,15 +44,16 @@ class Signal {
 
 class ProcessingThread {
  public:
-  ProcessingThread(SensorDispatcher& input, LivoSystem& system,
+  ProcessingThread(SensorDispatcher& dispatcher, LivoSystem& system,
                    ProcessingEvents& events,
                    const ProcessingCallbacks& callbacks,
-                   bool steady_imu_timer = false)
+                   bool use_steady_imu_clock = false)
       : events_(events),
         finished_(completion_.get_future()),
-        thread_([this, &input, &system, &callbacks, steady_imu_timer] {
+        thread_([this, &dispatcher, &system, &callbacks, use_steady_imu_clock] {
           try {
-            RunProcessing(input, system, events_, callbacks, steady_imu_timer);
+            RunProcessing(dispatcher, system, events_, callbacks,
+                          use_steady_imu_clock);
             completion_.set_value();
           } catch (...) {
             completion_.set_exception(std::current_exception());
@@ -88,7 +89,7 @@ class ProcessingTest : public testing::Test {
     std::filesystem::remove_all(options_.exporter.directory);
   }
 
-  void ExpectPropagation(bool steady_imu_timer) {
+  void ExpectPropagation(bool use_steady_imu_clock) {
     options_.frontend.imu.enabled = true;
     options_.propagate_imu = true;
     LivoSystem system(options_);
@@ -114,8 +115,9 @@ class ProcessingTest : public testing::Test {
       timestamp = result.timestamp;
       published.Advance();
     };
-    ProcessingThread owner(input, system, events, callbacks, steady_imu_timer);
-    if (!steady_imu_timer) events.Notify(ProcessingEvent::kImu);
+    ProcessingThread owner(input, system, events, callbacks,
+                           use_steady_imu_clock);
+    if (!use_steady_imu_clock) events.Notify(ProcessingEvent::kImu);
 
     ASSERT_TRUE(published.WaitFor(1));
     events.Stop();
@@ -307,11 +309,11 @@ TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {
 }
 
 TEST_F(ProcessingTest, ImuEventPropagatesWithoutConsumingSensors) {
-  ExpectPropagation(/*steady_imu_timer=*/false);
+  ExpectPropagation(/*use_steady_imu_clock=*/false);
 }
 
 TEST_F(ProcessingTest, SteadyImuDeadlinePropagatesWithoutConsumingSensors) {
-  ExpectPropagation(/*steady_imu_timer=*/true);
+  ExpectPropagation(/*use_steady_imu_clock=*/true);
 }
 
 TEST_F(ProcessingTest, CallbackFailureWakesOwnerWithoutAQueuedSample) {

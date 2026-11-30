@@ -20,11 +20,11 @@ SensorDispatcher::MeasurementCallback MakeMeasurementCallback(
     LivoSystem& system);
 
 // Dispatch a bounded batch and perform at most one frontend update.
-ProcessingStep ProcessSensors(SensorDispatcher& input, LivoSystem& system,
-                              const LivoSystem::ResultCallback& result);
+ProcessingStep ProcessSensors(SensorDispatcher& dispatcher, LivoSystem& system,
+                              const LivoSystem::ResultCallback& on_result);
 
 // Stop the subscription callbacks before draining.
-void DrainSensors(SensorDispatcher& input, LivoSystem& system);
+void DrainSensors(SensorDispatcher& dispatcher, LivoSystem& system);
 
 enum class ProcessingEvent { kSensor, kBackend, kImu };
 
@@ -50,12 +50,12 @@ class ProcessingEvents {
 };
 
 // Owns the system until Stop or a processing exception. Provide the optional
-// callbacks only for enabled work. With a steady IMU timer disabled,
-// propagation is driven by kImu notifications.
-void RunProcessing(SensorDispatcher& input, LivoSystem& system,
+// callbacks only for enabled work. The steady clock schedules IMU propagation
+// when selected. Otherwise, kImu notifications drive propagation.
+void RunProcessing(SensorDispatcher& dispatcher, LivoSystem& system,
                    ProcessingEvents& events,
                    const ProcessingCallbacks& callbacks,
-                   bool steady_imu_timer);
+                   bool use_steady_imu_clock);
 
 }  // namespace livo_atlas::ros_detail
 
