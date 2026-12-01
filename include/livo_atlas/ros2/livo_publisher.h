@@ -30,7 +30,10 @@ class LivoPublisher {
  public:
   LivoPublisher(rclcpp::Node& node, FrontendMode mode, int image_queue_size = 1,
                 GlobalOutputOptions global_output = {},
-                int path_max_poses = 2000, bool stage_timing = false);
+                bool stage_timing = false);
+  // Catch callers passing the former path limit in place of the timing flag.
+  LivoPublisher(rclcpp::Node&, FrontendMode, int, GlobalOutputOptions, int) =
+      delete;
   ~LivoPublisher();
   LivoPublisher(const LivoPublisher&) = delete;
   LivoPublisher& operator=(const LivoPublisher&) = delete;
@@ -46,7 +49,6 @@ class LivoPublisher {
 
   rclcpp::Node& node_;
   FrontendMode mode_;
-  int path_max_poses_;
   bool stage_timing_;
   GlobalOutputOptions global_output_;
   std::int64_t last_global_stamp_ns_ = 0;

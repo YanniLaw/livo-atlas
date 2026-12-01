@@ -124,8 +124,6 @@ def parse_arguments(arguments=None):
                         help='Override the positive image publication queue depth (node default: 1)')
     parser.add_argument('--stage-timing', action='store_true',
                         help='Enable detailed stage timing in the node')
-    parser.add_argument('--path-max-poses', type=int,
-                        help='Override the positive /path pose limit')
     parser.add_argument('--port', type=int, default=11341)
     parser.add_argument('--gdb', action='store_true', help='Capture a stack trace on shutdown faults')
     parser.add_argument('--semantic-output', action='store_true',
@@ -175,8 +173,6 @@ def parse_arguments(arguments=None):
         args.submap_mode = 'online' if (args.geometry_submaps or args.loop_closure or args.global_output or args.gaussian_socket) else 'keyframe_groups'
     if args.image_queue_size is not None and args.image_queue_size <= 0:
         parser.error('--image-queue-size must be positive')
-    if args.path_max_poses is not None and args.path_max_poses <= 0:
-        parser.error('--path-max-poses must be positive')
     if args.submap_mode == 'online':
         args.save_submaps = True
     if args.save_submaps:
@@ -332,8 +328,6 @@ def main():
             run(['rosparam', 'set', '/publish/image_queue_size', str(args.image_queue_size)])
         if args.stage_timing:
             run(['rosparam', 'set', '/diagnostics/stage_timing', 'true'])
-        if args.path_max_poses is not None:
-            run(['rosparam', 'set', '/publish/path/max_poses', str(args.path_max_poses)])
         if args.save_products:
             for key, value in [('pcd_save/pcd_save_en', 'true'),
                                ('pcd_save/colmap_output_en', 'true'),
@@ -694,8 +688,6 @@ def main():
         errors = [line for line in log.splitlines()
                   if '[ERROR]' in line or 'Assertion' in line
                   or glog_severity(line) in ('E', 'F')]
-        if args.path_max_poses is not None and path_max_poses != args.path_max_poses:
-            errors.append(f'Node reported /path limit {path_max_poses}, expected {args.path_max_poses}')
         if path_max_poses is not None:
             expected_path_size = min(published_updates['lio'], path_max_poses)
             if path_size != expected_path_size:

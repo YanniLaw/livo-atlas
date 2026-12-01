@@ -88,6 +88,7 @@ class RosParameterReader final : public ParameterReader {
   rclcpp::Node& node_;
 };
 }  // namespace
+
 NodeOptions ReadNodeOptions(rclcpp::Node& node) {
   RosParameterReader reader(node);
   NodeOptions result;
@@ -95,10 +96,7 @@ NodeOptions ReadNodeOptions(rclcpp::Node& node) {
   for (const auto& topic : {result.livo.lidar_topic, result.livo.imu_topic,
                             result.livo.image_topic})
     node.get_node_topics_interface()->resolve_topic_name(topic);
-  result.reliability = reader.String("qos.reliability", result.reliability);
-  if (result.reliability != "best_effort" && result.reliability != "reliable") {
-    throw std::invalid_argument("qos.reliability must be best_effort/reliable");
-  }
   return result;
 }
+
 }  // namespace livo_atlas::ros2

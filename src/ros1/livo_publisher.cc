@@ -15,7 +15,6 @@
 #include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
@@ -23,6 +22,7 @@
 
 #include "livo_atlas/common/so3_math.h"
 #include "ros_common/publication_timing.h"
+#include "ros_common/topic_limits.h"
 
 namespace livo_atlas {
 namespace ros1 {
@@ -106,18 +106,14 @@ geometry_msgs::Pose Pose(const FilterState& state,
 
 LivoPublisher::LivoPublisher(FrontendMode mode, int image_queue_size,
                              GlobalOutputOptions global_output,
-                             int path_max_poses, bool stage_timing)
+                             bool stage_timing)
     : mode_(mode),
       image_queue_size_(image_queue_size),
-      path_max_poses_(path_max_poses),
       stage_timing_(stage_timing),
       global_output_(std::move(global_output)) {
   ValidateGlobalOutputOptions(global_output_);
   if (image_queue_size <= 0)
     throw std::invalid_argument("Image queue size must be positive");
-  if (path_max_poses <= 0) {
-    throw std::invalid_argument("Path pose limit must be positive");
-  }
 }
 
 void LivoPublisher::Initialize(ros::NodeHandle& node,
@@ -264,7 +260,7 @@ void LivoPublisher::Publish(const FrontendResult& result,
   pose.pose = odometry.pose.pose;
   pose.header.stamp = ros::Time::now();
   pose.header.frame_id = "camera_init";
-  if (path_.poses.size() == static_cast<std::size_t>(path_max_poses_)) {
+  if (path_.poses.size() == ros_detail::kMaxPathPoses) {
     path_.poses.erase(path_.poses.begin());
   }
   path_.poses.push_back(pose);

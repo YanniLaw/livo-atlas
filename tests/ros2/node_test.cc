@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -112,6 +113,50 @@ TEST(Ros2NodeTest, BackgroundOutputFailureShutsDownItsContext) {
   EXPECT_FALSE(system.IsFinished());
 }
 
+TEST(Ros2NodeTest, UsesFixedSensorQosWithLegacyParameterOverrides) {
+  const auto id = std::chrono::steady_clock::now().time_since_epoch().count();
+  const auto directory = std::filesystem::temp_directory_path() /
+                         ("sensor_qos_" + std::to_string(id));
+  auto params = test::Parameters(directory.string());
+  params.emplace_back("qos.lidar_depth", 1);
+  params.emplace_back("qos.imu_depth", 1);
+  params.emplace_back("qos.image_depth", 1);
+  params.emplace_back("qos.reliability", "reliable");
+  params.emplace_back("publish.path.max_poses", 3);
+  auto node = std::make_shared<rclcpp::Node>(
+      "sensor_qos", rclcpp::NodeOptions().parameter_overrides(params));
+  const auto options = ReadNodeOptions(*node);
+  app::LivoNode mapper(node, options);
+  const std::pair<std::string, std::size_t> expected_depths[] = {
+      {options.livo.lidar_topic, 100},
+      {options.livo.imu_topic, 2000},
+      {options.livo.image_topic, 20}};
+  for (const auto& expected : expected_depths) {
+    const auto& topic = expected.first;
+    SCOPED_TRACE(topic);
+    rclcpp::SubscriptionBase::SharedPtr sensor;
+    node->get_node_base_interface()->for_each_callback_group(
+        [&](const rclcpp::CallbackGroup::SharedPtr& group) {
+          if (!sensor) {
+            sensor = group->find_subscription_ptrs_if([&](const auto& sub) {
+              return sub->get_topic_name() == topic;
+            });
+          }
+        });
+    ASSERT_TRUE(sensor);
+    const auto profile = sensor->get_actual_qos().get_rmw_qos_profile();
+    EXPECT_EQ(profile.history, RMW_QOS_POLICY_HISTORY_KEEP_LAST);
+    EXPECT_EQ(profile.depth, expected.second);
+    EXPECT_EQ(profile.reliability, RMW_QOS_POLICY_RELIABILITY_BEST_EFFORT);
+  }
+  for (const auto* key : {"qos.lidar_depth", "qos.imu_depth", "qos.image_depth",
+                          "qos.reliability", "publish.path.max_poses"}) {
+    EXPECT_FALSE(node->has_parameter(key)) << key;
+  }
+  EXPECT_TRUE(mapper.Finish());
+  std::filesystem::remove_all(directory);
+}
+
 TEST(Ros2NodeTest, ActualDdsPublishesLidarPoseCloudAndTransform) {
   auto params = test::Parameters(
       (std::filesystem::temp_directory_path() / "livo_atlas_tests/dds")
@@ -150,19 +195,23 @@ TEST(Ros2NodeTest, ActualDdsPublishesLidarPoseCloudAndTransform) {
           ++transforms;
         }
       });
-  auto pub = peer->create_publisher<livox_ros_driver2::msg::CustomMsg>(
+  auto sensor = peer->create_publisher<livox_ros_driver2::msg::CustomMsg>(
       "/p4_test/lidar", rclcpp::SensorDataQoS());
+  auto replay = peer->create_publisher<livox_ros_driver2::msg::CustomMsg>(
+      "/p4_test/lidar", rclcpp::QoS(10).reliable());
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(peer);
   executor.add_node(node);
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(4);
-  while (pub->get_subscription_count() == 0 &&
+  while ((!sensor->get_subscription_count() ||
+          !replay->get_subscription_count()) &&
          std::chrono::steady_clock::now() < deadline) {
     executor.spin_some();
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  ASSERT_EQ(pub->get_subscription_count(), 1u);
+  ASSERT_EQ(sensor->get_subscription_count(), 1u);
+  ASSERT_EQ(replay->get_subscription_count(), 1u);
   for (int frame = 0; frame < 3; ++frame) {
     livox_ros_driver2::msg::CustomMsg message;
     message.header.stamp = FromSeconds(100 + frame * .25);
@@ -178,7 +227,8 @@ TEST(Ros2NodeTest, ActualDdsPublishesLidarPoseCloudAndTransform) {
       message.points.push_back(q);
     }
     message.point_num = message.points.size();
-    pub->publish(message);
+    const auto& publisher = frame == 0 ? sensor : replay;
+    publisher->publish(message);
     const auto receive_deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while ((poses <= frame || clouds <= frame || transforms <= frame) &&

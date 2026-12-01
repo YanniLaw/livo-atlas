@@ -66,8 +66,8 @@ LiDAR 预处理、同步、前端计算、关键帧写入、位姿提交、ROS �
 `timing_seconds` 保留 LIO 与 VIO 的前端耗时，支持历史日志。比较分位数时固定输入、构建类型、CPU 亲和性、
 OpenMP 和观测话题。 [Noetic 回放工具](../tools/run_baseline.py) · [Humble 回放工具](../tools/run_ros2_baseline.py)
 
-`publish.path.max_poses` 为正整数，默认 2000。`/path` 按发布顺序滚动保留最新位姿，轨迹文件和版本化
-`/keyframe_path` 按各自的配置输出。回放工具可用 `--path-max-poses` 覆盖容量，并在摘要中记录末条消息的位姿数和序列化大小。
+两端的 `/path` 固定保留最近 2000 个已发布位姿，达到上限后按发布顺序淘汰最旧位姿。
+轨迹文件和版本化的 `/keyframe_path` 仍按各自的配置输出。回放摘要记录实际路径长度和序列化大小。
 
 ## 依赖
 
@@ -137,7 +137,7 @@ colcon test-result --verbose
 
 ```bash
 ros2 launch livo_atlas mapping_avia.launch.py \
-  use_sim_time:=true reliability:=reliable output_directory:=/path/to/results/retail
+  use_sim_time:=true output_directory:=/path/to/results/retail
 ```
 
 launch 直接读取既有 `config/avia.yaml` 与 `config/camera_pinhole.yaml`，不维护另一份标定。
@@ -149,10 +149,9 @@ launch 直接读取既有 `config/avia.yaml` 与 `config/camera_pinhole.yaml`，
 整数/浮点标定统一接受。普通配置先校验，话题先解析，随后才创建LivoSystem与输出文件。
 Noetic现在也会拒绝非法协方差/地图/预处理配置和非有限IMU；合法数据维持原结果。
 
-输入 QoS 默认为 best_effort/volatile；IMU、云、图像队列默认 2000/100/20。
-回放 bag 时使用 launch 的 `reliability:=reliable`，大图像的可靠传输已实测核验。
-直接启动可执行文件时可用 `--ros-args -p qos.reliability:=reliable`，以及
-`qos.imu_depth`、`qos.lidar_depth`、`qos.image_depth`。这些参数控制 DDS 接收队列。
+两端订阅队列的深度固定为 LiDAR 100、IMU 2000、图像 20。Humble 传感器订阅使用
+`best_effort` 和 `volatile`，可以接收 best-effort 或 reliable 发布器的数据。大图像在传输拥塞时可能丢帧，
+回放时可降低播放速率，并用节点的接收计数核对 bag。核心内的排队与同步上限由 `sensor_buffer` 设置。
 
 活动发布话题为 `/cloud_registered`、`/cloud_effected`、`/aft_mapped_to_init`、`/path`、
 `/mavros/vision_pose/pose`、`/LIVO2/imu_propagate`、`/planes`、`/rgb_img` 与 TF。
@@ -192,7 +191,7 @@ python3 src/livo-atlas/tools/run_ros2_baseline.py \
 `--save-submaps` 同时启用关键帧及子地图，退出时归档完整数据集；两端使用方式见[子地图说明](submap-dataset.md)。
 两端共用 `publish.image_queue_size` 正整数参数，默认1，适合实时显示。
 需要完整记录时可显式配置32，或在两个回放工具中增加 `--image-queue-size 32`；工具摘要记录生效深度。
-Humble记录器的图像输出观察深度至少为20，并随显式发布深度增大，输入QoS保持原配置。
+Humble 记录器订阅输出图像的队列深度至少为 20，并随显式发布深度增大。
 该历史仍然有界：应用发布返回成功不代表每个观察者都已收到，长时间阻塞仍可能淘汰旧样本。
 640×512 BGR的32张原始像素约30MiB，实际内存还包括序列化、接收队列和其他消息。
 默认值、两端节点启用方式及重读命令见[关键帧数据集](keyframe-dataset.md)。

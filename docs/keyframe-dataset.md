@@ -38,7 +38,7 @@ Humble 将 `config/avia.yaml` 复制为自己的配置文件，加入上述组�
 ```bash
 ros2 launch livo_atlas mapping_avia.launch.py \
   config:=/absolute/path/to/avia-keyframes.yaml \
-  use_sim_time:=true reliability:=reliable \
+  use_sim_time:=true \
   output_directory:=/absolute/path/to/new-run
 ```
 

@@ -32,7 +32,6 @@ def launch_node(context):
     parameters = {}
     for name in ('backend_config', 'gaussian_config', 'config', 'camera'):
         parameters.update(load_parameters(LaunchConfiguration(name).perform(context)))
-    parameters['qos.reliability'] = LaunchConfiguration('reliability').perform(context)
     parameters['use_sim_time'] = LaunchConfiguration('use_sim_time').perform(context).lower() == 'true'
     directory = LaunchConfiguration('output_directory').perform(context)
     if directory:
@@ -50,7 +49,5 @@ def generate_launch_description():
         DeclareLaunchArgument('camera', default_value=str(share / 'config/camera_pinhole.yaml')),
         DeclareLaunchArgument('use_sim_time', default_value='false', choices=['true', 'false']),
         DeclareLaunchArgument('output_directory', default_value=''),
-        DeclareLaunchArgument('reliability', default_value='best_effort',
-                              choices=['best_effort', 'reliable']),
         OpaqueFunction(function=launch_node),
     ])

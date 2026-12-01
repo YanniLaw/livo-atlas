@@ -11,6 +11,7 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
 #include "ros_common/input_diagnostics.h"
+#include "ros_common/topic_limits.h"
 
 namespace livo_atlas::app {
 namespace {
@@ -59,21 +60,19 @@ void LivoNode::SubscribeSensors() {
   auto& node = *ros_node_;
   const auto& config = options_.livo;
   const auto& options = config.system;
-  const auto& depths = config.subscription_depths;
   transport_.emplace(node);
   publisher_.emplace(options.frontend_mode(), config.image_queue_size,
-                     config.global_output, config.path_max_poses,
-                     options.stage_timing);
+                     config.global_output, options.stage_timing);
   publisher_->Initialize(node, *transport_);
   if (options.lidar_enabled) {
     if (options.preprocess.lidar_type == kLivox) {
       lidar_ = SubscribeSensor<livox_ros_driver::CustomMsg, LidarScan>(
-          node, config.lidar_topic, depths.lidar, system_, diagnostics_,
-          Sensor::kLidar, ConvertLivox);
+          node, config.lidar_topic, ros_detail::kLidarQueueDepth, system_,
+          diagnostics_, Sensor::kLidar, ConvertLivox);
     } else {
       lidar_ = SubscribeSensor<sensor_msgs::PointCloud2, LidarScan>(
-          node, config.lidar_topic, depths.lidar, system_, diagnostics_,
-          Sensor::kLidar,
+          node, config.lidar_topic, ros_detail::kLidarQueueDepth, system_,
+          diagnostics_, Sensor::kLidar,
           [type = options.preprocess.lidar_type,
            offset = config.lidar_time_offset](const auto& message,
                                               LidarScan* scan) {
@@ -83,23 +82,23 @@ void LivoNode::SubscribeSensors() {
   }
   if (options.frontend.imu.enabled) {
     imu_ = SubscribeSensor<sensor_msgs::Imu, Imu>(
-        node, config.imu_topic, depths.imu, system_, diagnostics_, Sensor::kImu,
-        [](const auto& message, Imu* imu) {
+        node, config.imu_topic, ros_detail::kImuQueueDepth, system_,
+        diagnostics_, Sensor::kImu, [](const auto& message, Imu* imu) {
           *imu = ConvertImu(message);
           return std::string{};
         });
   }
   if (options.image_enabled) {
     image_ = SubscribeSensor<sensor_msgs::Image, TimedImage>(
-        node, config.image_topic, depths.image, system_, diagnostics_,
-        Sensor::kImage,
+        node, config.image_topic, ros_detail::kImageQueueDepth, system_,
+        diagnostics_, Sensor::kImage,
         [offset = config.image_time_offset](const auto& message,
                                             TimedImage* image) {
           return ConvertImage(message, offset, image);
         });
   }
   LOG(INFO) << "livo_atlas frontend ready path_max_poses="
-            << config.path_max_poses;
+            << ros_detail::kMaxPathPoses;
 }
 
 void LivoNode::PublishResult(

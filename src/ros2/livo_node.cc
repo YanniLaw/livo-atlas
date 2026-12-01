@@ -1,16 +1,17 @@
 #include "app/livo_node.h"
 
-#include <chrono>
 #include <exception>
 #include <optional>
 #include <string>
 #include <utility>
 
+#include <rclcpp/qos.hpp>
 #include <rclcpp/qos_event.hpp>
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
 #include "ros_common/input_diagnostics.h"
+#include "ros_common/topic_limits.h"
 
 namespace livo_atlas::app {
 namespace {
@@ -36,11 +37,9 @@ void StopOnFailure(LivoSystem& system, rclcpp::Context& context,
 template <typename Message, typename Sample, typename Converter>
 typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
     rclcpp::Node& node, const std::string& topic, int depth,
-    const std::string& reliability, rclcpp::CallbackGroup::SharedPtr group,
-    LivoSystem& system, InputDiagnostics& diagnostics, Sensor sensor,
-    Converter convert) {
-  auto qos = rclcpp::SensorDataQoS().keep_last(depth);
-  if (reliability == "reliable") qos.reliable();
+    rclcpp::CallbackGroup::SharedPtr group, LivoSystem& system,
+    InputDiagnostics& diagnostics, Sensor sensor, Converter convert) {
+  const auto qos = rclcpp::SensorDataQoS().keep_last(depth);
   rclcpp::SubscriptionOptions options;
   options.callback_group = std::move(group);
   options.event_callbacks.message_lost_callback =
@@ -75,23 +74,21 @@ void LivoNode::SubscribeSensors() {
   auto& node = *ros_node_;
   const auto& config = options_.livo;
   const auto& options = config.system;
-  const auto& depths = config.subscription_depths;
   context_ = node.get_node_base_interface()->get_context();
   publisher_.emplace(node, options.frontend_mode(), config.image_queue_size,
-                     config.global_output, config.path_max_poses,
-                     options.stage_timing);
+                     config.global_output, options.stage_timing);
   // Preserve ordering within each subscription while conversions run in parallel.
   constexpr auto kExclusive = rclcpp::CallbackGroupType::MutuallyExclusive;
   if (options.lidar_enabled) {
     lidar_group_ = node.create_callback_group(kExclusive);
     if (options.preprocess.lidar_type == kLivox) {
       livox_ = SubscribeSensor<livox_ros_driver2::msg::CustomMsg, LidarScan>(
-          node, config.lidar_topic, depths.lidar, options_.reliability,
-          lidar_group_, system_, diagnostics_, Sensor::kLidar, ConvertLivox);
+          node, config.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,
+          system_, diagnostics_, Sensor::kLidar, ConvertLivox);
     } else {
       cloud_ = SubscribeSensor<sensor_msgs::msg::PointCloud2, LidarScan>(
-          node, config.lidar_topic, depths.lidar, options_.reliability,
-          lidar_group_, system_, diagnostics_, Sensor::kLidar,
+          node, config.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,
+          system_, diagnostics_, Sensor::kLidar,
           [type = options.preprocess.lidar_type,
            offset = config.lidar_time_offset](const auto& message,
                                               LidarScan* scan) {
@@ -102,7 +99,7 @@ void LivoNode::SubscribeSensors() {
   if (options.frontend.imu.enabled) {
     imu_group_ = node.create_callback_group(kExclusive);
     imu_ = SubscribeSensor<sensor_msgs::msg::Imu, Imu>(
-        node, config.imu_topic, depths.imu, options_.reliability, imu_group_,
+        node, config.imu_topic, ros_detail::kImuQueueDepth, imu_group_,
         system_, diagnostics_, Sensor::kImu, [](const auto& message, Imu* imu) {
           *imu = ConvertImu(message);
           return std::string{};
@@ -111,15 +108,15 @@ void LivoNode::SubscribeSensors() {
   if (options.image_enabled) {
     image_group_ = node.create_callback_group(kExclusive);
     image_ = SubscribeSensor<sensor_msgs::msg::Image, TimedImage>(
-        node, config.image_topic, depths.image, options_.reliability,
-        image_group_, system_, diagnostics_, Sensor::kImage,
+        node, config.image_topic, ros_detail::kImageQueueDepth, image_group_,
+        system_, diagnostics_, Sensor::kImage,
         [offset = config.image_time_offset](const auto& message,
                                             TimedImage* image) {
           return ConvertImage(message, offset, image);
         });
   }
   LOG(INFO) << "livo_atlas frontend ready path_max_poses="
-            << config.path_max_poses;
+            << ros_detail::kMaxPathPoses;
 }
 
 void LivoNode::PublishResult(

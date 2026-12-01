@@ -106,8 +106,6 @@ def parse_arguments(arguments=None):
                         help='Override the positive image publication queue depth (node default: 1)')
     parser.add_argument('--stage-timing', action='store_true',
                         help='Enable detailed stage timing in the node')
-    parser.add_argument('--path-max-poses', type=int,
-                        help='Override the positive /path pose limit')
     parser.add_argument('--domain', type=int, default=74)
     parser.add_argument('--save-products', action='store_true')
     parser.add_argument('--save-keyframes', action='store_true')
@@ -148,8 +146,6 @@ def parse_arguments(arguments=None):
         args.submap_mode = 'online' if (args.geometry_submaps or args.loop_closure or args.global_output or args.gaussian_socket) else 'keyframe_groups'
     if args.image_queue_size is not None and args.image_queue_size <= 0:
         parser.error('--image-queue-size must be positive')
-    if args.path_max_poses is not None and args.path_max_poses <= 0:
-        parser.error('--path-max-poses must be positive')
     if args.submap_mode == 'online':
         args.save_submaps = True
     if args.save_submaps:
@@ -213,7 +209,7 @@ def main():
     parameters.update(load_config(args.config))
     parameters.update(load_config(args.camera))
     parameters.update(gaussian_parameters(args))
-    parameters.update({'use_sim_time': True, 'qos.reliability': 'reliable',
+    parameters.update({'use_sim_time': True,
                        'evo.pose_output_en': True, 'evo.seq_name': 'p4_humble',
                        'output.directory': str(output / 'node-output')})
     image_enabled = parameters.get('common.img_en', 1)
@@ -230,8 +226,6 @@ def main():
         parameters['publish.image_queue_size'] = args.image_queue_size
     if args.stage_timing:
         parameters['diagnostics.stage_timing'] = True
-    if args.path_max_poses is not None:
-        parameters['publish.path.max_poses'] = args.path_max_poses
     image_queue_size = parameters.get('publish.image_queue_size', 1)
     observer_image_depth = max(20, image_queue_size)
     if args.save_keyframes:
@@ -423,7 +417,15 @@ def main():
                                        '\n'.join(read_node_logs(output)))
                 if all(pub.get_subscription_count() >= 1 + (topic in mapper_topics)
                        for topic, pub in publishers.items()):
-                    break
+                    # The mapper and the raw-payload observer request QoS independently.
+                    input_topics = mapper_topics.intersection(publishers)
+                    mapper_reliability = {
+                        topic: endpoint.qos_profile.reliability.short_key
+                        for topic in input_topics
+                        for endpoint in observer.get_subscriptions_info_by_topic(topic)
+                        if endpoint.node_name == 'laserMapping'}
+                    if mapper_reliability.keys() == input_topics:
+                        break
             else:
                 raise TimeoutError('DDS inputs did not discover the required subscribers')
             mapping_affinity = psutil.Process(process.pid).cpu_affinity()
@@ -523,9 +525,6 @@ def main():
             trajectory_path_record(latest_path, stamp_ns)) + '\n')
     publication_issues = output_issues(published_updates['lio'], published_updates['vio'],
                                        dict(outputs), path_size, odometry, path_max_poses)
-    if args.path_max_poses is not None and path_max_poses != args.path_max_poses:
-        publication_issues['path_max_poses'] = dict(expected=args.path_max_poses,
-                                                   observed=path_max_poses)
     if geometry_observation['enabled'] and not geometry_observation['samples']:
         geometry_observation['errors'].append('No geometry map messages received')
     gaussian_observation['errors'] = gaussian_reception_errors(gaussian_observation)
@@ -561,7 +560,9 @@ def main():
                    playback_wall_s=playback_wall_s, input_span_s=input_span_s,
                    requested_cpu_affinity=args.cpu_affinity, mapping_cpu_affinity=mapping_affinity,
                    image_queue_size=image_queue_size, observer_image_depth=observer_image_depth,
-                   input_reliability='reliable', expected_input_counts=dict(expected), observed_counts=dict(received),
+                   replay_publisher_reliability='reliable', input_observer_reliability='reliable',
+                   mapper_input_reliability=mapper_reliability,
+                   expected_input_counts=dict(expected), observed_counts=dict(received),
                    node_input_counts=node_counts, input_count_mismatches=mismatches,
                    node_input_count_mismatches=node_mismatches, input_serialized_payloads_exact=payload_exact,
                    outputs=dict(outputs), trajectory_rows=len(poses), path_size=path_size,
