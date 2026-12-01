@@ -13,7 +13,7 @@
 #include "core/fixtures.h"
 #include "livo_atlas/mapping/map_correction.h"
 #include "mapping/keyframe_fixtures.h"
-#include "pose_graph/loop_backend_fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {
 namespace {
@@ -63,7 +63,7 @@ class CommittedMapCorrectionTest : public testing::Test {
     frame.odom_from_body.rotation = RawRotation();
     if (approximate) frame.odom_from_body.rotation(1, 1) = 1.000045;
     frame.odom_from_body.translation = {1000.0 * id, 0, 0};
-    LoopBackendTestPeer::Append(*system_, std::move(frame));
+    PoseGraphTestPeer::Append(*system_, std::move(frame));
   }
 
   SystemOptions options_;

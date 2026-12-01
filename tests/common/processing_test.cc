@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "core/fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas::ros_detail {
 namespace {
@@ -300,6 +301,35 @@ TEST_F(ProcessingTest, AppliesBackendCommitBeforeDispatchWhenBothReady) {
   EXPECT_NO_THROW(owner.Join());
   EXPECT_TRUE(input_pending_at_commit);
   EXPECT_EQ(first_commits, 1u);
+}
+
+TEST_F(ProcessingTest, LoopCommitWakesIdleOwnerWithoutSensorInput) {
+  options_ = loop_test::OnlineOptions();
+  options_.loop_closure = loop_test::NearbyOptions();
+  ProcessingEvents events;
+  Signal pose_changed;
+  LivoSystem system(options_,
+                    [&] { events.Notify(ProcessingEvent::kBackendReady); });
+  system.SetOnlineSubmapDeltaCallback([&](const auto& delta) {
+    if (!delta.pose_changes.empty()) pose_changed.Advance();
+  });
+
+  const auto cloud = loop_test::DenseCloud();
+  for (std::uint64_t id = 0; id < 4; ++id) {
+    PoseGraphTestPeer::Enqueue(system, loop_test::DenseFrame(id, cloud));
+  }
+  // From here the processing thread has only notifications from the pose graph.
+  const ProcessingCallbacks callbacks;
+  ProcessingThread owner(system, events, callbacks);
+  ASSERT_TRUE(pose_changed.WaitFor(1));
+  events.Stop();
+  ASSERT_TRUE(owner.WaitForExit());
+  owner.Join();
+
+  EXPECT_EQ(system.GetPoseFrontier().version, 1u);
+  EXPECT_FALSE(system.HasPendingInput());
+  system.Finish();
+  EXPECT_EQ(system.GetLoopStats()->accepted, 1u);
 }
 
 TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {

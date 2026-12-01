@@ -1,7 +1,7 @@
 livo_atlas_library(pose_graph
   src/common/task.cc src/common/thread_pool.cc
   src/pose_graph/pose_graph.cc src/pose_graph/online_submap_archive.cc
-  src/pose_graph/loop_commit.cc src/pose_graph/loop_worker.cc
+  src/pose_graph/loop_commit.cc
   src/loop_closure/loop_closure.cc src/loop_closure/loop_query.cc
   src/io/loop_closure_store.cc src/io/loop_admission_io.cc
   src/io/loop_options.cc src/io/loop_diagnostics.cc)

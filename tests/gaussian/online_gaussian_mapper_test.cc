@@ -29,7 +29,7 @@
 #include "gaussian/wire_protocol.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_system.h"
-#include "pose_graph/loop_backend_fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {
 namespace {
@@ -452,21 +452,20 @@ TEST_F(OnlineGaussianMapperTest,
 }
 
 TEST_F(OnlineGaussianMapperTest,
-       BackendFinishDeliversItsFinalPoseBeforeMapperShutdown) {
+       SystemDeliversItsFinalPoseBeforeMapperShutdown) {
   auto options = loop_test::OnlineOptions();
   options.exporter.directory = root_ / "loop-dataset";
+  options.loop_closure = loop_test::NearbyOptions();
   LivoSystem system(options);
-  LoopBackend backend(system, loop_test::NearbyOptions());
   mapper_ = std::make_unique<OnlineGaussianMapper>(
       system, options.frontend.calibration.camera, options_);
   system.SetOnlineSubmapCallback([&](const auto& update) {
-    backend.Observe(update);
     mapper_->Observe(update);
   });
   const auto cloud = loop_test::DenseCloud();
   for (std::uint64_t id = 0; id < 4; ++id)
-    LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud));
-  backend.Finish();
+    PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud));
+  system.Finish();
   ASSERT_GT(system.GetPoseSnapshot()->version, 0u);
   EXPECT_EQ(mapper_->GetStats().pose_version,
             system.GetPoseSnapshot()->version);

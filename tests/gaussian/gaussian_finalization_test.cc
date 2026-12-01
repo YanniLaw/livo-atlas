@@ -20,7 +20,7 @@
 
 #include "gaussian/submap_peer.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
-#include "pose_graph/loop_backend_fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace {
 std::atomic<bool> fail_report_sync{false}, fail_catalog_sync{false};
@@ -144,7 +144,7 @@ class GaussianFinalizationTest : public testing::Test {
     frame.cloud = cloud;
     // Existing test utility commits actual dataset files and core
     // notifications.
-    LoopBackendTestPeer::Append(*system_, std::move(frame));
+    PoseGraphTestPeer::Append(*system_, std::move(frame));
   }
 
   void Correct(bool deform = true, std::uint64_t member = 1,

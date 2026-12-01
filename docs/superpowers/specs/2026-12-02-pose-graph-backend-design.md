@@ -1,5 +1,7 @@
 # 由 PoseGraph 承担异步后端
 
+> 本文记录提交 `84c5189` 的库边界。其中面向旧 SDK 的手动回环交付在后续版本移除。[自动交付设计](2026-12-02-automatic-loop-delivery-design.md)
+
 本次决定取代上一版目录方案中保留 `include/livo_atlas/backend/` 的约定。该目录中的五个文件仅转发声明。删除这些文件，全新安装的 SDK 直接按职责提供公开头。
 
 | 原头文件（位于 `livo_atlas/backend/`） | 新路径（相对于 `livo_atlas/`） |

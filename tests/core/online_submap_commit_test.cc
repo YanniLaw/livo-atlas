@@ -13,7 +13,7 @@
 
 #include "livo_atlas/io/keyframe_store.h"
 #include "mapping/keyframe_fixtures.h"
-#include "pose_graph/loop_backend_fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {
 namespace {
@@ -63,7 +63,7 @@ TEST_F(OnlineSubmapCommitTest, LegacyTailFailurePreservesCommittedData) {
     } else {
       system.SetOnlineSubmapCallback([&](const auto&) { ++notifications; });
     }
-    LoopBackendTestPeer::Append(system, ApproximateFrame(0));
+    PoseGraphTestPeer::Append(system, ApproximateFrame(0));
     PoseUpdate update;
     update.optimized_frame_count = 1;
     update.poses.push_back({0, {}});
@@ -71,7 +71,7 @@ TEST_F(OnlineSubmapCommitTest, LegacyTailFailurePreservesCommittedData) {
     const auto pose_file = directory / "online_submaps/poses/1.yml";
     const auto bytes = ReadBytes(pose_file);
 
-    EXPECT_THROW(LoopBackendTestPeer::Append(system, ApproximateFrame(1)),
+    EXPECT_THROW(PoseGraphTestPeer::Append(system, ApproximateFrame(1)),
                  std::invalid_argument);
     EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 1u);
     EXPECT_EQ(notifications, 2);
@@ -97,7 +97,7 @@ TEST_F(OnlineSubmapCommitTest, DeltasCarryPosesOnlyAtPoseCommits) {
   system.SetOnlineSubmapCallback(
       [&](const auto& update) { full.push_back(update); });
   for (std::uint64_t id = 0; id < 2; ++id) {
-    LoopBackendTestPeer::Append(system, ApproximateFrame(id));
+    PoseGraphTestPeer::Append(system, ApproximateFrame(id));
   }
   system.SealInput();
   const auto previous = system.GetPoseSnapshot();
@@ -148,14 +148,14 @@ TEST_F(OnlineSubmapCommitTest, ProjectedTailContinuesAndReloads) {
   system.SetOnlineSubmapCallback([&](const auto& update) {
     if (update.keyframe) ++delivered;
   });
-  LoopBackendTestPeer::Append(system, ApproximateFrame(0));
+  PoseGraphTestPeer::Append(system, ApproximateFrame(0));
   PoseUpdate update;
   update.optimized_frame_count = 1;
   update.poses.push_back({0, {}});
   update.tail_policy = PoseTailPolicy::kProjectedLastOptimizedAnchor;
   system.ApplyPoseUpdate(update);
 
-  LoopBackendTestPeer::Append(system, ApproximateFrame(1));
+  PoseGraphTestPeer::Append(system, ApproximateFrame(1));
   const auto live = system.GetPoseSnapshot();
   ASSERT_EQ(live->frame_count, 2u);
   EXPECT_EQ(live->tail_policy, PoseTailPolicy::kProjectedLastOptimizedAnchor);
@@ -201,7 +201,7 @@ TEST_F(OnlineSubmapCommitTest, PoseCommitReportsChangesAcrossSubmaps) {
       auto frame = ApproximateFrame(id);
       frame.odom_from_body.rotation.setIdentity();
       frame.odom_from_body.translation.x() = id;
-      LoopBackendTestPeer::Append(system, std::move(frame));
+      PoseGraphTestPeer::Append(system, std::move(frame));
     }
 
     const auto before = system.GetPoseSnapshot();

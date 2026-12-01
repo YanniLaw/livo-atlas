@@ -68,7 +68,6 @@ inline bool RunSystemScenario(FrontendMode mode, bool online = false) {
   std::shared_ptr<const Keyframe> held;
   {
     LivoSystem session(options);
-    session.HandleBackendReady();
     valid &= session.Update({}) == SyncStatus::kWaiting;
     valid &= session.ProcessNext({}) == SyncStatus::kWaiting;
     if (online)

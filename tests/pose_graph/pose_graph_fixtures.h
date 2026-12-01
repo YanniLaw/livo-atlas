@@ -1,39 +1,31 @@
-#ifndef LIVO_ATLAS_TESTS_POSE_GRAPH_LOOP_BACKEND_FIXTURES_H_
-#define LIVO_ATLAS_TESTS_POSE_GRAPH_LOOP_BACKEND_FIXTURES_H_
+#ifndef LIVO_ATLAS_TESTS_POSE_GRAPH_POSE_GRAPH_FIXTURES_H_
+#define LIVO_ATLAS_TESTS_POSE_GRAPH_POSE_GRAPH_FIXTURES_H_
 
 #include <exception>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <utility>
 
 #include "core/fixtures.h"
 #include "livo_atlas/io/online_submap_store.h"
-#include "livo_atlas/pose_graph/loop_backend.h"
+#include "livo_atlas/loop_closure/loop_task.h"
 #include "loop_closure/loop_dataset_fixtures.h"
 
 namespace livo_atlas {
 
 // Test-only access: real committed assets and notifications, with a barrier
 // around the real runner. Production callers cannot replace admission.
-class LoopBackendTestPeer {
+class PoseGraphTestPeer {
  public:
   static void FailCompletedSystem(LivoSystem& system) {
     system.RecordFailure(std::make_exception_ptr(
         std::runtime_error("Terminal backend storage failure")));
   }
 
-  static std::unique_ptr<LoopBackend> Create(LivoSystem& system,
-                                             LoopAdmissionOptions options,
-                                             LoopTaskRunner runner) {
-    return std::unique_ptr<LoopBackend>(
-        new LoopBackend(system, std::move(options), std::move(runner)));
-  }
-
-  static void InstallManaged(LivoSystem& system, LoopAdmissionOptions options,
-                             LoopTaskRunner runner) {
-    system.EnableLoops(options, std::move(runner), nullptr);
-    system.options_.loop_closure = std::move(options);
-  }
+  static void SetLoopRunner(
+      LivoSystem& system,
+      std::function<LoopAdmissionResult(const LoopTask&)> runner);
 
   static void Append(LivoSystem& system, Keyframe frame) {
     Enqueue(system, std::move(frame));
@@ -92,4 +84,4 @@ inline LoopTask CaptureTask(LivoSystem& system, std::uint64_t query_id,
 }  // namespace loop_test
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_TESTS_POSE_GRAPH_LOOP_BACKEND_FIXTURES_H_
+#endif  // LIVO_ATLAS_TESTS_POSE_GRAPH_POSE_GRAPH_FIXTURES_H_

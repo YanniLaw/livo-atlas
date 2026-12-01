@@ -19,7 +19,7 @@
 #include "livo_atlas/mapping/map_correction.h"
 #include "livo_atlas/mapping/pose_snapshot.h"
 #include "livo_atlas/optimization/optimizer.h"
-#include "livo_atlas/pose_graph/loop_backend.h"
+#include "system_scenario.h"
 
 namespace livo_atlas {
 
@@ -150,13 +150,22 @@ int RunInstalledAdmissionConsumer() {
         throw std::runtime_error(
             "Installed geometry worker lost its final state");
 
-      options.loop_closure.reset();
-      options.exporter.directory = directory / "manual";
-      LivoSystem manual_system(options);
-      LoopBackend manual_session(manual_system);
-      manual_session.Finish();
-      if (!manual_system.IsFinished())
-        throw std::runtime_error("Explicit loop session did not finish");
+      options.exporter.directory = directory / "scans";
+      options.keyframes.time_threshold = 0;
+      options.submaps.max_keyframes = 2;
+      LivoSystem mapping(options);
+      for (int i = 0; i < 6; ++i) {
+        if (!mapping.AddLidar(test_data::RuntimeScan(100.0 + 0.25 * i)))
+          throw std::runtime_error("Input scan was rejected");
+        mapping.ProcessAvailable({});
+      }
+      mapping.Finish();
+      const auto stats = mapping.GetLoopStats();
+      if (!stats || stats->submitted == 0 ||
+          stats->completed != stats->submitted ||
+          InspectLoopDataset(options.exporter.directory / "keyframes").status !=
+              LoopRecoveryStatus::kConsistent)
+        throw std::runtime_error("Pose graph did not finish its loop queries");
     }
     std::filesystem::remove_all(directory);
     return 0;

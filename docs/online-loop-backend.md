@@ -67,7 +67,7 @@ worker 使用 `loop_closure.geometry` 指定的独立几何参数，默认体素
 使用 `LivoSystem` 的 SDK 程序链接 `livo_atlas::core`，由它引入 `livo_atlas::pose_graph`。启用在线关键帧和子地图后，把 `LoopAdmissionOptions` 交给 `SystemOptions::loop_closure`。[构建说明](ros-builds.md)
 `SystemOptions::num_background_threads` 设置后台线程数，默认 4。ROS1 和 ROS2 从
 `config/backend.yaml` 读取同名的 `pose_graph.num_background_threads`，可设为 6。
-独立构造的 `LoopBackend` 持有该会话的提交权，沿用 `Observe()`、`Poll()` 和显式 `Finish()`，写入由同一位姿图执行。
+位姿图在查询完成时自动将结果排入串行工作队列。提交新位姿后，就绪回调唤醒系统处理线程。需要消费更新时可订阅子地图回调，回环接纳与提交在没有订阅者时也会进行。旧 SDK 中显式构造 `LoopBackend` 或从 `LoopWorker` 取结果的调用方，应在构造系统前配置回环，并在结束时调用 `LivoSystem::Finish()`。[自动交付设计](superpowers/specs/2026-12-02-automatic-loop-delivery-design.md)
 
 ```cpp
 system_options.loop_closure = LoopAdmissionOptions{};

@@ -1,4 +1,4 @@
-#include "livo_atlas/pose_graph/loop_backend.h"
+#include "pose_graph/pose_graph.h"
 
 #include <gtest/gtest.h>
 
@@ -9,18 +9,27 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/loop_closure/loop_closure.h"
-#include "pose_graph/loop_backend_fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {
+
+void PoseGraphTestPeer::SetLoopRunner(
+    LivoSystem& system,
+    std::function<LoopAdmissionResult(const LoopTask&)> runner) {
+  system.pose_graph_->runner_for_testing_ = std::move(runner);
+}
+
 namespace {
 namespace fs = std::filesystem;
 
@@ -92,11 +101,10 @@ struct ReleaseOnExit {
   ~ReleaseOnExit() { gate.Release(); }
 };
 
-class LoopBackendTest : public testing::Test {
+class PoseGraphIntegrationTest : public testing::Test {
  protected:
   void SetUp() override {
     options_ = loop_test::OnlineOptions();
-    system_ = std::make_unique<LivoSystem>(options_);
     cloud_ = loop_test::DenseCloud();
   }
 
@@ -107,29 +115,18 @@ class LoopBackendTest : public testing::Test {
 
   void Append(std::uint64_t first, std::uint64_t end) {
     Enqueue(first, end);
-    LoopBackendTestPeer::FlushKeyframes(*system_);
+    PoseGraphTestPeer::FlushKeyframes(*system_);
   }
 
   void Enqueue(std::uint64_t first, std::uint64_t end) {
     for (auto id = first; id < end; ++id)
-      LoopBackendTestPeer::Enqueue(*system_, loop_test::DenseFrame(id, cloud_));
+      PoseGraphTestPeer::Enqueue(*system_, loop_test::DenseFrame(id, cloud_));
   }
 
-  void Observe(LoopBackend& backend) {
-    system_->SetOnlineSubmapCallback(
-        [&backend](const auto& update) { backend.Observe(update); });
-  }
-
-  bool Pump(LoopBackend& backend) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    while (!backend.GetStats().completed &&
-           std::chrono::steady_clock::now() < deadline) {
-      EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
-      backend.Poll();
-      std::this_thread::yield();
-    }
-    return backend.GetStats().completed > 0;
+  void Start(LoopAdmissionOptions loop = loop_test::NearbyOptions(),
+             std::function<void()> on_ready = {}) {
+    options_.loop_closure = std::move(loop);
+    system_ = std::make_unique<LivoSystem>(options_, std::move(on_ready));
   }
 
   fs::path Dataset() { return options_.exporter.directory / "keyframes"; }
@@ -138,7 +135,6 @@ class LoopBackendTest : public testing::Test {
   PointCloud::ConstPtr cloud_;
   std::unique_ptr<LivoSystem> system_;
 };
-
 
 class BackendWake {
  public:
@@ -162,7 +158,7 @@ class BackendWake {
   int count_ = 0;
 };
 
-TEST_F(LoopBackendTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
+TEST_F(PoseGraphIntegrationTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
   auto wake = std::make_shared<BackendWake>();
   auto options = options_;
   options.exporter.directory /= "notifier";
@@ -183,7 +179,7 @@ TEST_F(LoopBackendTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
   EXPECT_TRUE(system_->IsFinished());
 }
 
-TEST_F(LoopBackendTest, BackendFailureNotifiesWithoutSensorInput) {
+TEST_F(PoseGraphIntegrationTest, BackendFailureNotifiesWithoutSensorInput) {
   auto wake = std::make_shared<BackendWake>();
   auto options = options_;
   options.exporter.directory /= "notifier";
@@ -202,30 +198,24 @@ TEST_F(LoopBackendTest, BackendFailureNotifiesWithoutSensorInput) {
   EXPECT_THROW(system_->Finish(), std::runtime_error);
 }
 
-TEST_F(LoopBackendTest, LatestOnlyButCompleteMetadata) {
-  Gate gate;
+TEST_F(PoseGraphIntegrationTest, LatestOnlyButCompleteMetadata) {
+  const auto gate = std::make_shared<Gate>();
   const auto options = loop_test::NearbyOptions();
-  auto backend =
-      LoopBackendTestPeer::Create(*system_, options, [&](const auto& task) {
-        gate.Enter(task);
-        return RunLoopTask(task, options);
-      });
-  ReleaseOnExit release{gate};
-  Observe(*backend);
+  Start(options);
+  PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
+    gate->Enter(task);
+    return RunLoopTask(task, options);
+  });
+  ReleaseOnExit release{*gate};
   Append(0, 4);
-  backend->Poll();
-  ASSERT_TRUE(gate.Wait());
-  EXPECT_EQ(gate.frontier(), 4u);
-  for (std::uint64_t id = 4; id < 8; ++id) {
-    Enqueue(id, id + 1);
-    backend->Poll();
-  }
-  gate.Release();
-  ASSERT_TRUE(Pump(*backend));
+  ASSERT_TRUE(gate->Wait());
+  EXPECT_EQ(gate->frontier(), 4u);
+  Enqueue(4, 8);
+  gate->Release();
+  system_->Finish();
   EXPECT_GE(system_->GetPoseSnapshot()->version, 1u);
   EXPECT_EQ(system_->GetPoseSnapshot()->frame_count, 8u);
-  backend->Finish();
-  const auto stats = backend->GetStats();
+  const auto stats = *system_->GetLoopStats();
   EXPECT_EQ(stats.frame_count, 8u);
   EXPECT_EQ(stats.peak_pending, 1u);
   EXPECT_EQ(stats.peak_work_payloads, 1u);
@@ -235,30 +225,17 @@ TEST_F(LoopBackendTest, LatestOnlyButCompleteMetadata) {
       << testing::PrintToString(report.issues);
 }
 
-TEST_F(LoopBackendTest, WaitingPumpAcceptsResult) {
-  LoopBackend backend(*system_, loop_test::NearbyOptions());
-  Observe(backend);
-  Append(0, 4);
-  backend.Poll();
-  ASSERT_TRUE(Pump(backend));
-  EXPECT_EQ(backend.GetStats().accepted, 1u);
-  EXPECT_EQ(system_->GetPoseSnapshot()->version, 1u);
-  backend.Finish();
-}
-
-TEST_F(LoopBackendTest, PoseDeliveryTimingFollowsOwnerCallbacks) {
+TEST_F(PoseGraphIntegrationTest, PoseDeliveryTimingFollowsOwnerCallbacks) {
   for (const bool enabled : {false, true}) {
     auto config = options_;
     config.exporter.directory /= enabled ? "timed" : "untimed";
     config.stage_timing = enabled;
     PoseDeliveryLog log;
+    config.loop_closure = loop_test::NearbyOptions();
+    config.loop_closure->max_loops = 1;
     LivoSystem system(config);
-    auto options = loop_test::NearbyOptions();
-    options.max_loops = 1;
-    LoopBackend backend(system, options);
     bool delivered = false;
     system.SetOnlineSubmapCallback([&](const auto& update) {
-      backend.Observe(update);
       if (!update.pose_changes.empty()) {
         delivered = true;
         // The owner has applied the pose, but has not acknowledged it yet.
@@ -268,67 +245,61 @@ TEST_F(LoopBackendTest, PoseDeliveryTimingFollowsOwnerCallbacks) {
       }
     });
     for (std::uint64_t id = 0; id < 4; ++id)
-      LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
-    backend.Poll();
-    backend.Finish();
+      PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
+    system.Finish();
     ASSERT_TRUE(delivered);
-    ASSERT_EQ(backend.GetStats().accepted, 1u);
+    ASSERT_EQ(system.GetLoopStats()->accepted, 1u);
     // Ordinary keyframe and seal publications must not reuse the timestamp.
     EXPECT_EQ(log.Count("loop_pose_delivery_latency"), enabled ? 1u : 0u);
     EXPECT_EQ(log.Count("loop_pose_publication_wait"), enabled ? 1u : 0u);
   }
 }
 
-TEST_F(LoopBackendTest, RejectedQueriesHaveNoPoseDeliveryTiming) {
+TEST_F(PoseGraphIntegrationTest, RejectedQueriesHaveNoPoseDeliveryTiming) {
   auto config = options_;
   config.exporter.directory /= "rejected";
   config.stage_timing = true;
   PoseDeliveryLog log;
+  config.loop_closure = loop_test::NearbyOptions();
+  config.loop_closure->search.min_submap_gap = 100;
   LivoSystem system(config);
-  auto options = loop_test::NearbyOptions();
-  options.search.min_submap_gap = 100;
-  LoopBackend backend(system, options);
-  system.SetOnlineSubmapCallback(
-      [&](const auto& update) { backend.Observe(update); });
   for (std::uint64_t id = 0; id < 4; ++id)
-    LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
-  backend.Poll();
-  backend.Finish();
-  EXPECT_GT(backend.GetStats().rejected, 0u);
-  EXPECT_EQ(backend.GetStats().accepted, 0u);
+    PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
+  system.Finish();
+  EXPECT_GT(system.GetLoopStats()->rejected, 0u);
+  EXPECT_EQ(system.GetLoopStats()->accepted, 0u);
   EXPECT_EQ(log.Count("loop_pose_delivery_latency"), 0u);
   EXPECT_EQ(log.Count("loop_pose_publication_wait"), 0u);
 }
 
-TEST_F(LoopBackendTest, FailedOwnerCallbackHasNoSuccessfulDeliveryTiming) {
+TEST_F(PoseGraphIntegrationTest,
+       FailedOwnerCallbackHasNoSuccessfulDeliveryTiming) {
   auto config = options_;
   config.exporter.directory /= "failed-delivery";
   config.stage_timing = true;
   PoseDeliveryLog log;
+  config.loop_closure = loop_test::NearbyOptions();
   LivoSystem system(config);
-  LoopBackend backend(system, loop_test::NearbyOptions());
   system.SetOnlineSubmapCallback([&](const auto& update) {
-    backend.Observe(update);
     if (!update.pose_changes.empty())
       throw std::runtime_error("Failed pose delivery");
   });
   for (std::uint64_t id = 0; id < 4; ++id)
-    LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
-  backend.Poll();
-  EXPECT_THROW(backend.Finish(), std::runtime_error);
+    PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
+  EXPECT_THROW(system.Finish(), std::runtime_error);
   EXPECT_EQ(system.GetPoseFrontier().version, 1u);
   EXPECT_EQ(log.Count("loop_pose_delivery_latency"), 0u);
   EXPECT_EQ(log.Count("loop_pose_publication_wait"), 0u);
 }
 
-TEST_F(LoopBackendTest, ExternalPoseUpdatesHaveNoLoopDeliveryTiming) {
+TEST_F(PoseGraphIntegrationTest, ExternalPoseUpdatesHaveNoLoopDeliveryTiming) {
   auto config = options_;
   config.exporter.directory /= "external-pose";
   config.stage_timing = true;
   PoseDeliveryLog log;
   LivoSystem system(config);
   for (std::uint64_t id = 0; id < 4; ++id)
-    LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
+    PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
   const auto poses = system.GetPoseSnapshot();
   PoseUpdate update{poses->version, poses->frame_count, poses->poses};
   for (auto& pose : update.poses) pose.map_from_body.translation.x() += 1;
@@ -339,24 +310,24 @@ TEST_F(LoopBackendTest, ExternalPoseUpdatesHaveNoLoopDeliveryTiming) {
   EXPECT_EQ(log.Count("loop_pose_publication_wait"), 0u);
 }
 
-TEST_F(LoopBackendTest, FullQueueCanDeliverAResultAndSealInput) {
-  Gate gate;
-  ReleaseOnExit release{gate};
+TEST_F(PoseGraphIntegrationTest, FullQueueCanDeliverAResultAndSealInput) {
+  const auto gate = std::make_shared<Gate>();
+  ReleaseOnExit release{*gate};
   auto options = loop_test::NearbyOptions();
   options.max_pending_keyframes = 4;
-  LoopBackendTestPeer::InstallManaged(
-      *system_, options, [&](const auto& task) {
-        gate.Enter(task);
-        return RunLoopTask(task, options);
-      });
+  Start(options);
+  PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
+    gate->Enter(task);
+    return RunLoopTask(task, options);
+  });
   Append(0, 4);
   EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
-  ASSERT_TRUE(gate.Wait());
-  EXPECT_EQ(gate.frontier(), 4u);
+  ASSERT_TRUE(gate->Wait());
+  EXPECT_EQ(gate->frontier(), 4u);
   Enqueue(4, 8);
   EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
   EXPECT_EQ(system_->GetLoopStats()->peak_queued_keyframes, 4u);
-  gate.Release();
+  gate->Release();
   system_->SealInput();
   system_->Finish();
 
@@ -368,18 +339,19 @@ TEST_F(LoopBackendTest, FullQueueCanDeliverAResultAndSealInput) {
       << testing::PrintToString(report.issues);
 }
 
-TEST_F(LoopBackendTest, OverflowPreservesOnlyTheCommittedPrefix) {
-  Gate gate;
-  ReleaseOnExit release{gate};
+TEST_F(PoseGraphIntegrationTest, OverflowPreservesOnlyTheCommittedPrefix) {
+  const auto gate = std::make_shared<Gate>();
+  ReleaseOnExit release{*gate};
   auto options = loop_test::NearbyOptions();
   options.max_pending_keyframes = 4;
-  LoopBackendTestPeer::InstallManaged(*system_, options, [&](const auto& task) {
-    gate.Enter(task);
+  Start(options);
+  PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
+    gate->Enter(task);
     return RunLoopTask(task, options);
   });
   Append(0, 4);
   EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
-  ASSERT_TRUE(gate.Wait());
+  ASSERT_TRUE(gate->Wait());
   Enqueue(4, 8);
   EXPECT_THROW(Enqueue(8, 9), std::overflow_error);
   EXPECT_EQ(system_->GetKeyframeReadView().frame_count(), 4u);
@@ -387,7 +359,7 @@ TEST_F(LoopBackendTest, OverflowPreservesOnlyTheCommittedPrefix) {
   EXPECT_FALSE(fs::exists(Dataset() / "frames/4"));
   EXPECT_FALSE(fs::exists(Dataset() / "frames/8"));
   EXPECT_THROW(system_->Update({}), std::overflow_error);
-  gate.Release();
+  gate->Release();
   EXPECT_THROW(system_->Finish(), std::overflow_error);
 
   const auto report = InspectLoopDataset(Dataset());
@@ -396,15 +368,15 @@ TEST_F(LoopBackendTest, OverflowPreservesOnlyTheCommittedPrefix) {
   EXPECT_EQ(report.committed_version, 0u);
 }
 
-TEST_F(LoopBackendTest, FrontendContinuesWhileArchiveWriterIsBusy) {
+TEST_F(PoseGraphIntegrationTest, FrontendContinuesWhileArchiveWriterIsBusy) {
   const auto gate = std::make_shared<Gate>();
   ReleaseOnExit release{*gate};
   const auto options = loop_test::NearbyOptions();
-  LoopBackendTestPeer::InstallManaged(
-      *system_, options, [gate, options](const auto& task) {
-        gate->Enter(task);
-        return RunLoopTask(task, options);
-      });
+  Start(options);
+  PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
+    gate->Enter(task);
+    return RunLoopTask(task, options);
+  });
   const auto owner = std::this_thread::get_id();
   system_->SetOnlineSubmapCallback([this, owner](const auto& update) {
     EXPECT_EQ(std::this_thread::get_id(), owner);
@@ -432,30 +404,31 @@ TEST_F(LoopBackendTest, FrontendContinuesWhileArchiveWriterIsBusy) {
   EXPECT_THROW(before.ReadTimestamp(4), std::out_of_range);
 }
 
-TEST_F(LoopBackendTest, BackgroundPoolWritesWhileLoopQueryIsBlocked) {
+TEST_F(PoseGraphIntegrationTest, BackgroundPoolWritesWhileLoopQueryIsBlocked) {
   for (const int threads : {4, 6}) {
     SCOPED_TRACE(threads);
     auto config = options_;
     config.exporter.directory /= "threads-" + std::to_string(threads);
     config.num_background_threads = threads;
     const auto gate = std::make_shared<Gate>();
+    const auto loop = loop_test::NearbyOptions();
+    config.loop_closure = loop;
     LivoSystem system(config);
     ReleaseOnExit release{*gate};
-    const auto loop = loop_test::NearbyOptions();
-    LoopBackendTestPeer::InstallManaged(
-        system, loop, [gate, loop](const LoopTask& task) {
+    PoseGraphTestPeer::SetLoopRunner(
+        system, [gate, loop](const LoopTask& task) {
           EXPECT_TRUE(gate->Enter(task))
               << "Archive work did not progress while the loop was blocked";
           return RunLoopTask(task, loop);
         });
     for (std::uint64_t id = 0; id < 4; ++id)
-      LoopBackendTestPeer::Enqueue(system, loop_test::DenseFrame(id, cloud_));
-    LoopBackendTestPeer::FlushKeyframes(system);
+      PoseGraphTestPeer::Enqueue(system, loop_test::DenseFrame(id, cloud_));
+    PoseGraphTestPeer::FlushKeyframes(system);
     ASSERT_TRUE(gate->Wait());
     ASSERT_EQ(gate->frontier(), 4u);
 
     // The loop task holds one pool worker. The serial writer uses another.
-    LoopBackendTestPeer::Append(system, loop_test::DenseFrame(4, cloud_));
+    PoseGraphTestPeer::Append(system, loop_test::DenseFrame(4, cloud_));
     EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 5u);
     EXPECT_NO_THROW(system.SealInput());
     gate->Release();
@@ -467,7 +440,7 @@ TEST_F(LoopBackendTest, BackgroundPoolWritesWhileLoopQueryIsBlocked) {
   }
 }
 
-TEST(LoopBackendOptionsTest, RejectsInvalidThreadCountsBeforeIo) {
+TEST(PoseGraphOptionsTest, RejectsInvalidThreadCountsBeforeIo) {
   EXPECT_EQ(SystemOptions{}.num_background_threads, 4);
   for (const int threads : {0, -1}) {
     auto options = loop_test::OnlineOptions();
@@ -477,17 +450,15 @@ TEST(LoopBackendOptionsTest, RejectsInvalidThreadCountsBeforeIo) {
   }
 }
 
-TEST_F(LoopBackendTest, DetectionOnlyFinishesWithoutPublishingAPoseUpdate) {
+TEST_F(PoseGraphIntegrationTest,
+       DetectionOnlyFinishesWithoutPublishingAPoseUpdate) {
   auto options = loop_test::NearbyOptions();
   options.pose_graph_enabled = false;
-  LoopBackend backend(*system_, options);
-  Observe(backend);
+  Start(options);
   Append(0, 4);
-  backend.Poll();
-  ASSERT_TRUE(Pump(backend));
-  backend.Finish();
+  system_->Finish();
 
-  const auto stats = backend.GetStats();
+  const auto stats = *system_->GetLoopStats();
   EXPECT_GT(stats.detected, 0u);
   EXPECT_EQ(stats.accepted, 0u);
   EXPECT_EQ(stats.completed, stats.detected + stats.rejected);
@@ -498,36 +469,33 @@ TEST_F(LoopBackendTest, DetectionOnlyFinishesWithoutPublishingAPoseUpdate) {
       << testing::PrintToString(report.issues);
 }
 
-TEST_F(LoopBackendTest, CrossedBudgetDoesNotCommit) {
-  Gate gate;
+TEST_F(PoseGraphIntegrationTest, CrossedBudgetDoesNotCommit) {
+  const auto gate = std::make_shared<Gate>();
   auto options = loop_test::NearbyOptions();
   options.max_keyframes = 4;
-  auto backend =
-      LoopBackendTestPeer::Create(*system_, options, [&](const auto& task) {
-        gate.Enter(task);
-        return RunLoopTask(task, options);
-      });
-  ReleaseOnExit release{gate};
-  Observe(*backend);
+  Start(options);
+  PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
+    gate->Enter(task);
+    return RunLoopTask(task, options);
+  });
+  ReleaseOnExit release{*gate};
   Append(0, 4);
-  backend->Poll();
-  ASSERT_TRUE(gate.Wait());
+  ASSERT_TRUE(gate->Wait());
   Enqueue(4, 6);
-  gate.Release();
-  backend->Finish();
+  gate->Release();
+  system_->Finish();
   EXPECT_EQ(system_->GetPoseSnapshot()->version, 0u);
-  EXPECT_EQ(backend->GetStats().submitted, 1u);
-  EXPECT_GE(backend->GetStats().resource_limited, 2u);
+  EXPECT_EQ(system_->GetLoopStats()->submitted, 1u);
+  EXPECT_GE(system_->GetLoopStats()->resource_limited, 2u);
   const auto report = InspectLoopDataset(Dataset());
   EXPECT_EQ(report.status, LoopRecoveryStatus::kConsistent)
       << testing::PrintToString(report.issues);
 }
 
-TEST_F(LoopBackendTest, TrueProposalCommitsBeforeFinalFinish) {
-  LoopBackend backend(*system_, loop_test::NearbyOptions());
+TEST_F(PoseGraphIntegrationTest, FinishDeliversEachCommittedPoseOnce) {
+  Start();
   int notifications = 0;
   system_->SetOnlineSubmapCallback([&](const auto& update) {
-    backend.Observe(update);
     if (!update.pose_changes.empty()) {
       ++notifications;
       EXPECT_TRUE(fs::is_regular_file(
@@ -536,30 +504,19 @@ TEST_F(LoopBackendTest, TrueProposalCommitsBeforeFinalFinish) {
     }
   });
   Append(0, 4);
-  backend.Finish();
-  backend.Finish();
-  EXPECT_GE(backend.GetStats().accepted, 1u);
-  EXPECT_EQ(notifications, backend.GetStats().accepted);
-  EXPECT_EQ(system_->GetPoseSnapshot()->version, backend.GetStats().accepted);
+  system_->Finish();
+  system_->Finish();
+  EXPECT_GE(system_->GetLoopStats()->accepted, 1u);
+  EXPECT_EQ(notifications, system_->GetLoopStats()->accepted);
+  EXPECT_EQ(system_->GetPoseSnapshot()->version,
+            system_->GetLoopStats()->accepted);
   EXPECT_THROW(system_->Update({}), std::logic_error);
   const auto report = InspectLoopDataset(Dataset());
   EXPECT_EQ(report.status, LoopRecoveryStatus::kConsistent)
       << testing::PrintToString(report.issues);
 }
 
-TEST_F(LoopBackendTest, LiveStandaloneBackendOwnsFinalization) {
-  LoopBackend backend(*system_, loop_test::NearbyOptions());
-  Observe(backend);
-  Append(0, 4);
-  EXPECT_THROW(system_->Finish(), std::logic_error);
-  EXPECT_FALSE(system_->IsFinished());
-  backend.Finish();
-  EXPECT_TRUE(system_->IsFinished());
-  EXPECT_GT(backend.GetStats().accepted, 0u);
-  EXPECT_NO_THROW(system_->Finish());
-}
-
-TEST_F(LoopBackendTest, SystemOwnsBackendWithOrWithoutAnObserver) {
+TEST_F(PoseGraphIntegrationTest, SystemCommitsAfterObserverUnsubscribes) {
   auto options = options_;
   options.exporter.directory /= "managed";
   options.loop_closure = loop_test::NearbyOptions();
@@ -571,7 +528,7 @@ TEST_F(LoopBackendTest, SystemOwnsBackendWithOrWithoutAnObserver) {
     if (update.keyframe) ++keyframes;
   });
   for (std::uint64_t id = 0; id < 4; ++id) {
-    LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
+    PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
   }
   EXPECT_EQ(keyframes, 4);
   EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
@@ -588,23 +545,23 @@ TEST_F(LoopBackendTest, SystemOwnsBackendWithOrWithoutAnObserver) {
       << testing::PrintToString(report.issues);
 }
 
-TEST_F(LoopBackendTest, LateBackendFailureInvalidatesCompletion) {
+TEST_F(PoseGraphIntegrationTest, LateBackendFailureInvalidatesCompletion) {
+  Start();
   system_->Finish();
   ASSERT_TRUE(system_->IsFinished());
-  LoopBackendTestPeer::FailCompletedSystem(*system_);
+  PoseGraphTestPeer::FailCompletedSystem(*system_);
   EXPECT_FALSE(system_->IsFinished());
   EXPECT_THROW(system_->Finish(), std::runtime_error);
 }
 
-TEST_F(LoopBackendTest, PostPublicationFailureIsCommittedAndTerminal) {
+TEST_F(PoseGraphIntegrationTest, PostPublicationFailureIsCommittedAndTerminal) {
   for (int variant = 0; variant < 2; ++variant) {
     auto local_options = options_;
     local_options.exporter.directory /= std::to_string(variant);
+    local_options.loop_closure = loop_test::NearbyOptions();
     LivoSystem system(local_options);
-    LoopBackend backend(system, loop_test::NearbyOptions());
     const auto dataset = local_options.exporter.directory / "keyframes";
     system.SetOnlineSubmapCallback([&](const auto& update) {
-      backend.Observe(update);
       if (!update.pose_changes.empty()) {
         if (variant == 0)
           throw std::runtime_error("notification after publication");
@@ -612,19 +569,18 @@ TEST_F(LoopBackendTest, PostPublicationFailureIsCommittedAndTerminal) {
       }
     });
     for (std::uint64_t id = 0; id < 4; ++id)
-      LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
-    backend.Poll();
+      PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
     std::string error;
     try {
-      backend.Finish();
+      system.Finish();
     } catch (const std::exception& e) {
       error = e.what();
     }
     ASSERT_FALSE(error.empty());
     EXPECT_EQ(system.GetPoseSnapshot()->version, 1u);
     if (variant == 1) {
-      EXPECT_EQ(backend.GetStats().accepted, 1u);
-      EXPECT_EQ(backend.GetStats().completed, 1u);
+      EXPECT_EQ(system.GetLoopStats()->accepted, 1u);
+      EXPECT_EQ(system.GetLoopStats()->completed, 1u);
     }
     const auto report = InspectLoopDataset(dataset);
     EXPECT_EQ(report.status, LoopRecoveryStatus::kIncomplete)
@@ -632,8 +588,8 @@ TEST_F(LoopBackendTest, PostPublicationFailureIsCommittedAndTerminal) {
     EXPECT_EQ(report.committed_version, 1u);
     for (int retry = 0; retry < 3; ++retry) {
       try {
-        if (retry == 0) backend.Finish();
-        if (retry == 1) backend.Poll();
+        if (retry == 0) system.Finish();
+        if (retry == 1) system.Update({});
         if (retry == 2) system.SealInput();
         FAIL() << "Failed session continued";
       } catch (const std::exception& e) {
@@ -643,38 +599,25 @@ TEST_F(LoopBackendTest, PostPublicationFailureIsCommittedAndTerminal) {
   }
 }
 
-TEST_F(LoopBackendTest, ExclusivePoseWriterAndObserverFailure) {
-  LoopBackend backend(*system_, loop_test::NearbyOptions());
-  EXPECT_THROW(system_->ApplyPoseUpdate({}), std::logic_error);
-  EXPECT_THROW(LoopBackend(*system_, loop_test::NearbyOptions()),
-               std::logic_error);
-  EXPECT_NO_THROW(backend.Observe({}));
-  EXPECT_THROW(backend.Poll(), std::invalid_argument);
-  EXPECT_THROW(system_->AddLidar(test::Scan(100)), std::invalid_argument);
-  EXPECT_THROW(backend.Finish(), std::invalid_argument);
-}
-
-TEST_F(LoopBackendTest, StandalonePollStopsAfterSystemOverflow) {
-  LoopBackend backend(*system_, loop_test::NearbyOptions());
+TEST_F(PoseGraphIntegrationTest, InputOverflowStopsThePoseGraph) {
+  Start();
   for (int scan = 0; scan < 64; ++scan) {
     ASSERT_TRUE(system_->AddLidar(test::Scan(100)));
   }
   ASSERT_THROW(system_->AddLidar(test::Scan(100)), std::overflow_error);
-  EXPECT_THROW(backend.Poll(), std::overflow_error);
-  EXPECT_THROW(backend.Finish(), std::overflow_error);
+  EXPECT_THROW(system_->Update({}), std::overflow_error);
+  EXPECT_THROW(system_->Finish(), std::overflow_error);
   EXPECT_FALSE(system_->IsFinished());
   EXPECT_TRUE(fs::exists(Dataset() / "loop_closure/failure.yml"));
 }
 
-TEST_F(LoopBackendTest, UnknownWorkerExceptionIsPreserved) {
-  auto backend = LoopBackendTestPeer::Create(
-      *system_, loop_test::NearbyOptions(),
-      [](const auto&) -> LoopAdmissionResult { throw 29; });
-  Observe(*backend);
-  Append(0, 4);
-  backend->Poll();
+TEST_F(PoseGraphIntegrationTest, UnknownWorkerExceptionIsPreserved) {
+  Start();
+  PoseGraphTestPeer::SetLoopRunner(
+      *system_, [](const auto&) -> LoopAdmissionResult { throw 29; });
   try {
-    backend->Finish();
+    Append(0, 4);
+    system_->Finish();
     FAIL();
   } catch (int value) {
     EXPECT_EQ(value, 29);
@@ -685,63 +628,36 @@ TEST_F(LoopBackendTest, UnknownWorkerExceptionIsPreserved) {
   EXPECT_EQ(report.committed_version, 0u);
 }
 
-TEST_F(LoopBackendTest, DestructorNeverCommits) {
-  {
-    LoopBackend backend(*system_, loop_test::NearbyOptions());
-    Observe(backend);
-    Append(0, 4);
-    backend.Poll();
-    system_->SetOnlineSubmapCallback({});
-  }
-  EXPECT_EQ(system_->GetPoseSnapshot()->version, 0u);
-  system_->Finish();
-  EXPECT_THROW(system_->ApplyPoseUpdate({}), std::logic_error);
-  EXPECT_EQ(InspectLoopDataset(Dataset()).status,
-            LoopRecoveryStatus::kIncomplete);
-}
-
-TEST_F(LoopBackendTest, RejectsMalformedRunnerNoiseBeforePreparing) {
+TEST_F(PoseGraphIntegrationTest, RejectsMalformedRunnerNoiseBeforePreparing) {
   const auto options = loop_test::NearbyOptions();
-  auto backend = LoopBackendTestPeer::Create(
-      *system_, options, [options](const auto& task) {
+  Start(options);
+  PoseGraphTestPeer::SetLoopRunner(
+      *system_, [options](const auto& task) {
         auto result = RunLoopTask(task, options);
         if (result.proposal)
           result.proposal->loop.constraint.translation_sigma_m = .3;
         return result;
       });
-  Observe(*backend);
   Append(0, 4);
-  backend->Poll();
-  EXPECT_THROW(backend->Finish(), std::invalid_argument);
+  EXPECT_THROW(system_->Finish(), std::invalid_argument);
   EXPECT_EQ(system_->GetPoseSnapshot()->version, 0u);
   EXPECT_FALSE(fs::exists(Dataset() / "loop_closure/prepared/1.yml"));
 }
 
-TEST_F(LoopBackendTest, MissingObserverCannotProduceACompleteSession) {
-  LoopBackend backend(*system_, loop_test::NearbyOptions());
-  Append(0, 4);
-  EXPECT_THROW(backend.Finish(), std::invalid_argument);
-  EXPECT_THROW(system_->Update({}), std::invalid_argument);
-  EXPECT_EQ(InspectLoopDataset(Dataset()).status,
-            LoopRecoveryStatus::kIncomplete);
-}
-
-TEST_F(LoopBackendTest, PreparationAndPoseWriteFailuresLeaveNoFalseCommit) {
+TEST_F(PoseGraphIntegrationTest,
+       PreparationAndPoseWriteFailuresLeaveNoFalseCommit) {
   for (int variant = 0; variant < 2; ++variant) {
     auto local = options_;
     local.exporter.directory /= "before-pose-" + std::to_string(variant);
+    local.loop_closure = loop_test::NearbyOptions();
     LivoSystem system(local);
-    LoopBackend backend(system, loop_test::NearbyOptions());
-    system.SetOnlineSubmapCallback(
-        [&](const auto& update) { backend.Observe(update); });
     const auto dataset = local.exporter.directory / "keyframes";
     const auto folder = variant == 0 ? dataset / "loop_closure/prepared"
                                      : dataset / "online_submaps/poses";
     fs::create_directory(folder / ".pending-1.yml");
     for (std::uint64_t id = 0; id < 4; ++id)
-      LoopBackendTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
-    backend.Poll();
-    EXPECT_THROW(backend.Finish(), std::exception);
+      PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
+    EXPECT_THROW(system.Finish(), std::exception);
     EXPECT_EQ(system.GetPoseSnapshot()->version, 0u);
     const auto report = InspectLoopDataset(dataset);
     EXPECT_EQ(report.status, LoopRecoveryStatus::kIncomplete)
@@ -752,20 +668,22 @@ TEST_F(LoopBackendTest, PreparationAndPoseWriteFailuresLeaveNoFalseCommit) {
   }
 }
 
-TEST_F(LoopBackendTest, AcceptedLoopBudgetStopsDispatchWithoutStoppingInput) {
+TEST_F(PoseGraphIntegrationTest,
+       AcceptedLoopBudgetStopsDispatchWithoutStoppingInput) {
   auto options = loop_test::NearbyOptions();
   options.max_loops = 1;
-  LoopBackend backend(*system_, options);
-  Observe(backend);
-  Append(0, 4);
-  backend.Poll();
-  ASSERT_TRUE(Pump(backend));
+  auto wake = std::make_shared<BackendWake>();
+  Start(options, [wake] { wake->Notify(); });
+  Enqueue(0, 4);
+  for (int event = 1; system_->GetPoseFrontier().version == 0; ++event) {
+    ASSERT_TRUE(wake->WaitFor(event));
+    system_->Update({});
+  }
   Append(4, 7);
-  backend.Poll();
-  backend.Finish();
-  EXPECT_EQ(backend.GetStats().accepted, 1u);
-  EXPECT_EQ(backend.GetStats().submitted, 1u);
-  EXPECT_EQ(backend.GetStats().frame_count, 7u);
+  system_->Finish();
+  EXPECT_EQ(system_->GetLoopStats()->accepted, 1u);
+  EXPECT_EQ(system_->GetLoopStats()->submitted, 1u);
+  EXPECT_EQ(system_->GetLoopStats()->frame_count, 7u);
   const auto report = InspectLoopDataset(Dataset());
   EXPECT_EQ(report.status, LoopRecoveryStatus::kConsistent)
       << testing::PrintToString(report.issues);

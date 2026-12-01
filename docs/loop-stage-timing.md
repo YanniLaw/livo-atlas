@@ -26,7 +26,7 @@
 | loop_graph_build / loop_solve | 原有 GTSAM 建图和求解计时 |
 | loop_geometry_recheck | 预览位姿生成及新旧回环的几何复核 |
 | loop_query_compute | 注册任务图至最终任务调用完成回调前，包括池内排队 |
-| loop_result_queue_wait | 完成回调进入至串行完成工作项开始，包括独立 LoopBackend 等待 Poll |
+| loop_result_queue_wait | 查询完成回调进入至串行队列开始处理该结果 |
 | loop_result_acceptance | 串行完成工作项中的判定、日志及必要的位姿提交 |
 | archive_publication_wait | 归档发布至 owner 回执，包含交付、回调和回执调度开销 |
 | loop_pose_delivery_latency | 仅已接纳回环：提交查询到线程池之前至 owner 应用位姿并完成回调后的回执 |

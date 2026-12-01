@@ -16,11 +16,12 @@
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/loop_closure_store.h"
 #include "livo_atlas/io/submap_store.h"
+#include "livo_atlas/loop_closure/loop_task.h"
 #include "livo_atlas/mapping/map_correction.h"
-#include "livo_atlas/pose_graph/loop_worker.h"
 #include "pose_graph/work_queue.h"
 
 namespace livo_atlas {
+class PoseGraphTestPeer;
 struct SystemOptions;
 class ThreadPool;
 }  // namespace livo_atlas
@@ -56,11 +57,6 @@ class PoseGraph {
   ~PoseGraph();
 
   KeyframeReadView InitialReadView() const;
-  // An empty runner selects the native dependent candidate tasks.
-  void EnableLoops(LoopAdmissionOptions options, LoopTaskRunner runner,
-                   bool standalone);
-  void PollStandalone();
-  void AbandonStandalone() noexcept;
   void AddKeyframe(std::shared_ptr<const Keyframe> keyframe);
   std::shared_ptr<const ControlReceipt> SealInput();
   std::shared_ptr<const ControlReceipt> ApplyPoseUpdate(PoseUpdate update);
@@ -72,13 +68,14 @@ class PoseGraph {
       const ControlReceipt& receipt) const;
   LoopSessionStats GetStats() const;
   bool Drained() const;
-  void Wait(const ControlReceipt* receipt = nullptr,
-            bool poll_standalone = false);
+  void Wait(const ControlReceipt* receipt = nullptr);
   void RethrowFailure() const;
   std::exception_ptr Cancel(std::exception_ptr error) noexcept;
   void Stop();
 
  private:
+  friend class ::livo_atlas::PoseGraphTestPeer;
+
   struct QueryReport {
     std::shared_ptr<const LoopTaskResult> result;
     LoopDisposition disposition;
@@ -103,9 +100,7 @@ class PoseGraph {
   bool CanDispatchLoopQueryLocked() const;
   void DispatchLoopQuery();
   void RunQuery(std::shared_ptr<LoopTaskResult> payload) noexcept;
-  void DeliverQuery(std::shared_ptr<LoopTaskResult> payload) noexcept;
-  WorkItem MakeLoopCompletionWork(std::shared_ptr<const LoopTaskResult> result,
-                          std::chrono::steady_clock::time_point ready);
+  void EnqueueLoopResult(std::shared_ptr<const LoopTaskResult> result) noexcept;
   void CompleteLoopQuery(std::shared_ptr<const LoopTaskResult> result);
   LoopDisposition ClassifyLoopResult(const LoopTaskResult& result);
   void RecordDisposition(LoopDisposition disposition);
@@ -117,11 +112,10 @@ class PoseGraph {
   std::unique_ptr<OnlineSubmapArchive> online_submap_archive_;
   std::unique_ptr<LoopClosureStore> journal_;
   LoopAdmissionOptions options_;
-  LoopTaskRunner runner_;
+  std::function<LoopAdmissionResult(const LoopTask&)> runner_for_testing_;
   const std::function<void()> on_ready_;
   const bool stage_timing_;
   const int num_background_threads_;
-  bool standalone_ = false;
   bool failure_written_ = false;
 
   std::vector<double> timestamps_;
@@ -141,16 +135,13 @@ class PoseGraph {
   std::condition_variable condition_;
   WorkQueue queue_;
   std::optional<ArchiveCommit> publication_;
-  std::shared_ptr<const LoopTaskResult> standalone_result_;
   std::exception_ptr failure_;
   LoopSessionStats published_stats_;
   std::size_t queued_keyframes_ = 0;
   std::size_t peak_queued_keyframes_ = 0;
-  std::chrono::steady_clock::time_point standalone_ready_, publication_time_;
+  std::chrono::steady_clock::time_point publication_time_;
   // Only an accepted loop publication carries a dispatch time to the owner.
   std::chrono::steady_clock::time_point published_loop_dispatch_time_;
-  bool standalone_polling_ = false;
-  bool standalone_abandoned_ = false;
   bool awaiting_delivery_ = false;
   bool drain_scheduled_ = false;
   bool idle_ = true;

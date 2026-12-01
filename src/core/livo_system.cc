@@ -143,9 +143,6 @@ LivoSystem::LivoSystem(SystemOptions options,
               id, options_.geometry.max_points_per_keyframe);
         });
   }
-  if (options_.loop_closure) {
-    EnableLoops(*options_.loop_closure, {}, nullptr);
-  }
 }
 
 bool LivoSystem::Enqueue(SensorDispatcher::Measurement measurement) {
@@ -641,30 +638,19 @@ void LivoSystem::SealInput() {
 
 void LivoSystem::Finish() {
   if (IsFinished()) return;
-  if (!session_error_ && active_loop_backend_)
-    throw std::logic_error(
-        "Finish the standalone backend with LoopBackend::Finish");
-  FinishSession(nullptr);
-}
-
-void LivoSystem::FinishSession(LoopBackend* backend) {
   try {
     CloseSensorInput();
     HandleBackendReady();
-    if (!loop_pose_updates_claimed_) writer_.Finish();
+    if (!options_.loop_closure) writer_.Finish();
     SealInput();
     if (pose_graph_) {
       for (;;) {
-        if (backend) {
-          backend->Poll();
-        } else {
-          HandleBackendReady();
-        }
+        HandleBackendReady();
         if (pose_graph_->Drained()) break;
-        pose_graph_->Wait(nullptr, backend != nullptr);
+        pose_graph_->Wait();
       }
     }
-    if (loop_pose_updates_claimed_) writer_.Finish();
+    if (options_.loop_closure) writer_.Finish();
     if (pose_graph_) {
       WaitForControl(*pose_graph_->FinishArchive());
       pose_graph_->Stop();
@@ -729,8 +715,8 @@ void LivoSystem::ApplyPoseUpdate(const PoseUpdate& update) {
   HandleBackendReady();
   CheckOnlineMapping();
   if (finished_) throw std::logic_error("Online mapping has finished");
-  if (loop_pose_updates_claimed_)
-    throw std::logic_error("Online loop backend owns pose updates");
+  if (options_.loop_closure)
+    throw std::logic_error("Pose graph owns loop pose updates");
   std::exception_ptr rejection;
   try {
     rejection = WaitForControl(*pose_graph_->ApplyPoseUpdate(update));
@@ -740,28 +726,6 @@ void LivoSystem::ApplyPoseUpdate(const PoseUpdate& update) {
     throw;
   }
   if (rejection) std::rethrow_exception(rejection);
-}
-
-void LivoSystem::EnableLoops(LoopAdmissionOptions options,
-                            LoopTaskRunner runner, LoopBackend* backend) {
-  CheckInputOpen();
-  CheckOnlineMapping();
-  if (loop_pose_updates_claimed_ || next_keyframe_id_ ||
-      committed_frontier_.version)
-    throw std::logic_error("Loop backend requires a new unclaimed session");
-  if (options_.max_pending_keyframes) {
-    options.max_pending_keyframes = *options_.max_pending_keyframes;
-  }
-  pose_graph_->EnableLoops(std::move(options), std::move(runner),
-                           backend != nullptr);
-  loop_pose_updates_claimed_ = true;
-  active_loop_backend_ = backend;
-}
-
-void LivoSystem::ClearLoopBackend(const LoopBackend& backend) noexcept {
-  if (active_loop_backend_ != &backend) return;
-  active_loop_backend_ = nullptr;
-  if (!finished_) pose_graph_->AbandonStandalone();
 }
 
 void LivoSystem::RecordFailure(std::exception_ptr error) noexcept {
@@ -925,7 +889,8 @@ KeyframeReadView LivoSystem::GetKeyframeReadView() const {
   return *committed_keyframes_;
 }
 
-LoopSessionStats LivoSystem::LoopStats() const {
+std::optional<LoopSessionStats> LivoSystem::GetLoopStats() const {
+  if (!options_.loop_closure) return std::nullopt;
   auto stats = pose_graph_->GetStats();
   // A durable pose can be waiting for delivery while the owner reads the
   // previous snapshot. Expose the counts of that same delivered frontier.
@@ -936,11 +901,6 @@ LoopSessionStats LivoSystem::LoopStats() const {
   stats.pose_version = committed_frontier_.version;
   stats.frame_count = committed_frontier_.frame_count;
   return stats;
-}
-
-std::optional<LoopSessionStats> LivoSystem::GetLoopStats() const {
-  if (!options_.loop_closure) return std::nullopt;
-  return LoopStats();
 }
 
 }  // namespace livo_atlas

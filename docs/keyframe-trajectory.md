@@ -107,7 +107,7 @@ Header 使用最后一个关键帧的采集时间；空状态和非 Ready 为 0�
 系统内置的回环、几何地图和在线 3DGS 在常规追加与封存时同样使用增量前沿。注册完整
 快照回调的 SDK 消费者可在每次通知中取得位姿历史。
 
-正常停止先停止节点处理，再 `LoopBackend::Finish()` 或 `LivoSystem::Finish()`，
+正常停止先停止节点处理，再调用 `LivoSystem::Finish()` 排空位姿图，
 最后 `TrajectoryOutput::Finish()` 排空最终状态并 join。Finish 幂等。
 析构只停止并 join，不再次访问系统。发布句柄和消费者捕获的资产必须活到 join 结束。
 ROS context 关闭后发布器跳过转换和发送；SDK 完成消费仍可记录为 delivered，

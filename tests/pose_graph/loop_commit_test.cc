@@ -5,7 +5,7 @@
 #include <filesystem>
 
 #include "livo_atlas/loop_closure/loop_closure.h"
-#include "pose_graph/loop_backend_fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {
 namespace {
@@ -18,7 +18,7 @@ class LoopCommitTest : public testing::Test {
     for (std::uint64_t id = 0; id < 4; ++id) {
       auto frame = loop_test::DenseFrame(id, cloud_);
       if (id == 1) frame.odom_from_body.rotation(0, 0) = 1.000045;
-      LoopBackendTestPeer::Append(*system_, std::move(frame));
+      PoseGraphTestPeer::Append(*system_, std::move(frame));
     }
   }
 
@@ -35,7 +35,7 @@ TEST_F(LoopCommitTest, TailGrowthPreservesTaskPrefix) {
   const auto task = loop_test::CaptureTask(*system_, 2);
   const auto result = RunLoopTask(task, loop_test::NearbyOptions());
   ASSERT_TRUE(result.proposal);
-  LoopBackendTestPeer::Append(*system_, loop_test::DenseFrame(4, cloud_));
+  PoseGraphTestPeer::Append(*system_, loop_test::DenseFrame(4, cloud_));
   const auto current = loop_test::CaptureTask(*system_, 2);
   const auto check =
       CheckLoopCommit(task, result, current.input, current.timestamps);

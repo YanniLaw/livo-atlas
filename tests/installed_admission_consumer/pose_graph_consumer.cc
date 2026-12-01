@@ -6,7 +6,6 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/loop_closure/loop_closure.h"
-#include "livo_atlas/pose_graph/loop_worker.h"
 
 namespace livo_atlas {
 namespace {
@@ -30,15 +29,9 @@ bool RunLoopQuery(const std::filesystem::path& directory) {
   input.submaps.push_back(submap);
 
   const LoopTask task{1, input, {0.}, frames.CaptureReadView()};
-  if (LoopClosure({}).Run(task).status != LoopAdmissionStatus::kNoCandidate)
-    return false;
-  LoopWorker worker([](const LoopTask& task) { return RunLoopTask(task, {}); });
-  worker.Submit(task);
-  worker.Wait();
-  const auto result = worker.Take();
-  return result && !result->error && result->task.task_id == task.task_id &&
-         result->admission &&
-         result->admission->status == LoopAdmissionStatus::kNoCandidate;
+  const auto expected = LoopAdmissionStatus::kNoCandidate;
+  return LoopClosure({}).Run(task).status == expected &&
+         RunLoopTask(task, {}).status == expected;
 }
 
 }  // namespace

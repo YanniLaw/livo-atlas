@@ -17,13 +17,13 @@
 #include "livo_atlas/frontend/synchronized_measurements.h"
 #include "livo_atlas/io/keyframe_read_view.h"
 #include "livo_atlas/io/livo_exporter.h"
+#include "livo_atlas/io/loop_closure_store.h"
 #include "livo_atlas/mapping/cloud_colorizer.h"
 #include "livo_atlas/mapping/geometry_submap.h"
 #include "livo_atlas/mapping/keyframe_selector.h"
 #include "livo_atlas/mapping/map_correction.h"
 #include "livo_atlas/mapping/pose_snapshot.h"
 #include "livo_atlas/mapping/submap.h"
-#include "livo_atlas/pose_graph/loop_backend.h"
 #include "livo_atlas/sensor/lidar_preprocessor.h"
 #include "livo_atlas/sensor/lidar_scan.h"
 #include "livo_atlas/sensor/measurements.h"
@@ -33,7 +33,7 @@
 namespace livo_atlas {
 
 class GeometryMapper;
-class LoopBackendTestPeer;
+class PoseGraphTestPeer;
 namespace pose_graph {
 struct ArchiveCommit;
 class ControlReceipt;
@@ -158,13 +158,8 @@ class LivoSystem {
     double span_s = 0;
   };
 
-  friend class LoopBackend;
-  friend class LoopBackendTestPeer;
-  void EnableLoops(LoopAdmissionOptions options, LoopTaskRunner runner,
-                   LoopBackend* backend);
-  void ClearLoopBackend(const LoopBackend& backend) noexcept;
-  void FinishSession(LoopBackend* backend);
-  LoopSessionStats LoopStats() const;
+  friend class PoseGraphTestPeer;
+
   bool AdmitMeasurement(SensorDispatcher::Measurement&& measurement);
   void SampleSensorQueuePeaks();
   void CloseSensorInput();
@@ -216,8 +211,6 @@ class LivoSystem {
   bool have_first_lidar_ = false;
   bool input_sealed_ = false;
   bool finished_ = false;
-  bool loop_pose_updates_claimed_ = false;
-  LoopBackend* active_loop_backend_ = nullptr;
   double last_lidar_time_ = -1;
   double last_imu_time_ = -1;
   double last_image_time_ = -1;

@@ -29,6 +29,7 @@ PoseGraph::PoseGraph(const SystemOptions& options,
     : keyframes_(options.exporter.directory / "keyframes",
                  options.frontend.calibration),
       keyframe_group_builder_(options.submaps.max_keyframes),
+      options_(options.loop_closure.value_or(LoopAdmissionOptions{})),
       on_ready_(std::move(on_ready)),
       stage_timing_(options.stage_timing),
       num_background_threads_(options.num_background_threads),
@@ -49,21 +50,15 @@ PoseGraph::PoseGraph(const SystemOptions& options,
         directory / "submaps", keyframes_,
         options.submaps.max_keyframes);
   }
+  if (options.loop_closure) {
+    journal_ = std::make_unique<LoopClosureStore>(InitialReadView(), options_);
+  }
 }
 
 PoseGraph::~PoseGraph() { Stop(); }
 
 KeyframeReadView PoseGraph::InitialReadView() const {
   return keyframes_.CaptureReadView();
-}
-
-void PoseGraph::EnableLoops(LoopAdmissionOptions options, LoopTaskRunner runner,
-                            bool standalone) {
-  // Registration precedes the first queued archive operation.
-  journal_ = std::make_unique<LoopClosureStore>(InitialReadView(), options);
-  options_ = std::move(options);
-  runner_ = std::move(runner);
-  standalone_ = standalone;
 }
 
 void PoseGraph::Enqueue(WorkItem item, bool keyframe) {
@@ -152,7 +147,7 @@ std::shared_ptr<const ControlReceipt> PoseGraph::ApplyPoseUpdate(
 
 std::shared_ptr<const ControlReceipt> PoseGraph::FinishArchive() {
   return EnqueueControl([this]() -> std::exception_ptr {
-    if (journal_ && !standalone_abandoned_) {
+    if (journal_) {
       {
         std::lock_guard<std::mutex> lock(mutex_);
         stats_.peak_queued_keyframes = peak_queued_keyframes_;
@@ -178,10 +173,6 @@ void PoseGraph::DrainWorkQueue() noexcept {
       WorkItem item;
       {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (standalone_abandoned_) {
-          pending_query_id_.reset();
-          active_query_id_.reset();
-        }
         if (awaiting_delivery_ || stopping_ || failure_) break;
         if (!query_report_) {
           if (queue_.empty()) break;
@@ -202,13 +193,7 @@ void PoseGraph::DrainWorkQueue() noexcept {
       std::lock_guard<std::mutex> lock(mutex_);
       published_stats_ = stats_;
       drain_scheduled_ = false;
-      if (standalone_abandoned_) {
-        pending_query_id_.reset();
-        active_query_id_.reset();
-      }
-      // A delivery acknowledgement or first standalone poll can arrive
-      // after DispatchLoopQuery checks its conditions and before this drain
-      // exits.
+      // The owner may acknowledge a publication after the dispatch check.
       if (!queue_.empty() || query_report_ || CanDispatchLoopQueryLocked())
         ScheduleDrainLocked();
       idle_ = !drain_scheduled_ && !awaiting_delivery_ && !active_query_id_ &&
@@ -279,12 +264,11 @@ bool PoseGraph::Drained() const {
   return idle_ && !failure_;
 }
 
-void PoseGraph::Wait(const ControlReceipt* receipt, bool poll_standalone) {
+void PoseGraph::Wait(const ControlReceipt* receipt) {
   std::unique_lock<std::mutex> lock(mutex_);
-  condition_.wait(lock, [this, receipt, poll_standalone] {
+  condition_.wait(lock, [this, receipt] {
     return idle_ || stopping_ || failure_ || publication_ ||
-           (receipt && receipt->done_) ||
-           (poll_standalone && standalone_result_);
+           (receipt && receipt->done_);
   });
 }
 
@@ -319,7 +303,6 @@ void PoseGraph::Stop() {
   pool.reset();
   // Finish can still take a durable publication after a terminal error.
   queue_.clear();
-  standalone_result_.reset();
   query_report_.reset();
   if (journal_ && failure_ && !failure_written_) {
     journal_->WriteFailure(failure_);
@@ -433,8 +416,7 @@ LoopAdmissionInput PoseGraph::CurrentInput(std::uint64_t query_id) const {
 
 bool PoseGraph::CanDispatchLoopQueryLocked() const {
   return pending_query_id_ && !active_query_id_ && !query_report_ &&
-         !stopping_ && !failure_ && !awaiting_delivery_ && queue_.empty() &&
-         !standalone_abandoned_ && (!standalone_ || standalone_polling_);
+         !stopping_ && !failure_ && !awaiting_delivery_ && queue_.empty();
 }
 
 void PoseGraph::DispatchLoopQuery() {
@@ -464,81 +446,46 @@ void PoseGraph::DispatchLoopQuery() {
 void PoseGraph::RunQuery(std::shared_ptr<LoopTaskResult> payload) noexcept {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (stopping_ || failure_ || standalone_abandoned_) return;
+    if (stopping_ || failure_) return;
   }
   try {
-    if (!runner_) {
+    if (!runner_for_testing_) {
       const auto prepare_start = StartTiming(stage_timing_);
       auto prepared = PrepareLoopTask(payload->task, options_);
       LogStageTiming("loop_query_prepare", prepare_start);
       std::lock_guard<std::mutex> lock(mutex_);
-      if (stopping_ || failure_ || standalone_abandoned_) return;
+      if (stopping_ || failure_) return;
       // Register the full DAG before Stop can begin destroying the pool.
       // Geometry preparation and verification execute outside this lock.
       ScheduleLoopQuery(payload, options_, std::move(prepared), *thread_pool_,
                         num_background_threads_, [this](auto result) {
-                          DeliverQuery(std::move(result));
+                          EnqueueLoopResult(std::move(result));
                         }, stage_timing_);
       return;
     }
-    payload->admission = runner_(payload->task);
+    payload->admission = runner_for_testing_(payload->task);
   } catch (...) {
     payload->error = std::current_exception();
   }
-  DeliverQuery(std::move(payload));
+  EnqueueLoopResult(std::move(payload));
 }
 
-void PoseGraph::DeliverQuery(std::shared_ptr<LoopTaskResult> payload) noexcept {
+void PoseGraph::EnqueueLoopResult(
+    std::shared_ptr<const LoopTaskResult> result) noexcept {
   try {
     const auto ready = StartTiming(stage_timing_);
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (stopping_ || failure_ || standalone_abandoned_) return;
-      if (standalone_) {
-        standalone_ready_ = ready;
-        standalone_result_ = std::move(payload);
-      } else {
-        // The completion follows earlier frames even on a full input queue.
-        queue_.push_back(MakeLoopCompletionWork(std::move(payload), ready));
-        ScheduleDrainLocked();
-      }
-    }
-    condition_.notify_all();
-  } catch (...) {
-    Cancel(std::current_exception());
-  }
-}
+    auto complete = [this, result = std::move(result), ready]() mutable {
+      LogStageTiming("loop_result_queue_wait", ready);
+      const auto start = StartTiming(stage_timing_);
+      CompleteLoopQuery(std::move(result));
+      LogStageTiming("loop_result_acceptance", start);
+      return WorkItem::Result::kDoNotRunOptimization;
+    };
 
-WorkItem PoseGraph::MakeLoopCompletionWork(
-    std::shared_ptr<const LoopTaskResult> result,
-    SteadyClock::time_point ready) {
-  return {{}, [this, result = std::move(result), ready]() mutable {
-            LogStageTiming("loop_result_queue_wait", ready);
-            const auto start = StartTiming(stage_timing_);
-            CompleteLoopQuery(std::move(result));
-            LogStageTiming("loop_result_acceptance", start);
-            return WorkItem::Result::kDoNotRunOptimization;
-          }};
-}
-
-void PoseGraph::PollStandalone() {
-  std::lock_guard<std::mutex> lock(mutex_);
-  if (failure_) std::rethrow_exception(failure_);
-  if (standalone_result_) {
-    queue_.push_back(MakeLoopCompletionWork(std::move(standalone_result_),
-                                           standalone_ready_));
-    ScheduleDrainLocked();
-  } else if (!standalone_polling_) {
-    standalone_polling_ = true;
-    ScheduleDrainLocked();
-  }
-}
-
-void PoseGraph::AbandonStandalone() noexcept {
-  try {
     std::lock_guard<std::mutex> lock(mutex_);
-    standalone_abandoned_ = true;
-    standalone_result_.reset();
+    if (stopping_ || failure_) return;
+    // Append behind earlier keyframes, even when the input queue is full.
+    queue_.push_back({{}, std::move(complete)});
     ScheduleDrainLocked();
   } catch (...) {
     Cancel(std::current_exception());
