@@ -36,7 +36,6 @@ if(TARGET livo_atlas_online_gaussian)
   target_sources(livo_atlas_ros2_node PRIVATE src/ros2/gaussian_render_publisher.cc)
   target_link_libraries(livo_atlas_ros2_node livo_atlas_online_gaussian)
 endif()
-target_include_directories(livo_atlas_ros2_node PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(livo_atlas_ros2_node livo_atlas_core
   livo_atlas_ros2_conversions "${livo_atlas_typesupport}")
 ament_target_dependencies(livo_atlas_ros2_node rclcpp nav_msgs geometry_msgs

@@ -1,14 +1,13 @@
 #include <exception>
 #include <iostream>
+#include <opencv2/core.hpp>
 #include <stdexcept>
 #include <string>
 
-#include <opencv2/core.hpp>
-
-#include "gaussian/projection_envelope.h"
-#include "gaussian/render_metadata_protocol.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/gaussian/gaussian_projection.h"
+#include "livo_atlas/gaussian/projection_envelope.h"
+#include "livo_atlas/gaussian/render_metadata_protocol.h"
 
 // Test-only process boundary for the CUDA comparison. It runs the production
 // envelope and exposes its rectangles without enlarging the public SDK DTO.

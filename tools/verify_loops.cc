@@ -2,8 +2,8 @@
 #include <filesystem>
 #include <string>
 
-#include "io/loop_verifier.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/io/loop_verifier.h"
 
 int main(int argc, char** argv) {
   livo_atlas::InitializeLogging(argv[0]);

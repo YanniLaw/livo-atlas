@@ -8,7 +8,7 @@
 
 ## 接口变化
 
-- 共用应用头为 `src/app/livo_node.h`，两套 ROS 接入分别在 `src/ros1/livo_node.cc`
+- 共用应用头为 `include/livo_atlas/app/livo_node.h`，两套 ROS 接入分别在 `src/ros1/livo_node.cc`
   和 `src/ros2/livo_node.cc`。自定义 ROS 接入可组合已安装的消息转换、发布器和核心 API。
 - 异步生产者使用 `Enqueue()` 或 `FailInput()`，系统所有者执行处理、后端交付和排空。
   已安装 SDK 的同步输入继续通过 `AddLidar()`、`AddImu()` 和 `AddImage()`。

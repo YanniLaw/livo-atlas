@@ -1,16 +1,17 @@
-#include "io/colmap_camera.h"
-#include "livo_atlas/camera/pinhole_camera.h"
-#include "livo_atlas/io/reconstruction_view.h"
+#include "livo_atlas/io/colmap_camera.h"
 
-#include <Eigen/Geometry>
 #include <gtest/gtest.h>
 
+#include <Eigen/Geometry>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
+
+#include "livo_atlas/camera/pinhole_camera.h"
+#include "livo_atlas/io/reconstruction_view.h"
 
 namespace livo_atlas {
 namespace {

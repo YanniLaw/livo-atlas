@@ -1,20 +1,19 @@
-#include <atomic>
-#include <memory>
-
 #include <livo_atlas/GeometryMap.h>
 #include <livo_atlas/KeyframeTrajectory.h>
+
+#include <atomic>
+#include <memory>
 #include <opencv2/core.hpp>
 
-#include "app/livo_node.h"
 #include "core/fixtures.h"
 #include "geometry_map_fixture.h"
+#include "livo_atlas/app/livo_node.h"
+#include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros1/geometry_map_publisher.h"
 #include "livo_atlas/ros1/keyframe_trajectory_publisher.h"
 #include "ros1/global_output_test_support.h"
 #include "ros_common/processing_test_support.h"
 #include "trajectory_fixture.h"
-
-#include "livo_atlas/common/logging.h"
 
 namespace livo_atlas::ros1::test_support {
 namespace {

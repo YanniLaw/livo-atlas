@@ -61,7 +61,6 @@ livo_atlas_library(keyframes src/mapping/keyframe.cc src/mapping/keyframe_select
   src/mapping/submap.cc src/mapping/online_submap.cc src/mapping/pose_snapshot.cc
   src/mapping/submap_pose_change.cc src/mapping/map_correction.cc
   src/mapping/trajectory_snapshot.cc)
-target_include_directories(livo_atlas_keyframes PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(livo_atlas_keyframes PUBLIC livo_atlas_calibration pcl_common opencv_core)
 livo_atlas_library(geometry src/mapping/geometry_submap.cc src/mapping/geometry_mapper.cc
   src/mapping/geometry_map_sampling.cc src/mapping/geometry_map_builder.cc)
@@ -103,15 +102,13 @@ livo_atlas_library(io
   src/io/colmap_camera.cc src/io/colmap_exporter.cc
   src/io/geometry_exporter.cc src/io/image_writer.cc
   src/io/reconstruction_view.cc)
-target_include_directories(livo_atlas_io PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(livo_atlas_io PUBLIC livo_atlas_geometry livo_atlas_keyframes livo_atlas_camera Eigen3::Eigen
   pcl_io pcl_filters opencv_core opencv_imgcodecs)
 livo_atlas_library(core src/core/livo_system.cc src/sensor/sensor_dispatcher.cc
-  src/core/loop_backend_options.cc
+  src/core/loop_closure_options.cc
   src/core/system_options.cc src/core/livo_config.cc src/core/global_output_options.cc
   src/core/trajectory_output.cc src/core/geometry_map_output.cc
   src/core/online_gaussian_options.cc src/core/gaussian_render_output_options.cc)
-target_include_directories(livo_atlas_core PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(livo_atlas_core PUBLIC livo_atlas_frontend
   livo_atlas_synchronization livo_atlas_preprocess livo_atlas_colorizer livo_atlas_io livo_atlas_keyframes)
 
@@ -142,9 +139,12 @@ install(TARGETS livo_atlas_build_options livo_atlas_calibration livo_atlas_camer
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-  PATTERN ros1 EXCLUDE PATTERN ros2 EXCLUDE PATTERN ros_common EXCLUDE
-  PATTERN livox_ros_driver EXCLUDE)
+include(${CMAKE_CURRENT_LIST_DIR}/public_headers.cmake)
+foreach(header IN LISTS livo_atlas_public_headers)
+  get_filename_component(directory "${header}" DIRECTORY)
+  install(FILES "include/livo_atlas/${header}"
+    DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/livo_atlas/${directory}")
+endforeach()
 install(FILES docs/LICENSE.cartographer
   DESTINATION ${CMAKE_INSTALL_DATADIR}/livo_atlas/licenses/cartographer
   RENAME LICENSE)

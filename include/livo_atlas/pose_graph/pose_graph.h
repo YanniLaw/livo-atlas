@@ -18,7 +18,7 @@
 #include "livo_atlas/io/submap_store.h"
 #include "livo_atlas/loop_closure/loop_task.h"
 #include "livo_atlas/mapping/map_correction.h"
-#include "pose_graph/work_queue.h"
+#include "livo_atlas/pose_graph/work_queue.h"
 
 namespace livo_atlas {
 class PoseGraphTestPeer;
@@ -89,17 +89,18 @@ class PoseGraph {
       std::function<std::exception_ptr()> task);
   void ScheduleDrainLocked();
   void DrainWorkQueue() noexcept;
-  void PublishCommit(ArchiveCommit commit, bool appended_keyframe = false,
-               std::chrono::steady_clock::time_point loop_dispatch_time = {});
+  void PublishCommit(
+      ArchiveCommit commit, bool appended_keyframe = false,
+      std::chrono::steady_clock::time_point loop_dispatch_time = {});
   void AppendKeyframe(std::shared_ptr<const Keyframe> keyframe);
-  void RecordMembership(const std::vector<OnlineSubmap>& revisions);
-  void QueueQuery(std::uint64_t query_id);
-  void StopDispatch();
+  void UpdateLoopSubmaps(const std::vector<OnlineSubmap>& revisions);
+  void QueueLoopQuery(std::uint64_t submap_id);
+  void StopLoopQueries();
   void WriteLoopEvents();
-  LoopAdmissionInput CurrentInput(std::uint64_t query_id) const;
+  LoopAdmissionInput BuildLoopInput(std::uint64_t submap_id) const;
   bool CanDispatchLoopQueryLocked() const;
   void DispatchLoopQuery();
-  void RunQuery(std::shared_ptr<LoopTaskResult> payload) noexcept;
+  void StartLoopQuery(std::shared_ptr<LoopTaskResult> result) noexcept;
   void EnqueueLoopResult(std::shared_ptr<const LoopTaskResult> result) noexcept;
   void CompleteLoopQuery(std::shared_ptr<const LoopTaskResult> result);
   LoopDisposition ClassifyLoopResult(const LoopTaskResult& result);
@@ -110,8 +111,8 @@ class PoseGraph {
   SubmapBuilder keyframe_group_builder_;
   std::unique_ptr<SubmapStore> keyframe_group_store_;
   std::unique_ptr<OnlineSubmapArchive> online_submap_archive_;
-  std::unique_ptr<LoopClosureStore> journal_;
-  LoopAdmissionOptions options_;
+  std::unique_ptr<LoopClosureStore> loop_store_;
+  LoopAdmissionOptions loop_options_;
   std::function<LoopAdmissionResult(const LoopTask&)> runner_for_testing_;
   const std::function<void()> on_ready_;
   const bool stage_timing_;
@@ -122,10 +123,10 @@ class PoseGraph {
   std::vector<OnlineSubmap> submaps_;
   std::vector<AcceptedLoop> accepted_loops_, candidate_loops_;
   LoopSessionStats stats_;
-  std::optional<std::uint64_t> pending_query_id_, active_query_id_;
+  std::optional<std::uint64_t> pending_submap_id_, active_submap_id_;
   std::optional<QueryReport> query_report_;
   std::optional<CoalescedQueries> coalesced_;
-  std::optional<std::uint64_t> resource_limit_query_;
+  std::optional<std::uint64_t> resource_limit_submap_id_;
   std::uint64_t latest_sealed_submap_id_ = 0;
   double last_keyframe_time_ = 0;
   bool budget_stopped_ = false;

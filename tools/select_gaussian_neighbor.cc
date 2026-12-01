@@ -1,21 +1,20 @@
+#include <Eigen/Core>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <opencv2/core.hpp>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <Eigen/Core>
-#include <opencv2/core.hpp>
-
-#include "gaussian/mapper_io.h"
-#include "gaussian/render_metadata_protocol.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/gaussian/gaussian_projection.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/gaussian/mapper_io.h"
+#include "livo_atlas/gaussian/render_metadata_protocol.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace {
 

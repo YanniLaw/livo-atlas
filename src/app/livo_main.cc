@@ -1,4 +1,4 @@
-#include "app/livo_app.h"
+#include "livo_atlas/app/livo_app.h"
 #include "livo_atlas/common/logging.h"
 
 int main(int argc, char** argv) {

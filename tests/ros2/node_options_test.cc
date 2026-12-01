@@ -13,7 +13,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "app/livo_node.h"
+#include "livo_atlas/app/livo_node.h"
 #include "ros2/fixtures.h"
 
 namespace livo_atlas::ros2 {

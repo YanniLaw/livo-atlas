@@ -14,14 +14,14 @@
 #include <utility>
 #include <variant>
 
-#include "common/timing.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/timing.h"
 #include "livo_atlas/frontend/imu/imu_propagation.h"
 #include "livo_atlas/frontend/vision/image_options.h"
 #include "livo_atlas/mapping/geometry_mapper.h"
+#include "livo_atlas/pose_graph/pose_graph.h"
 #include "livo_atlas/sensor/lidar_preprocessor.h"
 #include "livo_atlas/sensor/synchronizer.h"
-#include "pose_graph/pose_graph.h"
 
 namespace livo_atlas {
 namespace {
@@ -665,7 +665,7 @@ void LivoSystem::Finish() {
       // Keep its committed view and preserve the first exception.
       try {
         auto progress = pose_graph_->TakeProgress();
-        if (progress.commit) ApplyBackendCommit(std::move(*progress.commit));
+        if (progress.commit) ApplyArchiveCommit(std::move(*progress.commit));
       } catch (...) {
       }
     }
@@ -747,7 +747,7 @@ void LivoSystem::HandleBackendReady() {
     if (pose_graph_) {
       auto progress = pose_graph_->TakeProgress();
       if (progress.failure) RecordFailure(std::move(progress.failure));
-      if (progress.commit) ApplyBackendCommit(std::move(*progress.commit));
+      if (progress.commit) ApplyArchiveCommit(std::move(*progress.commit));
     }
     if (session_error_) std::rethrow_exception(session_error_);
   } catch (...) {
@@ -756,7 +756,7 @@ void LivoSystem::HandleBackendReady() {
   }
 }
 
-void LivoSystem::ApplyBackendCommit(pose_graph::ArchiveCommit commit) {
+void LivoSystem::ApplyArchiveCommit(pose_graph::ArchiveCommit commit) {
   if (commit.submaps) {
     auto& update = *commit.submaps;
     if (update.keyframe) {

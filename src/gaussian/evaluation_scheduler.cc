@@ -3,8 +3,8 @@
 #include <filesystem>
 #include <stdexcept>
 
-#include "gaussian/mapper_io.h"
 #include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/gaussian/mapper_io.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
 
 namespace livo_atlas {

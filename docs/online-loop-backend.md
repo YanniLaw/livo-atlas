@@ -1,7 +1,7 @@
 # 在线回环接纳
 
 `LivoSystem` 管理前端、子地图归档和回环的生命周期。回环默认关闭。
-启用回环时，位姿图在线程池中用 `PrepareLoopTask()` 检索候选，再用 `ScheduleLoopQuery()` 调度几何验证与准入。启用图优化后，`Optimizer` 试算位姿，位姿图检查提案来源并提交结果。SDK 调用方也可以使用 `LoopClosure::Run()` 同步执行一项回环任务。[位姿图调度](../src/pose_graph/pose_graph.cc)、[回环查询](../src/loop_closure/loop_query.cc)、[同步入口](../include/livo_atlas/loop_closure/loop_closure.h)
+启用回环时，位姿图在线程池中用 `PrepareLoopQuery()` 检索候选，再用 `ScheduleLoopQuery()` 调度几何验证与准入。启用图优化后，`Optimizer` 试算位姿，位姿图检查提案来源并提交结果。SDK 调用方也可以使用 `LoopClosure::Run()` 同步执行一项回环任务。[位姿图调度](../src/pose_graph/pose_graph.cc)、[回环查询](../src/loop_closure/loop_query.cc)、[同步入口](../include/livo_atlas/loop_closure/loop_closure.h)
 ROS1 Noetic 与 ROS2 Humble 使用同一个 `src/app/livo_main.cc`。
 启用关键帧归档时，位姿图通过 `WorkQueue` 串行保存关键帧与成员修订，任务由 `ThreadPool` 执行。
 接纳优化结果时，同一执行线先写 `prepared`，再写正式位姿并更新已接纳的约束。
@@ -47,6 +47,8 @@ worker 使用 `loop_closure.geometry` 指定的独立几何参数，默认体素
 节点在创建输出目录前校验参数。旧 `loop_closure.options_file` 非空时优先读取兼容的离线选项格式。
 
 ## 候选任务调度
+
+子地图封口时，`UpdateLoopSubmaps()` 把其编号交给 `QueueLoopQuery()`。`pending_submap_id_` 和 `active_submap_id_` 分别记录等待查询和正在查询的子地图。调度时，`BuildLoopInput()` 获取本次查询使用的位姿与成员快照。归档中的 `query_id` 对应这个子地图，`task_id` 是每次实际调度分配的任务序号。[位姿图实现](../src/pose_graph/pose_graph.cc)
 
 原生回环查询复用 `PoseGraph` 的 Cartographer 线程池。准备任务独占可变几何缓存，验证任务
 共享不可变源几何并持有各自的目标快照。每批候选都完成后，依赖任务按原检索顺序汇总结果，

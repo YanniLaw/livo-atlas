@@ -3,7 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "pose_math.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 

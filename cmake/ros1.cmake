@@ -39,7 +39,6 @@ if(TARGET livo_atlas_online_gaussian)
   target_link_libraries(livo_atlas_ros1_node PUBLIC livo_atlas_online_gaussian)
 endif()
 add_dependencies(livo_atlas_ros1_node ${PROJECT_NAME}_generate_messages_cpp)
-target_include_directories(livo_atlas_ros1_node PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_include_directories(livo_atlas_ros1_node PUBLIC
   $<BUILD_INTERFACE:${CATKIN_DEVEL_PREFIX}/${CATKIN_GLOBAL_INCLUDE_DESTINATION}>)
 target_link_libraries(livo_atlas_ros1_node PUBLIC livo_atlas::core livo_atlas_ros1_conversions)

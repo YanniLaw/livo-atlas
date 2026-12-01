@@ -12,7 +12,7 @@
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
 
-#include "app/livo_node.h"
+#include "livo_atlas/app/livo_node.h"
 #include "livo_atlas/ros2/node_options.h"
 #include "ros2/fixtures.h"
 

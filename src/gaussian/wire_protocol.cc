@@ -1,4 +1,4 @@
-#include "gaussian/wire_protocol.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 
 #include <algorithm>
 #include <array>
@@ -8,16 +8,15 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <opencv2/core.hpp>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 #include <vector>
 
-#include <opencv2/core.hpp>
-
-#include "gaussian/submap_protocol.h"
-#include "gaussian/unix_socket.h"
+#include "livo_atlas/gaussian/submap_protocol.h"
+#include "livo_atlas/gaussian/unix_socket.h"
 
 namespace livo_atlas {
 namespace {

@@ -170,7 +170,9 @@ src/
 └── ros2/                            # Humble 订阅、发布与消息转换
 ```
 
-头文件从 `include/livo_atlas` 进入，按同样职责组织；共享状态、数学和终端颜色在
+每个模块的头文件集中在 `include/livo_atlas/<模块>/`，实现集中在 `src/<模块>/`。例如，异步位姿图的声明位于 `include/livo_atlas/pose_graph/pose_graph.h`，实现位于 `src/pose_graph/pose_graph.cc`。源码构建可以包含全部声明，安装后的 SDK 提供 CMake 清单中的公开头。[目录与命名设计](superpowers/specs/2026-12-02-module-headers-and-loop-names-design.md)
+
+共享状态、数学和终端颜色在
 `include/livo_atlas/common/`。`Pose6D` 位于 `frontend/imu/pose6d.h`，点协方差在
 `mapping/point_with_covariance.h`。没有 `runtime/`、`internal/` 或 `output/` 兼容目录。
 
@@ -191,7 +193,7 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 | `core/loop_backend.h`、`pose_graph/loop_backend.h` | 通过 `SystemOptions::loop_closure` 配置 `core/livo_system.h` 中的系统，调用 `LivoSystem::Finish()` 收尾 | `livo_atlas::core` |
 | `backend/pose_graph.h` | `optimization/pose_graph.h`（旧求解接口），新代码可直接使用 `optimization/optimizer.h` | `livo_atlas::optimization` |
 
-`LivoSystem` 持有的异步位姿图定义在 `src/pose_graph/pose_graph.h`。系统从前端估计结果中选出关键帧后调用 `PoseGraph::AddKeyframe()`。图从 `DispatchLoopQuery()` 调度工作，通过串行队列提交优化结果，再通知系统处理线程。SDK 同步执行一项回环任务时可直接使用 `LoopClosure::Run()`。[异步后端设计](superpowers/specs/2026-12-02-pose-graph-backend-design.md)
+`LivoSystem` 持有的异步位姿图定义在 `include/livo_atlas/pose_graph/pose_graph.h`。系统从前端估计结果中选出关键帧后调用 `PoseGraph::AddKeyframe()`。图从 `DispatchLoopQuery()` 调度工作，通过串行队列提交优化结果，再通知系统处理线程。SDK 同步执行一项回环任务时可直接使用 `LoopClosure::Run()`。[异步后端设计](superpowers/specs/2026-12-02-pose-graph-backend-design.md)
 
 共用应用入口读取 `ReadNodeOptions(node)`，创建内部 `app::LivoNode`，并调用它的
 `Spin()` 和 `Finish()`。应用节点直接持有订阅和发布器，并把转换后的测量交给
@@ -204,7 +206,7 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 同步 SDK 调用方按原方式使用 `AddLidar()`、`AddImu()`、`AddImage()` 和 `Update()`。
 异步调用方可由多个生产者调用 `Enqueue()`，由唯一处理线程调用 `ProcessSensors()`。
 停止生产者后，由调用线程执行 `DrainSensors()` 和 `Finish()`。更新核心后请重新编译其 C++ 消费者。
-[在线应用节点](../src/app/livo_node.h)
+[在线应用节点](../include/livo_atlas/app/livo_node.h)
 
 `CloudColorizer::Process(result)` 返回 `ColoredCloud::ConstPtr`；空指针表示没有有效云，
 非空空云保留原发布节奏。`LivoPublisher` 负责 ROS 消息与 TF；`LivoExporter` 负责文件，

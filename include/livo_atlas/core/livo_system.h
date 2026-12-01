@@ -180,7 +180,7 @@ class LivoSystem {
   void AppendKeyframe(std::shared_ptr<const Keyframe> keyframe);
   void CheckOnlineMapping() const;
   void CheckCallbackRegistration();
-  void ApplyBackendCommit(pose_graph::ArchiveCommit commit);
+  void ApplyArchiveCommit(pose_graph::ArchiveCommit commit);
   void UpdateGeometry(const OnlineSubmapDelta& update);
   void WaitForKeyframes();
   std::exception_ptr WaitForControl(const pose_graph::ControlReceipt& receipt);

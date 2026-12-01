@@ -1,10 +1,9 @@
-#include "livo_atlas/gaussian/gaussian_map.h"
-
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-#include "gaussian/render_validation.h"
+#include "livo_atlas/gaussian/gaussian_map.h"
+#include "livo_atlas/gaussian/render_validation.h"
 
 namespace livo_atlas {
 namespace {

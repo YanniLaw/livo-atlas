@@ -2,9 +2,9 @@
 
 #include <stdexcept>
 
-#include "gaussian/free_camera_protocol.h"
 #include "gaussian/render_test_helpers.h"
 #include "livo_atlas/core/online_gaussian_options.h"
+#include "livo_atlas/gaussian/free_camera_protocol.h"
 
 namespace livo_atlas {
 namespace {

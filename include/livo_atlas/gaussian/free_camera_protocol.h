@@ -3,8 +3,8 @@
 
 #include <string>
 
-#include "gaussian/wire_protocol.h"
 #include "livo_atlas/gaussian/gaussian_free_camera.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 
 namespace livo_atlas {
 

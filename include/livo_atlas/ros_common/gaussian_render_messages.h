@@ -10,7 +10,7 @@
 
 #include "livo_atlas/core/gaussian_render_output_options.h"
 #include "livo_atlas/gaussian/gaussian_render_snapshot.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas::ros_detail {
 

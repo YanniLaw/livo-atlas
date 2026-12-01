@@ -1,4 +1,4 @@
-#include "gaussian/unix_socket.h"
+#include "livo_atlas/gaussian/unix_socket.h"
 
 #include <poll.h>
 #include <sys/socket.h>

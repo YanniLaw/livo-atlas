@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "core/loop_backend_options.h"
+#include "livo_atlas/core/loop_closure_options.h"
 #include "livo_atlas/io/loop_closure_store.h"
 
 namespace livo_atlas {
@@ -56,7 +56,7 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
   if (loop_enabled) {
     const auto legacy_file = reader.String("loop_closure.options_file", "");
     config.system.loop_closure = legacy_file.empty()
-                                     ? ReadOnlineLoopOptions(reader)
+                                     ? ReadLoopClosureOptions(reader)
                                      : ReadLoopAdmissionOptions(legacy_file);
     config.system.loop_closure->pose_graph_enabled = graph_enabled;
   }

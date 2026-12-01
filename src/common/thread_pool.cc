@@ -16,7 +16,7 @@
  * limitations under the License.
  */
 
-#include "common/thread_pool.h"
+#include "livo_atlas/common/thread_pool.h"
 
 #ifdef __linux__
 #include <unistd.h>
@@ -25,8 +25,8 @@
 #include <cerrno>
 #include <utility>
 
-#include "common/task.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/task.h"
 
 namespace livo_atlas {
 

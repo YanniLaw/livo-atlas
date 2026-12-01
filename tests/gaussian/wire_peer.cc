@@ -2,10 +2,10 @@
 #include <exception>
 #include <string>
 
-#include "gaussian/evaluation_protocol.h"
-#include "gaussian/submap_protocol.h"
-#include "gaussian/wire_protocol.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/gaussian/evaluation_protocol.h"
+#include "livo_atlas/gaussian/submap_protocol.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 #include "render_test_helpers.h"
 
 int main(int argc, char** argv) {

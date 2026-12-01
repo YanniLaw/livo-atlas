@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "colmap_camera.h"
-#include "dataset_metadata.h"
-#include "image_writer.h"
+#include "livo_atlas/io/colmap_camera.h"
+#include "livo_atlas/io/dataset_metadata.h"
+#include "livo_atlas/io/image_writer.h"
 #include "livo_atlas/io/keyframe_store.h"
 
 namespace livo_atlas {

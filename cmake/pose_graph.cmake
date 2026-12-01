@@ -5,7 +5,6 @@ livo_atlas_library(pose_graph
   src/loop_closure/loop_closure.cc src/loop_closure/loop_query.cc
   src/io/loop_closure_store.cc src/io/loop_admission_io.cc
   src/io/loop_options.cc src/io/loop_diagnostics.cc)
-target_include_directories(livo_atlas_pose_graph PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(livo_atlas_pose_graph PUBLIC livo_atlas_loop_admission livo_atlas_io)
 install(TARGETS livo_atlas_pose_graph EXPORT livo_atlasTargets
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}

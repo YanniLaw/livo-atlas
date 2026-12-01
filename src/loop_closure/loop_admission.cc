@@ -1,5 +1,6 @@
 #include "livo_atlas/loop_closure/loop_admission.h"
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -7,15 +8,13 @@
 #include <stdexcept>
 #include <utility>
 
-#include <Eigen/Geometry>
-
+#include "livo_atlas/common/rotation_projection.h"
+#include "livo_atlas/common/timing.h"
+#include "livo_atlas/loop_closure/loop_admission_stages.h"
+#include "livo_atlas/loop_closure/loop_internal.h"
+#include "livo_atlas/loop_closure/loop_selection.h"
+#include "livo_atlas/mapping/pose_math.h"
 #include "livo_atlas/optimization/optimizer.h"
-#include "loop_closure/loop_admission_stages.h"
-#include "loop_closure/loop_internal.h"
-#include "loop_closure/loop_selection.h"
-#include "common/rotation_projection.h"
-#include "common/timing.h"
-#include "mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {
@@ -24,7 +23,7 @@ bool Positive(double value) {
   return std::isfinite(value) && value > 0 && std::isfinite(1 / value);
 }
 
-bool Sigma(double value) {
+bool IsValidNoiseSigma(double value) {
   return Positive(value) && std::isfinite(1 / value / value) &&
          1 / value / value > 0;
 }
@@ -42,8 +41,8 @@ bool SameMembership(const OnlineSubmap& a, const OnlineSubmap& b) {
          a.membership_revision == b.membership_revision && a.state == b.state;
 }
 
-const LoopSubmapInfo& FindInfo(const std::vector<LoopSubmapInfo>& submaps,
-                               std::uint64_t id) {
+const LoopSubmapInfo& FindSubmap(const std::vector<LoopSubmapInfo>& submaps,
+                                 std::uint64_t id) {
   const auto found = std::find_if(
       submaps.begin(), submaps.end(),
       [id](const auto& info) { return info.membership.primary.id == id; });
@@ -89,12 +88,12 @@ void ValidateInput(const LoopAdmissionInput& input,
       throw std::invalid_argument("Loop metadata does not match the pose view");
     }
   }
-  (void)FindInfo(input.submaps, input.query_id);
+  (void)FindSubmap(input.submaps, input.query_id);
   std::set<std::pair<std::uint64_t, std::uint64_t>> endpoints;
   for (const auto& loop : input.accepted_loops) {
     const auto& c = loop.constraint;
-    const auto& target = FindInfo(input.submaps, loop.target.primary.id);
-    const auto& source = FindInfo(input.submaps, loop.source.primary.id);
+    const auto& target = FindSubmap(input.submaps, loop.target.primary.id);
+    const auto& source = FindSubmap(input.submaps, loop.source.primary.id);
     if (!SameMembership(loop.target, target.membership) ||
         !SameMembership(loop.source, source.membership) ||
         loop.target.primary.id >= loop.source.primary.id ||
@@ -212,7 +211,8 @@ void ValidateLoopAdmissionOptions(const LoopAdmissionOptions& o) {
     throw std::invalid_argument("Loop geometry must be enabled");
   (void)Optimizer(o.graph);
   if (o.search.max_candidates > 5 || !Positive(o.graph.loop_huber_delta) ||
-      !Sigma(o.loop_translation_sigma_m) || !Sigma(o.loop_rotation_sigma_rad) ||
+      !IsValidNoiseSigma(o.loop_translation_sigma_m) ||
+      !IsValidNoiseSigma(o.loop_rotation_sigma_rad) ||
       !Positive(o.max_hypothesis_translation_m) ||
       !Positive(o.max_hypothesis_rotation_deg) ||
       o.max_hypothesis_rotation_deg > 180 || !Positive(o.max_factor_residual) ||
@@ -255,7 +255,7 @@ LoopAdmissionResult PrepareLoopAdmission(
     info.frame_count = input.poses.frame_count;
     info.optimized_frame_count = input.poses.optimized_frame_count;
   }
-  const auto& query = FindInfo(submaps, input.query_id);
+  const auto& query = FindSubmap(submaps, input.query_id);
   const auto candidates = FindLoopCandidates(query, submaps, options.search);
   for (const auto& candidate : candidates)
     result.candidates.push_back({candidate, {}});
@@ -267,13 +267,13 @@ LoopAdmissionResult FinishLoopAdmission(
     const LoopAdmissionOptions& options, LoopAdmissionResult result,
     bool stage_timing) {
   if (result.candidates.empty()) return result;
-  const auto& query = FindInfo(input.submaps, input.query_id);
+  const auto& query = FindSubmap(input.submaps, input.query_id);
   std::vector<LoopHypothesis> hypotheses;
   for (const auto& report : result.candidates) {
     if (report.verification.status == LoopStatus::kVerified) {
       AcceptedLoop loop;
       loop.target =
-          FindInfo(input.submaps, report.candidate.target_id).membership;
+          FindSubmap(input.submaps, report.candidate.target_id).membership;
       loop.source = query.membership;
       loop.constraint = {loop.target.primary.anchor_keyframe_id,
                          loop.source.primary.anchor_keyframe_id,
@@ -366,8 +366,8 @@ LoopAdmissionResult ProposeLoopUpdate(const LoopAdmissionInput& input,
   auto result = loop_internal::PrepareLoopAdmission(input, options);
   for (auto& report : result.candidates) {
     const auto& target_info =
-        FindInfo(input.submaps, report.candidate.target_id);
-    const auto& query = FindInfo(input.submaps, input.query_id);
+        FindSubmap(input.submaps, report.candidate.target_id);
+    const auto& query = FindSubmap(input.submaps, input.query_id);
     const auto target =
         ReadGeometry(target_info.membership, input.poses, reader);
     const auto source = ReadGeometry(query.membership, input.poses, reader);

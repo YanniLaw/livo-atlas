@@ -1,10 +1,10 @@
-#include "loop_closure/loop_selection.h"
+#include "livo_atlas/loop_closure/loop_selection.h"
 
-#include <limits>
-#include <vector>
+#include <gtest/gtest.h>
 
 #include <Eigen/Geometry>
-#include <gtest/gtest.h>
+#include <limits>
+#include <vector>
 
 namespace livo_atlas {
 namespace {

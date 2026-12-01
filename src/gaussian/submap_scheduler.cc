@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

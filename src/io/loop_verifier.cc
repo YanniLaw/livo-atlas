@@ -1,13 +1,13 @@
-#include "io/loop_verifier.h"
+#include "livo_atlas/io/loop_verifier.h"
 
 #include <algorithm>
 #include <map>
 #include <stdexcept>
 #include <string>
 
-#include "io/dataset_metadata.h"
-#include "io/loop_diagnostics.h"
-#include "io/loop_options.h"
+#include "livo_atlas/io/dataset_metadata.h"
+#include "livo_atlas/io/loop_diagnostics.h"
+#include "livo_atlas/io/loop_options.h"
 #include "livo_atlas/io/online_submap_store.h"
 #include "livo_atlas/mapping/geometry_mapper.h"
 

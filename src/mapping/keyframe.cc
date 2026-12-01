@@ -3,7 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "keyframe_source.h"
+#include "livo_atlas/mapping/keyframe_source.h"
 
 namespace livo_atlas {
 namespace {

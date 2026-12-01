@@ -1,4 +1,4 @@
-#include "gaussian/submap_protocol.h"
+#include "livo_atlas/gaussian/submap_protocol.h"
 
 #include <algorithm>
 #include <charconv>
@@ -12,12 +12,12 @@
 #include <string>
 #include <utility>
 
-#include "gaussian/evaluation_protocol.h"
-#include "gaussian/render_metadata_protocol.h"
-#include "gaussian/render_protocol.h"
-#include "gaussian/render_validation.h"
+#include "livo_atlas/gaussian/evaluation_protocol.h"
 #include "livo_atlas/gaussian/gaussian_free_camera.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/gaussian/render_metadata_protocol.h"
+#include "livo_atlas/gaussian/render_protocol.h"
+#include "livo_atlas/gaussian/render_validation.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

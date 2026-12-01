@@ -5,9 +5,9 @@
 #include <stdexcept>
 #include <utility>
 
-#include "geometry_map_sampling.h"
-#include "geometry_validation.h"
-#include "pose_math.h"
+#include "livo_atlas/mapping/geometry_map_sampling.h"
+#include "livo_atlas/mapping/geometry_validation.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

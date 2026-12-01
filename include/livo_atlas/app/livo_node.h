@@ -6,12 +6,12 @@
 #include <memory>
 #include <optional>
 
-#include "app/gaussian_mapping.h"
+#include "livo_atlas/app/gaussian_mapping.h"
 #include "livo_atlas/core/geometry_map_output.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/trajectory_output.h"
-#include "ros_common/input_diagnostics.h"
-#include "ros_common/processing.h"
+#include "livo_atlas/ros_common/input_diagnostics.h"
+#include "livo_atlas/ros_common/processing.h"
 
 #if LIVO_ATLAS_ROS_VERSION == 1
 #include <image_transport/image_transport.h>

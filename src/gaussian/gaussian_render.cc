@@ -6,10 +6,10 @@
 #include <limits>
 #include <stdexcept>
 
-#include "gaussian/free_camera_protocol.h"
-#include "gaussian/render_validation.h"
+#include "livo_atlas/gaussian/free_camera_protocol.h"
 #include "livo_atlas/gaussian/gaussian_projection.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/gaussian/render_validation.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

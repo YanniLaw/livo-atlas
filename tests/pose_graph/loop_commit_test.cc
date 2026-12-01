@@ -1,4 +1,4 @@
-#include "pose_graph/loop_commit.h"
+#include "livo_atlas/pose_graph/loop_commit.h"
 
 #include <gtest/gtest.h>
 

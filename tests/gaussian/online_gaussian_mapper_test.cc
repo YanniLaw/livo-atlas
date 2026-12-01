@@ -1,7 +1,7 @@
-#include "livo_atlas/core/online_gaussian_options.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
 
 #include <fcntl.h>
+#include <gtest/gtest.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -17,18 +17,17 @@
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <opencv2/core/persistence.hpp>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include <gtest/gtest.h>
-#include <opencv2/core/persistence.hpp>
-
 #include "core/fixtures.h"
-#include "gaussian/wire_protocol.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/core/online_gaussian_options.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 #include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {

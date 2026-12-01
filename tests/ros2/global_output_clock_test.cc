@@ -1,11 +1,10 @@
 #include <atomic>
-
 #include <opencv2/core.hpp>
 #include <rosgraph_msgs/msg/clock.hpp>
 
-#include "app/livo_node.h"
 #include "core/fixtures.h"
 #include "geometry_map_fixture.h"
+#include "livo_atlas/app/livo_node.h"
 #include "livo_atlas/ros2/geometry_map_publisher.h"
 #include "livo_atlas/ros2/keyframe_trajectory_publisher.h"
 #include "ros2/global_output_test_support.h"

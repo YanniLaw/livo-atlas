@@ -1,14 +1,13 @@
 #include "livo_atlas/ros2/keyframe_trajectory_publisher.h"
 
+#include <cstdint>
 #include <rclcpp/qos.hpp>
 #include <rclcpp/utilities.hpp>
-
-#include <cstdint>
 #include <stdexcept>
 #include <utility>
 
 #include "livo_atlas/core/global_output_options.h"
-#include "ros_common/trajectory_messages.h"
+#include "livo_atlas/ros_common/trajectory_messages.h"
 
 namespace livo_atlas::ros2 {
 

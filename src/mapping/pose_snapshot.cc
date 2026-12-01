@@ -4,8 +4,8 @@
 #include <limits>
 #include <stdexcept>
 
-#include "common/rotation_projection.h"
-#include "pose_math.h"
+#include "livo_atlas/common/rotation_projection.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace pose_math {

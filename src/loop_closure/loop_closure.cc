@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include "loop_closure/loop_query.h"
+#include "livo_atlas/loop_closure/loop_query.h"
 
 namespace livo_atlas {
 

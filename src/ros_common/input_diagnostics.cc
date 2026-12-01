@@ -1,4 +1,4 @@
-#include "ros_common/input_diagnostics.h"
+#include "livo_atlas/ros_common/input_diagnostics.h"
 
 namespace livo_atlas::ros_detail {
 

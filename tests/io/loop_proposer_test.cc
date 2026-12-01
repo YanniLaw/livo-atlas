@@ -1,5 +1,8 @@
-#include "io/loop_proposer.h"
+#include "livo_atlas/io/loop_proposer.h"
 
+#include <gtest/gtest.h>
+
+#include <Eigen/Geometry>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -8,13 +11,10 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <opencv2/core/persistence.hpp>
 #include <stdexcept>
 #include <string>
 #include <utility>
-
-#include <Eigen/Geometry>
-#include <gtest/gtest.h>
-#include <opencv2/core/persistence.hpp>
 
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/online_submap_store.h"

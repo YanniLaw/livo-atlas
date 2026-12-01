@@ -1,4 +1,4 @@
-#include "gaussian_mapping.h"
+#include "livo_atlas/app/gaussian_mapping.h"
 
 #include <stdexcept>
 
@@ -10,7 +10,7 @@
 #include <sstream>
 #include <string_view>
 
-#include "app/gaussian_view_bridge.h"
+#include "livo_atlas/app/gaussian_view_bridge.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/gaussian/gaussian_render_output.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"

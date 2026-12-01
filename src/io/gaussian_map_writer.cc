@@ -16,8 +16,8 @@
 #include <system_error>
 #include <vector>
 
-#include "gaussian/submap_protocol.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/gaussian/submap_protocol.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

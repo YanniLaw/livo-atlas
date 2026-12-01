@@ -1,5 +1,3 @@
-#include "pose_graph/pose_graph.h"
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -20,6 +18,7 @@
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/loop_closure/loop_closure.h"
+#include "livo_atlas/pose_graph/pose_graph.h"
 #include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {

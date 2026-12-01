@@ -1,4 +1,4 @@
-#include "io/loop_admission_io.h"
+#include "livo_atlas/io/loop_admission_io.h"
 
 #include <algorithm>
 #include <optional>
@@ -7,11 +7,11 @@
 #include <string>
 #include <type_traits>
 
-#include "pose_graph/loop_option_fields.h"
-#include "io/dataset_metadata.h"
-#include "io/loop_diagnostics.h"
-#include "io/loop_options.h"
+#include "livo_atlas/io/dataset_metadata.h"
+#include "livo_atlas/io/loop_diagnostics.h"
+#include "livo_atlas/io/loop_options.h"
 #include "livo_atlas/io/online_submap_store.h"
+#include "livo_atlas/pose_graph/loop_option_fields.h"
 
 namespace livo_atlas {
 namespace fs = std::filesystem;

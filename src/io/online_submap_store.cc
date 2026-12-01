@@ -4,7 +4,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "dataset_metadata.h"
+#include "livo_atlas/io/dataset_metadata.h"
 
 namespace livo_atlas {
 namespace {

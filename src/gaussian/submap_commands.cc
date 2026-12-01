@@ -1,18 +1,18 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "gaussian/evaluation_protocol.h"
-#include "gaussian/free_camera_protocol.h"
-#include "gaussian/mapper_io.h"
-#include "gaussian/render_metadata_protocol.h"
-#include "gaussian/render_protocol.h"
-#include "gaussian/render_validation.h"
-#include "gaussian/submap_protocol.h"
 #include "livo_atlas/frontend/calibration.h"
+#include "livo_atlas/gaussian/evaluation_protocol.h"
+#include "livo_atlas/gaussian/free_camera_protocol.h"
+#include "livo_atlas/gaussian/mapper_io.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
+#include "livo_atlas/gaussian/render_metadata_protocol.h"
+#include "livo_atlas/gaussian/render_protocol.h"
+#include "livo_atlas/gaussian/render_validation.h"
+#include "livo_atlas/gaussian/submap_protocol.h"
 #include "livo_atlas/io/gaussian_map_writer.h"
 #include "livo_atlas/io/reconstruction_view.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

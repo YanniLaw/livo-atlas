@@ -1,4 +1,4 @@
-#include "colmap_camera.h"
+#include "livo_atlas/io/colmap_camera.h"
 
 #include <Eigen/SVD>
 #include <algorithm>

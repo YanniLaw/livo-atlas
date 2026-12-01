@@ -7,9 +7,9 @@
 #include <stdexcept>
 #include <utility>
 
-#include "gaussian/projection_envelope.h"
-#include "gaussian/render_validation.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/gaussian/projection_envelope.h"
+#include "livo_atlas/gaussian/render_validation.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

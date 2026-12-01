@@ -1,4 +1,4 @@
-#include "app/livo_node.h"
+#include "livo_atlas/app/livo_node.h"
 
 #include <atomic>
 #include <chrono>
@@ -15,7 +15,7 @@
 #include <rclcpp/executors/multi_threaded_executor.hpp>
 #endif
 
-#include "app/shutdown_signal.h"
+#include "livo_atlas/app/shutdown_signal.h"
 #include "livo_atlas/common/logging.h"
 
 namespace livo_atlas::app {

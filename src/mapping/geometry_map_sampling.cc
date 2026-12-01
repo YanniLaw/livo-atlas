@@ -1,4 +1,4 @@
-#include "geometry_map_sampling.h"
+#include "livo_atlas/mapping/geometry_map_sampling.h"
 
 #include <algorithm>
 #include <cmath>

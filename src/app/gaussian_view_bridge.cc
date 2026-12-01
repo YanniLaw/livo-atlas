@@ -1,10 +1,9 @@
-#include "app/gaussian_view_bridge.h"
+#include "livo_atlas/app/gaussian_view_bridge.h"
 
+#include <Eigen/Geometry>
 #include <cmath>
 #include <limits>
 #include <utility>
-
-#include <Eigen/Geometry>
 
 #if LIVO_ATLAS_ROS_VERSION == 1
 #include <ros/node_handle.h>

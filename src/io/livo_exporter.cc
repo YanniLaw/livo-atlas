@@ -14,11 +14,11 @@
 #include <sstream>
 #include <stdexcept>
 
-#include "image_writer.h"
 #include "livo_atlas/camera/camera_config.h"
 #include "livo_atlas/camera/camera_factory.h"
 #include "livo_atlas/camera/pinhole_camera.h"
 #include "livo_atlas/common/so3_math.h"
+#include "livo_atlas/io/image_writer.h"
 
 namespace livo_atlas {
 namespace {

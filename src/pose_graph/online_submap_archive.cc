@@ -1,9 +1,9 @@
-#include "pose_graph/online_submap_archive.h"
+#include "livo_atlas/pose_graph/online_submap_archive.h"
 
 #include <utility>
 
-#include "mapping/pose_math.h"
-#include "mapping/submap_pose_comparison.h"
+#include "livo_atlas/mapping/pose_math.h"
+#include "livo_atlas/mapping/submap_pose_comparison.h"
 
 namespace livo_atlas::pose_graph {
 

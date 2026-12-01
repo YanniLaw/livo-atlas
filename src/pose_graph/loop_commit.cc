@@ -1,9 +1,9 @@
-#include "pose_graph/loop_commit.h"
+#include "livo_atlas/pose_graph/loop_commit.h"
 
 #include <cmath>
 #include <stdexcept>
 
-#include "io/loop_admission_io.h"
+#include "livo_atlas/io/loop_admission_io.h"
 
 namespace livo_atlas {
 namespace {

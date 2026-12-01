@@ -1,6 +1,7 @@
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
 
 #include <fcntl.h>
+#include <glog/logging.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -11,7 +12,6 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
-#include <glog/logging.h>
 #include <iterator>
 #include <limits>
 #include <opencv2/core/persistence.hpp>
@@ -23,13 +23,13 @@
 #include <system_error>
 #include <utility>
 
-#include "gaussian/mapper_io.h"
-#include "gaussian/wire_protocol.h"
 #include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/gaussian/mapper_io.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 #include "livo_atlas/io/gaussian_map_writer.h"
 #include "livo_atlas/io/gaussian_render_writer.h"
 #include "livo_atlas/io/reconstruction_view.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

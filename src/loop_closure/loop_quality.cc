@@ -1,15 +1,14 @@
-#include "loop_closure/loop_internal.h"
+#include <pcl/kdtree/kdtree_flann.h>
 
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <vector>
 
-#include <Eigen/Eigenvalues>
-#include <pcl/kdtree/kdtree_flann.h>
-
-#include "common/timing.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/common/timing.h"
+#include "livo_atlas/loop_closure/loop_internal.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas::loop_internal {
 namespace {

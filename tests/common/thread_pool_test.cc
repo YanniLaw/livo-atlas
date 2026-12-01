@@ -1,4 +1,4 @@
-#include "common/thread_pool.h"
+#include "livo_atlas/common/thread_pool.h"
 
 #include <gtest/gtest.h>
 
@@ -9,7 +9,7 @@
 #include <memory>
 #include <mutex>
 
-#include "common/task.h"
+#include "livo_atlas/common/task.h"
 
 namespace livo_atlas {
 namespace {

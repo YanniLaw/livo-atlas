@@ -21,8 +21,8 @@
 
 #include "livo_atlas/common/so3_math.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
-#include "ros_common/publication_timing.h"
-#include "ros_common/topic_limits.h"
+#include "livo_atlas/ros_common/publication_timing.h"
+#include "livo_atlas/ros_common/topic_limits.h"
 
 namespace livo_atlas::ros2 {
 namespace {

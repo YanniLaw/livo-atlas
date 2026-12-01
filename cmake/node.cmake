@@ -10,7 +10,6 @@ if(TARGET livo_atlas_online_gaussian)
 endif()
 
 add_executable(fastlivo_mapping src/app/livo_main.cc src/app/livo_app.cc)
-target_include_directories(fastlivo_mapping PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(fastlivo_mapping PRIVATE ${livo_atlas_node_target})
 if(LIVO_ATLAS_ROS_VERSION STREQUAL "1")
   add_dependencies(fastlivo_mapping ${PROJECT_NAME}_generate_messages_cpp)

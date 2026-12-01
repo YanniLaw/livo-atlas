@@ -1,8 +1,8 @@
 #ifndef LIVO_ATLAS_GAUSSIAN_EVALUATION_PROTOCOL_H_
 #define LIVO_ATLAS_GAUSSIAN_EVALUATION_PROTOCOL_H_
 
-#include "gaussian/wire_protocol.h"
 #include "livo_atlas/gaussian/gaussian_evaluation.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 #include "livo_atlas/io/reconstruction_view.h"
 
 namespace livo_atlas {

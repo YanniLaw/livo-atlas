@@ -1,6 +1,6 @@
 /*
  * Copyright 2018 The Cartographer Authors
- * Modified by livo-atlas to use the project namespace.
+ * Modified by livo-atlas to use its namespace and void task callbacks.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -25,13 +25,8 @@
 namespace livo_atlas {
 
 struct WorkItem {
-  enum class Result {
-    kDoNotRunOptimization,
-    kRunOptimization,
-  };
-
   std::chrono::steady_clock::time_point time;
-  std::function<Result()> task;
+  std::function<void()> task;
 };
 
 using WorkQueue = std::deque<WorkItem>;

@@ -17,10 +17,10 @@
  * limitations under the License.
  */
 
-#include "common/task.h"
+#include "livo_atlas/common/task.h"
 
-#include "common/thread_pool.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/thread_pool.h"
 
 namespace livo_atlas {
 

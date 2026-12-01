@@ -1,12 +1,11 @@
-#include "gaussian/render_validation.h"
+#include "livo_atlas/gaussian/render_validation.h"
 
+#include <Eigen/LU>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
-#include <Eigen/LU>
-
-#include "mapping/pose_math.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

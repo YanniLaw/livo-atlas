@@ -11,9 +11,9 @@
 #include <string>
 #include <utility>
 
+#include "livo_atlas/mapping/geometry_map_sampling.h"
 #include "livo_atlas/mapping/geometry_map_snapshot.h"
-#include "mapping/geometry_map_sampling.h"
-#include "ros_common/time_conversion.h"
+#include "livo_atlas/ros_common/time_conversion.h"
 
 namespace livo_atlas::ros_detail {
 

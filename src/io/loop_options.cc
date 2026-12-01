@@ -1,6 +1,6 @@
-#include "io/loop_options.h"
+#include "livo_atlas/io/loop_options.h"
 
-#include "pose_graph/loop_option_fields.h"
+#include "livo_atlas/pose_graph/loop_option_fields.h"
 
 namespace livo_atlas::loop_options {
 using loop_option_fields::RegistrationFields;

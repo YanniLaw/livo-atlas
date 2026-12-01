@@ -3,14 +3,13 @@
 
 #include <cmath>
 #include <limits>
+#include <opencv2/core/persistence.hpp>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
 
-#include <opencv2/core/persistence.hpp>
-
-#include "io/dataset_metadata.h"
+#include "livo_atlas/io/dataset_metadata.h"
 #include "livo_atlas/loop_closure/loop_registration.h"
 #include "livo_atlas/loop_closure/loop_search.h"
 

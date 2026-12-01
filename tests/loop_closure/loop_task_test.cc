@@ -9,8 +9,8 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
-#include <future>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -21,14 +21,14 @@
 #include <utility>
 #include <vector>
 
-#include "common/thread_pool.h"
+#include "livo_atlas/common/thread_pool.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/online_submap_store.h"
+#include "livo_atlas/loop_closure/loop_internal.h"
+#include "livo_atlas/loop_closure/loop_query.h"
 #include "livo_atlas/mapping/geometry_mapper.h"
 #include "loop_closure/loop_dataset_fixtures.h"
 #include "loop_closure/loop_fixtures.h"
-#include "loop_closure/loop_internal.h"
-#include "loop_closure/loop_query.h"
 
 namespace livo_atlas {
 namespace {
@@ -142,14 +142,14 @@ TEST_F(LoopTaskTest, FailedQueryDoesNotTimeSkippedBatches) {
   fs::remove(root_ / "frames/5/cloud.pcd");
   const auto options = loop_test::NearbyOptions();
   ManualThreadPool pool;
-  auto payload = std::make_shared<LoopTaskResult>(
-      LoopTaskResult{task, {}, {}});
+  auto result = std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
   testing::internal::CaptureStderr();
-  ScheduleLoopQuery(payload, options, PrepareLoopTask(task, options), pool, 4,
-                    [](auto) {}, true);
+  ScheduleLoopQuery(
+      result, options, PrepareLoopQuery(task, options), pool, 4, [](auto) {},
+      true);
   while (pool.ready_count()) pool.RunLastReady();
   const auto log = testing::internal::GetCapturedStderr();
-  ASSERT_TRUE(payload->error);
+  ASSERT_TRUE(result->error);
   const std::string stage = "stage=loop_verification_batch seconds=";
   const auto first = log.find(stage);
   ASSERT_NE(first, std::string::npos);
@@ -160,16 +160,16 @@ TEST_F(LoopTaskTest, ForwardReverseShareCovariances) {
   const auto task = Task();
   const auto options = loop_test::NearbyOptions();
   ManualThreadPool pool;
-  auto payload = std::make_shared<LoopTaskResult>(
-      LoopTaskResult{task, {}, {}});
+  auto result = std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
   testing::internal::CaptureStderr();
-  ScheduleLoopQuery(payload, options, PrepareLoopTask(task, options), pool, 4,
-                    [](auto) {}, true);
+  ScheduleLoopQuery(
+      result, options, PrepareLoopQuery(task, options), pool, 4, [](auto) {},
+      true);
   while (pool.ready_count()) pool.RunLastReady();
   const auto log = testing::internal::GetCapturedStderr();
-  ASSERT_FALSE(payload->error);
-  ASSERT_TRUE(payload->admission);
-  ASSERT_TRUE(payload->admission->proposal);
+  ASSERT_FALSE(result->error);
+  ASSERT_TRUE(result->admission);
+  ASSERT_TRUE(result->admission->proposal);
   ASSERT_NE(log.find("stage=loop_gicp_reverse seconds="), std::string::npos);
   for (const auto* name : {"source", "target"}) {
     const auto stage = std::string("stage=loop_gicp_covariance_") + name;
@@ -216,19 +216,20 @@ TEST_F(LoopTaskTest, QueryStageTimingIsOptIn) {
   const auto expected = RunLoopTask(task, options);
   for (const bool enabled : {false, true}) {
     ManualThreadPool pool;
-    auto payload = std::make_shared<LoopTaskResult>(
-        LoopTaskResult{task, {}, {}});
+    auto result =
+        std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
     testing::internal::CaptureStderr();
-    ScheduleLoopQuery(payload, options, PrepareLoopTask(task, options), pool,
-                      4, [](auto) {}, enabled);
+    ScheduleLoopQuery(
+        result, options, PrepareLoopQuery(task, options), pool, 4, [](auto) {},
+        enabled);
     while (pool.ready_count()) pool.RunLastReady();
     const auto log = testing::internal::GetCapturedStderr();
-    ASSERT_FALSE(payload->error);
-    ASSERT_TRUE(payload->admission);
-    EXPECT_EQ(payload->admission->status, expected.status);
-    ASSERT_EQ(payload->admission->candidates.size(), 1u);
+    ASSERT_FALSE(result->error);
+    ASSERT_TRUE(result->admission);
+    EXPECT_EQ(result->admission->status, expected.status);
+    ASSERT_EQ(result->admission->candidates.size(), 1u);
     ASSERT_EQ(expected.candidates.size(), 1u);
-    const auto& actual = payload->admission->candidates.front().verification;
+    const auto& actual = result->admission->candidates.front().verification;
     const auto& reference = expected.candidates.front().verification;
     ASSERT_TRUE(actual.target_from_source);
     ASSERT_TRUE(reference.target_from_source);
@@ -289,14 +290,14 @@ TEST_F(LoopTaskTest, ParallelCandidatesRespectBudgetAndSearchOrder) {
       options.geometry.max_resident_submaps = resident;
       const auto expected = RunLoopTask(task, options);
       ASSERT_EQ(expected.candidates.size(), 5u);
-      auto payload = std::make_shared<LoopTaskResult>(
-          LoopTaskResult{task, {}, {}});
-      auto prepared = PrepareLoopTask(task, options);
+      auto result =
+          std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
+      auto prepared = PrepareLoopQuery(task, options);
       ManualThreadPool pool;
       int completed = 0;
-      ScheduleLoopQuery(payload, options, std::move(prepared), pool, threads,
-                        [&](auto result) {
-                          EXPECT_EQ(result, payload);
+      ScheduleLoopQuery(result, options, std::move(prepared), pool, threads,
+                        [&](auto completed_result) {
+                          EXPECT_EQ(completed_result, result);
                           ++completed;
                         });
       ASSERT_EQ(pool.ready_count(), 1u);
@@ -310,9 +311,9 @@ TEST_F(LoopTaskTest, ParallelCandidatesRespectBudgetAndSearchOrder) {
         pool.RunLastReady();  // Finish candidates in reverse readiness order.
       }
       ASSERT_EQ(completed, 1);
-      ASSERT_FALSE(payload->error);
-      ASSERT_TRUE(payload->admission);
-      const auto& actual = *payload->admission;
+      ASSERT_FALSE(result->error);
+      ASSERT_TRUE(result->admission);
+      const auto& actual = *result->admission;
       EXPECT_EQ(actual.status, expected.status);
       ASSERT_EQ(actual.candidates.size(), expected.candidates.size());
       for (std::size_t i = 0; i < actual.candidates.size(); ++i) {
@@ -341,11 +342,11 @@ TEST_F(LoopTaskTest, PoolShutdownDrainsAllDependentBatches) {
     auto future = completed.get_future();
     {
       ThreadPool pool(threads);
-      auto payload = std::make_shared<LoopTaskResult>(
-          LoopTaskResult{task, {}, {}});
-      ScheduleLoopQuery(payload, options, PrepareLoopTask(task, options), pool,
-                        threads, [&](auto result) {
-                          completed.set_value(std::move(result));
+      auto result =
+          std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
+      ScheduleLoopQuery(result, options, PrepareLoopQuery(task, options), pool,
+                        threads, [&](auto completed_result) {
+                          completed.set_value(std::move(completed_result));
                         });
       // No further scheduling is allowed once destruction starts.
     }
@@ -364,29 +365,29 @@ TEST_F(LoopTaskTest, PartialRegistrationCanDrainAfterEverySubmissionFailure) {
   task.input.query_id = 7;
   const auto options = loop_test::NearbyOptions();
   // Five candidates in three batches use 3 preparation + 5 verification +
-  // 3 merge + 1 completion Tasks. Fail each submission in turn.
+  // 3 batch completions + 1 query completion. Fail each submission in turn.
   for (std::size_t failure = 1; failure <= 12; ++failure) {
     SCOPED_TRACE(failure);
     ManualThreadPool pool;
     pool.FailAt(failure);
-    auto payload = std::make_shared<LoopTaskResult>(
-        LoopTaskResult{task, {}, {}});
+    auto result =
+        std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
     int completed = 0;
     try {
-      ScheduleLoopQuery(payload, options, PrepareLoopTask(task, options), pool,
+      ScheduleLoopQuery(result, options, PrepareLoopQuery(task, options), pool,
                         4, [&](auto) { ++completed; });
       FAIL() << "Expected submission failure";
     } catch (const std::bad_alloc&) {
-      payload->error = std::current_exception();
+      result->error = std::current_exception();
     }
-    const auto failure_result = payload->error;
+    const auto failure_result = result->error;
     for (int step = 0; pool.ready_count() && step < 100; ++step)
       pool.RunLastReady();
     EXPECT_EQ(pool.ready_count(), 0u);
     EXPECT_EQ(pool.waiting_count(), 0u);
     EXPECT_EQ(completed, 0);
-    EXPECT_EQ(payload->error, failure_result);
-    EXPECT_FALSE(payload->admission);
+    EXPECT_EQ(result->error, failure_result);
+    EXPECT_FALSE(result->admission);
   }
 }
 
@@ -401,19 +402,19 @@ TEST_F(LoopTaskTest, EmptyAndBudgetLimitedQueriesDoNotReadGeometry) {
     } else {
       task.input.query_id = 0;
     }
-    auto payload = std::make_shared<LoopTaskResult>(
-        LoopTaskResult{task, {}, {}});
+    auto result =
+        std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
     ManualThreadPool pool;
     int completed = 0;
-    ScheduleLoopQuery(payload, options, PrepareLoopTask(task, options), pool, 1,
+    ScheduleLoopQuery(result, options, PrepareLoopQuery(task, options), pool, 1,
                       [&](auto) { ++completed; });
     ASSERT_EQ(pool.ready_count(), 1u);
     pool.RunLastReady();
     EXPECT_EQ(pool.ready_count(), 0u);
     ASSERT_EQ(completed, 1);
-    ASSERT_FALSE(payload->error);
-    ASSERT_TRUE(payload->admission);
-    EXPECT_EQ(payload->admission->status,
+    ASSERT_FALSE(result->error);
+    ASSERT_TRUE(result->admission);
+    EXPECT_EQ(result->admission->status,
               limited ? LoopAdmissionStatus::kResourceLimit
                       : LoopAdmissionStatus::kNoCandidate);
   }
@@ -423,17 +424,16 @@ TEST_F(LoopTaskTest, CandidateReadFailureStillCompletesDependencyGraph) {
   const auto task = Task();
   fs::remove(root_ / "frames/0/cloud.pcd");
   const auto options = loop_test::NearbyOptions();
-  auto payload = std::make_shared<LoopTaskResult>(
-      LoopTaskResult{task, {}, {}});
+  auto result = std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
   ManualThreadPool pool;
   int completed = 0;
-  ScheduleLoopQuery(payload, options, PrepareLoopTask(task, options), pool, 4,
+  ScheduleLoopQuery(result, options, PrepareLoopQuery(task, options), pool, 4,
                     [&](auto) { ++completed; });
   for (int step = 0; pool.ready_count() && step < 100; ++step)
     pool.RunLastReady();
   EXPECT_EQ(completed, 1);
-  ASSERT_TRUE(payload->error);
-  EXPECT_THROW(std::rethrow_exception(payload->error), std::runtime_error);
+  ASSERT_TRUE(result->error);
+  EXPECT_THROW(std::rethrow_exception(result->error), std::runtime_error);
 }
 
 TEST_F(LoopTaskTest, DispatchFrontierAndGeometryViews) {

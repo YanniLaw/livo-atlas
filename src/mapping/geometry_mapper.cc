@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
-#include "geometry_validation.h"
-#include "pose_math.h"
+#include "livo_atlas/mapping/geometry_validation.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

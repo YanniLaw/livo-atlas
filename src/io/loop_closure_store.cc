@@ -8,10 +8,10 @@
 #include <set>
 #include <stdexcept>
 
-#include "io/dataset_metadata.h"
-#include "io/loop_admission_io.h"
-#include "io/loop_options.h"
+#include "livo_atlas/io/dataset_metadata.h"
 #include "livo_atlas/io/keyframe_store.h"
+#include "livo_atlas/io/loop_admission_io.h"
+#include "livo_atlas/io/loop_options.h"
 #include "livo_atlas/io/online_submap_store.h"
 
 namespace livo_atlas {

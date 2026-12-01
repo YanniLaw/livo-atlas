@@ -3,10 +3,10 @@
 
 #include <string>
 
-#include "gaussian/mapper_io.h"
-#include "gaussian/render_protocol.h"
 #include "gaussian/render_metadata_test_helpers.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/gaussian/mapper_io.h"
+#include "livo_atlas/gaussian/render_protocol.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace test {

@@ -1,4 +1,4 @@
-#include "gaussian/render_metadata_protocol.h"
+#include "livo_atlas/gaussian/render_metadata_protocol.h"
 
 #include <charconv>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <string>
 #include <system_error>
 
-#include "gaussian/mapper_io.h"
+#include "livo_atlas/gaussian/mapper_io.h"
 
 namespace livo_atlas {
 namespace {

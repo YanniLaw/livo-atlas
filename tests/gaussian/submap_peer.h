@@ -16,10 +16,10 @@
 #include <thread>
 #include <vector>
 
-#include "gaussian/wire_protocol.h"
-#include "gaussian/render_test_helpers.h"
-#include "gaussian/render_metadata_protocol.h"
 #include "gaussian/render_metadata_test_helpers.h"
+#include "gaussian/render_test_helpers.h"
+#include "livo_atlas/gaussian/render_metadata_protocol.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 
 namespace livo_atlas {
 namespace test {

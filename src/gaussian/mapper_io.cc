@@ -1,4 +1,4 @@
-#include "gaussian/mapper_io.h"
+#include "livo_atlas/gaussian/mapper_io.h"
 
 #include <cstring>
 #include <fstream>

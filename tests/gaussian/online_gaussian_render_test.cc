@@ -24,9 +24,9 @@
 
 #include "core/fixtures.h"
 #include "gaussian/submap_peer.h"
-#include "gaussian/wire_protocol.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 
 namespace {
 std::atomic<bool> fail_joint_publication{false};

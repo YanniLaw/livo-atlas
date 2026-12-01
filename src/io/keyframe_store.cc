@@ -15,8 +15,8 @@
 #include <string>
 #include <utility>
 
-#include "dataset_metadata.h"
-#include "image_writer.h"
+#include "livo_atlas/io/dataset_metadata.h"
+#include "livo_atlas/io/image_writer.h"
 
 namespace livo_atlas {
 namespace {

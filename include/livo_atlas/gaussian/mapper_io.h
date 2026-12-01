@@ -1,11 +1,12 @@
 #ifndef LIVO_ATLAS_GAUSSIAN_MAPPER_IO_H_
 #define LIVO_ATLAS_GAUSSIAN_MAPPER_IO_H_
 
-#include <functional>
 #include <filesystem>
+#include <functional>
 #include <opencv2/core.hpp>
-#include "gaussian/wire_protocol.h"
+
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 #include "livo_atlas/io/reconstruction_view.h"
 
 namespace livo_atlas {

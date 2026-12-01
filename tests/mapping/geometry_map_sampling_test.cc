@@ -1,12 +1,12 @@
-#include "mapping/geometry_map_sampling.h"
+#include "livo_atlas/mapping/geometry_map_sampling.h"
+
+#include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
-
-#include <gtest/gtest.h>
 
 namespace livo_atlas::geometry_map_detail {
 namespace {

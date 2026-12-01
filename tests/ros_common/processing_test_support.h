@@ -7,8 +7,8 @@
 #include <thread>
 #include <utility>
 
-#include "app/livo_node.h"
-#include "ros_common/processing.h"
+#include "livo_atlas/app/livo_node.h"
+#include "livo_atlas/ros_common/processing.h"
 
 namespace livo_atlas::ros_test {
 

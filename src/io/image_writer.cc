@@ -1,4 +1,4 @@
-#include "image_writer.h"
+#include "livo_atlas/io/image_writer.h"
 
 #include <fstream>
 #include <opencv2/imgcodecs.hpp>

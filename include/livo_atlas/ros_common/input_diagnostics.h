@@ -10,8 +10,8 @@
 #include <string>
 #include <utility>
 
-#include "common/timing.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/timing.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/sensor/sensor_dispatcher.h"
 

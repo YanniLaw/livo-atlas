@@ -1,11 +1,11 @@
-#include "app/livo_app.h"
+#include "livo_atlas/app/livo_app.h"
 
 #include <exception>
 #include <memory>
 #include <optional>
 
-#include "app/livo_node.h"
-#include "app/shutdown_signal.h"
+#include "livo_atlas/app/livo_node.h"
+#include "livo_atlas/app/shutdown_signal.h"
 #include "livo_atlas/common/logging.h"
 
 namespace livo_atlas::app {

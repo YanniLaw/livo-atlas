@@ -10,7 +10,7 @@
 
 ## 已实现的修复
 
-私有 `src/io/image_writer.h/.cc` 统一 KeyframeStore、LivoExporter 和离线 COLMAP 导出的图片写入。
+私有 `include/livo_atlas/io/image_writer.h` 和 `src/io/image_writer.cc` 统一 KeyframeStore、LivoExporter 和离线 COLMAP 导出的图片写入。
 按扩展名编码，检查二进制写入和显式关闭；PNG、JPEG、灰度及非连续图像保持原格式选择。
 两个历史调用者的真实文件大小限制测试先失败后通过：截断PNG不得提交关键帧，也不得写下成功图像位姿。
 已有关键帧前缀保持可读，发生存储错误的写入器保持终止失败状态。

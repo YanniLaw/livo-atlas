@@ -1,14 +1,5 @@
 #include "livo_atlas/optimization/optimizer.h"
 
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <stdexcept>
-#include <vector>
-
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/linear/linearExceptions.h>
@@ -18,7 +9,16 @@
 #include <gtsam/slam/BetweenFactor.h>
 #include <gtsam/slam/PriorFactor.h>
 
-#include "common/rotation_projection.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <stdexcept>
+#include <vector>
+
+#include "livo_atlas/common/rotation_projection.h"
 
 namespace livo_atlas {
 namespace {

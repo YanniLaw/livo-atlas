@@ -1,6 +1,8 @@
 #ifndef LIVO_ATLAS_ROS_COMMON_TRAJECTORY_MESSAGES_H_
 #define LIVO_ATLAS_ROS_COMMON_TRAJECTORY_MESSAGES_H_
 
+#include <Eigen/Geometry>
+#include <Eigen/LU>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -9,11 +11,8 @@
 #include <string>
 #include <utility>
 
-#include <Eigen/Geometry>
-#include <Eigen/LU>
-
 #include "livo_atlas/mapping/trajectory_snapshot.h"
-#include "ros_common/time_conversion.h"
+#include "livo_atlas/ros_common/time_conversion.h"
 
 namespace livo_atlas::ros_detail {
 

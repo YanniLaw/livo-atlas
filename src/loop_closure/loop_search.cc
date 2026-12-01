@@ -5,8 +5,8 @@
 #include <set>
 #include <stdexcept>
 
+#include "livo_atlas/loop_closure/loop_internal.h"
 #include "livo_atlas/mapping/geometry_submap.h"
-#include "loop_closure/loop_internal.h"
 
 namespace livo_atlas {
 namespace loop_internal {

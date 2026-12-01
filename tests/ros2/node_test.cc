@@ -1,28 +1,27 @@
-#include "app/livo_node.h"
+#include <gtest/gtest.h>
 
 #include <chrono>
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <nav_msgs/msg/odometry.hpp>
+#include <opencv2/core.hpp>
+#include <sensor_msgs/msg/point_cloud2.hpp>
 #include <stdexcept>
 #include <string>
+#include <tf2_msgs/msg/tf_message.hpp>
 #include <thread>
 #include <utility>
 #include <vector>
 
-#include <gtest/gtest.h>
-#include <nav_msgs/msg/odometry.hpp>
-#include <opencv2/core.hpp>
-#include <sensor_msgs/msg/point_cloud2.hpp>
-#include <tf2_msgs/msg/tf_message.hpp>
-
 #include "core/fixtures.h"
+#include "livo_atlas/app/livo_node.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
 #include "livo_atlas/ros2/node_options.h"
+#include "livo_atlas/ros_common/input_diagnostics.h"
 #include "ros2/fixtures.h"
 #include "ros2/global_output_test_support.h"
-#include "ros_common/input_diagnostics.h"
 #include "ros_common/processing_test_support.h"
 
 namespace livo_atlas::ros2 {

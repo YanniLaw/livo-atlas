@@ -1,18 +1,17 @@
-#include "loop_closure/loop_selection.h"
+#include "livo_atlas/loop_closure/loop_selection.h"
 
+#include <Eigen/Geometry>
 #include <algorithm>
 #include <cmath>
 #include <tuple>
 
-#include <Eigen/Geometry>
-
-#include "common/rotation_projection.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/common/rotation_projection.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas::loop_internal {
 namespace {
 
-bool Intersects(const Submap& a, const Submap& b) {
+bool ShareKeyframes(const Submap& a, const Submap& b) {
   auto i = a.keyframe_ids.begin(), j = b.keyframe_ids.begin();
   while (i != a.keyframe_ids.end() && j != b.keyframe_ids.end()) {
     if (*i == *j) return true;
@@ -24,7 +23,7 @@ bool Intersects(const Submap& a, const Submap& b) {
   return false;
 }
 
-std::uint64_t Distance(std::uint64_t a, std::uint64_t b) {
+std::uint64_t SubmapIdDistance(std::uint64_t a, std::uint64_t b) {
   return a > b ? a - b : b - a;
 }
 
@@ -32,21 +31,22 @@ bool Correlated(const AcceptedLoop& a, const AcceptedLoop& b,
                 std::uint64_t gap) {
   for (const auto* endpoint_a : {&a.target.primary, &a.source.primary}) {
     for (const auto* endpoint_b : {&b.target.primary, &b.source.primary}) {
-      if (Intersects(*endpoint_a, *endpoint_b)) return true;
+      if (ShareKeyframes(*endpoint_a, *endpoint_b)) return true;
     }
   }
-  return Distance(a.target.primary.id, b.target.primary.id) <= gap &&
-         Distance(a.source.primary.id, b.source.primary.id) <= gap;
+  return SubmapIdDistance(a.target.primary.id, b.target.primary.id) <= gap &&
+         SubmapIdDistance(a.source.primary.id, b.source.primary.id) <= gap;
 }
 
 auto Rank(const LoopHypothesis& hypothesis) {
-  const auto& f = *hypothesis.report.verification.forward.metrics;
-  const auto& r = *hypothesis.report.verification.reverse.metrics;
-  return std::make_tuple(-std::min({f.source_coverage, f.target_coverage,
-                                    r.source_coverage, r.target_coverage}),
-                         std::max(*f.rmse_m, *r.rmse_m),
-                         hypothesis.report.candidate.anchor_distance_m,
-                         hypothesis.report.candidate.target_id);
+  const auto& forward = *hypothesis.report.verification.forward.metrics;
+  const auto& reverse = *hypothesis.report.verification.reverse.metrics;
+  return std::make_tuple(
+      -std::min({forward.source_coverage, forward.target_coverage,
+                 reverse.source_coverage, reverse.target_coverage}),
+      std::max(*forward.rmse_m, *reverse.rmse_m),
+      hypothesis.report.candidate.anchor_distance_m,
+      hypothesis.report.candidate.target_id);
 }
 
 RigidTransform HypothesisPose(const LoopHypothesis& hypothesis,

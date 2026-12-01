@@ -1,11 +1,10 @@
-#include "loop_closure/loop_internal.h"
+#include <gtest/gtest.h>
 
 #include <cmath>
 #include <string>
 #include <utility>
 
-#include <gtest/gtest.h>
-
+#include "livo_atlas/loop_closure/loop_internal.h"
 #include "loop_closure/loop_fixtures.h"
 
 namespace livo_atlas {

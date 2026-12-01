@@ -1,12 +1,12 @@
-#include "gaussian/free_camera_protocol.h"
+#include "livo_atlas/gaussian/free_camera_protocol.h"
 
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
 
-#include "gaussian/mapper_io.h"
-#include "gaussian/render_validation.h"
-#include "gaussian/submap_protocol.h"
+#include "livo_atlas/gaussian/mapper_io.h"
+#include "livo_atlas/gaussian/render_validation.h"
+#include "livo_atlas/gaussian/submap_protocol.h"
 
 namespace livo_atlas {
 namespace {

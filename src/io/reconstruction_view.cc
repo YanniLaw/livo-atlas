@@ -6,8 +6,8 @@
 #include <stdexcept>
 #include <utility>
 
-#include "io/colmap_camera.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/io/colmap_camera.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 

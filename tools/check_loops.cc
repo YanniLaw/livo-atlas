@@ -2,8 +2,8 @@
 #include <filesystem>
 #include <stdexcept>
 
-#include "io/dataset_metadata.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/io/dataset_metadata.h"
 #include "livo_atlas/io/loop_closure_store.h"
 
 int main(int argc, char** argv) {

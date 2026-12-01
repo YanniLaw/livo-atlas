@@ -1,4 +1,7 @@
-#include "app/livo_node.h"
+#include <gtest/gtest.h>
+#include <nav_msgs/Odometry.h>
+#include <pcl_conversions/pcl_conversions.h>
+#include <ros/ros.h>
 
 #include <atomic>
 #include <chrono>
@@ -6,22 +9,17 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <opencv2/core.hpp>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <gtest/gtest.h>
-#include <nav_msgs/Odometry.h>
-#include <opencv2/core.hpp>
-#include <pcl_conversions/pcl_conversions.h>
-#include <ros/ros.h>
-
 #include "core/fixtures.h"
+#include "livo_atlas/app/livo_node.h"
+#include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
 #include "ros1/global_output_test_support.h"
 #include "ros_common/processing_test_support.h"
-
-#include "livo_atlas/common/logging.h"
 
 namespace livo_atlas::ros1 {
 namespace {

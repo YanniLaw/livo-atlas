@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "pose_math.h"
-#include "submap_pose_comparison.h"
+#include "livo_atlas/mapping/pose_math.h"
+#include "livo_atlas/mapping/submap_pose_comparison.h"
 
 namespace livo_atlas {
 

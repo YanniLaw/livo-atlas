@@ -9,7 +9,8 @@
 - 新源文件使用 `.cc`，头文件使用 `.h`；文件名使用 `snake_case`。
 - 类型和函数采用 `PascalCase`；变量采用 `snake_case`；类成员加末尾下划线；普通数据结构的公开成员不加末尾下划线。
 - 常量采用 `kPascalCase`，新类型放在 `livo_atlas` 命名空间，ROS 适配器可使用 `livo_atlas::ros1` / `ros2`。
-- 头文件使用完整项目路径对应的 include guard，独立包含时可以编译，直接包含其使用的声明。
+- 头文件统一放在 `include/livo_atlas/<模块>/`，实现放在 `src/<模块>/`。项目内按 `"livo_atlas/模块/文件.h"` 引用，普通 C++ SDK 的安装接口列在 [public_headers.cmake](../cmake/public_headers.cmake)。
+- 头文件独立包含时可以编译，直接包含其使用的声明。保护宏按逻辑模块路径命名，例如 `LIVO_ATLAS_APP_GAUSSIAN_VIEW_BRIDGE_H_`。
 - include 按相关头、系统头、标准库、其他库、工程头的顺序组织，避免依赖间接包含。
 - 使用两空格缩进，函数和控制语句的左花括号放在同行；不在公共头写 `using namespace`。
 - 相邻函数实现之间保留一个空行；对所有权、生命周期及不直观的处理顺序补充简短注释。

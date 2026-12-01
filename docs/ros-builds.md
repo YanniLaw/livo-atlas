@@ -8,7 +8,7 @@ Ubuntu22.04/Humble。跨系统需要重新编译。
 算法库、相机、同步器、文件输出和运行调度共用；`src/core` 的公开 `LivoSystem`
 统一处理普通测量，`LoadLivoConfig` 统一参数键、默认值、标定装配和校验。
 `src/ros1` 与 `src/ros2` 各自只处理参数来源、消息转换、订阅/定时器与发布。
-`src/ros_common` 存放两端共用的私有头文件，负责时间转换、输出消息构造和输入诊断。
+`include/livo_atlas/ros_common/` 声明两端共用的时间转换、消息构造和输入诊断，处理循环和诊断的实现在 `src/ros_common/`。
 核心安装与外部 CMake 消费见 [core-build.md](core-build.md)。
 
 两个版本共用 `src/app/livo_main.cc` 中唯一的 main，按 OpenVINS 的

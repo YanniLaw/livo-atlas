@@ -1,5 +1,6 @@
-#include "gaussian/wire_protocol.h"
+#include "livo_atlas/gaussian/wire_protocol.h"
 
+#include <gtest/gtest.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -8,8 +9,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-#include <gtest/gtest.h>
 
 namespace livo_atlas {
 namespace {

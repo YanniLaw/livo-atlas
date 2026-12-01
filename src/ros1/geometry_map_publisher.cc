@@ -1,15 +1,15 @@
 #include "livo_atlas/ros1/geometry_map_publisher.h"
 
-#include <cstdint>
-#include <stdexcept>
-#include <utility>
-
 #include <livo_atlas/GeometryMap.h>
 #include <ros/ros.h>
 #include <sensor_msgs/PointCloud2.h>
 
+#include <cstdint>
+#include <stdexcept>
+#include <utility>
+
 #include "livo_atlas/core/global_output_options.h"
-#include "ros_common/geometry_messages.h"
+#include "livo_atlas/ros_common/geometry_messages.h"
 
 namespace livo_atlas::ros1 {
 

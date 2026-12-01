@@ -1,5 +1,8 @@
 #include "livo_atlas/loop_closure/loop_registration.h"
 
+#include <pcl/registration/gicp.h>
+
+#include <Eigen/Eigenvalues>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -9,13 +12,10 @@
 #include <stdexcept>
 #include <utility>
 
-#include <Eigen/Eigenvalues>
-#include <pcl/registration/gicp.h>
-
-#include "loop_closure/loop_internal.h"
-#include "common/rotation_projection.h"
-#include "common/timing.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/common/rotation_projection.h"
+#include "livo_atlas/common/timing.h"
+#include "livo_atlas/loop_closure/loop_internal.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

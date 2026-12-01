@@ -7,6 +7,8 @@
 #include <cmath>
 #include <iomanip>
 #include <locale>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -14,12 +16,9 @@
 #include <system_error>
 #include <utility>
 
-#include <opencv2/imgcodecs.hpp>
-#include <opencv2/imgproc.hpp>
-
-#include "gaussian/render_protocol.h"
-#include "gaussian/render_validation.h"
-#include "mapping/pose_math.h"
+#include "livo_atlas/gaussian/render_protocol.h"
+#include "livo_atlas/gaussian/render_validation.h"
+#include "livo_atlas/mapping/pose_math.h"
 
 namespace livo_atlas {
 namespace {

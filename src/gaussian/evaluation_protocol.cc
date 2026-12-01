@@ -1,4 +1,4 @@
-#include "gaussian/evaluation_protocol.h"
+#include "livo_atlas/gaussian/evaluation_protocol.h"
 
 #include <charconv>
 #include <cmath>
@@ -6,9 +6,9 @@
 #include <set>
 #include <stdexcept>
 
-#include "gaussian/mapper_io.h"
-#include "gaussian/render_protocol.h"
-#include "gaussian/render_validation.h"
+#include "livo_atlas/gaussian/mapper_io.h"
+#include "livo_atlas/gaussian/render_protocol.h"
+#include "livo_atlas/gaussian/render_validation.h"
 
 namespace livo_atlas {
 namespace {

@@ -1,11 +1,10 @@
-#include "livo_atlas/gaussian/online_gaussian_mapper.h"
-
 #include <algorithm>
 #include <chrono>
 #include <utility>
 
-#include "gaussian/free_camera_protocol.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/gaussian/free_camera_protocol.h"
+#include "livo_atlas/gaussian/online_gaussian_mapper.h"
 
 namespace livo_atlas {
 namespace {

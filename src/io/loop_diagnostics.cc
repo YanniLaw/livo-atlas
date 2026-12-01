@@ -1,10 +1,10 @@
-#include "io/loop_diagnostics.h"
+#include "livo_atlas/io/loop_diagnostics.h"
 
 #include <array>
 #include <cstddef>
 #include <string>
 
-#include "io/dataset_metadata.h"
+#include "livo_atlas/io/dataset_metadata.h"
 
 namespace livo_atlas::loop_diagnostics {
 namespace {

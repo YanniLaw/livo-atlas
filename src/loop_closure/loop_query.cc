@@ -1,4 +1,4 @@
-#include "loop_closure/loop_query.h"
+#include "livo_atlas/loop_closure/loop_query.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,12 +9,12 @@
 #include <utility>
 #include <vector>
 
-#include "common/thread_pool.h"
-#include "common/timing.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/thread_pool.h"
+#include "livo_atlas/common/timing.h"
+#include "livo_atlas/loop_closure/loop_admission_stages.h"
+#include "livo_atlas/loop_closure/loop_internal.h"
 #include "livo_atlas/mapping/geometry_mapper.h"
-#include "loop_closure/loop_admission_stages.h"
-#include "loop_closure/loop_internal.h"
 
 namespace livo_atlas {
 namespace {
@@ -106,7 +106,7 @@ LoopGeometryReader MakeGeometryReader(
 }
 
 struct LoopQueryState {
-  std::shared_ptr<LoopTaskResult> payload;
+  std::shared_ptr<LoopTaskResult> result;
   LoopAdmissionOptions options;
   LoopAdmissionResult admission;
   bool stage_timing = false;
@@ -114,17 +114,18 @@ struct LoopQueryState {
   LoopGeometryReader reader;
   std::optional<GeometrySubmap> source;
   std::vector<std::optional<GeometrySubmap>> targets;
-  std::vector<std::exception_ptr> errors;
+  std::vector<std::exception_ptr> candidate_errors;
   // Private to this dependency graph; submission failure is reported through
-  // payload->error without racing already submitted preparation/verification.
+  // result->error without racing already submitted preparation/verification.
   std::exception_ptr error;
   std::function<void(std::shared_ptr<LoopTaskResult>)> completion;
 };
 
-void PrepareBatch(LoopQueryState& query, std::size_t begin, std::size_t end) {
+void LoadBatchGeometry(LoopQueryState& query, std::size_t begin,
+                       std::size_t end) {
   if (query.error) return;
   const auto start = StartTiming(query.stage_timing);
-  const auto& input = query.payload->task.input;
+  const auto& input = query.result->task.input;
   const auto& source = input.submaps.at(input.query_id).membership;
   std::size_t index = begin;
   try {
@@ -141,7 +142,7 @@ void PrepareBatch(LoopQueryState& query, std::size_t begin, std::size_t end) {
           input.submaps.at(id).membership, input.poses, query.reader);
     }
   } catch (...) {
-    query.errors[index] = std::current_exception();
+    query.candidate_errors[index] = std::current_exception();
   }
   LogStageTiming("loop_prepare_batch", start);
   query.verification_start = StartTiming(query.stage_timing);
@@ -155,19 +156,19 @@ void VerifyCandidate(LoopQueryState& query, std::size_t index) {
         *query.targets[index], *query.source, query.options.registration,
         query.stage_timing);
   } catch (...) {
-    query.errors[index] = std::current_exception();
+    query.candidate_errors[index] = std::current_exception();
   }
   LogStageTiming("loop_candidate", start);
 }
 
-void MergeBatch(LoopQueryState& query, std::size_t begin, std::size_t end) {
+void FinishBatch(LoopQueryState& query, std::size_t begin, std::size_t end) {
   const auto start =
       std::exchange(query.verification_start, SteadyClock::time_point{});
   LogStageTiming("loop_verification_batch", start);
   for (std::size_t index = begin; index < end; ++index) {
     // Completion order cannot change which candidate error reaches the owner.
-    if (!query.error && query.errors[index])
-      query.error = query.errors[index];
+    if (!query.error && query.candidate_errors[index])
+      query.error = query.candidate_errors[index];
     query.targets[index].reset();
   }
 }
@@ -175,33 +176,33 @@ void MergeBatch(LoopQueryState& query, std::size_t begin, std::size_t end) {
 void FinishQuery(LoopQueryState& query) {
   query.source.reset();
   if (query.error) {
-    query.payload->error = query.error;
+    query.result->error = query.error;
   } else {
     const auto start = StartTiming(query.stage_timing);
     try {
-      query.payload->admission = loop_internal::FinishLoopAdmission(
-          query.payload->task.input, query.reader, query.options,
+      query.result->admission = loop_internal::FinishLoopAdmission(
+          query.result->task.input, query.reader, query.options,
           std::move(query.admission), query.stage_timing);
     } catch (...) {
-      query.payload->error = std::current_exception();
+      query.result->error = std::current_exception();
     }
     LogStageTiming("loop_admission", start);
   }
   LogStageTiming("loop_query_compute", query.compute_start);
-  query.completion(std::move(query.payload));
+  query.completion(std::move(query.result));
 }
 
 }  // namespace
 
-LoopAdmissionResult PrepareLoopTask(const LoopTask& task,
-                                   const LoopAdmissionOptions& options) {
+LoopAdmissionResult PrepareLoopQuery(const LoopTask& task,
+                                     const LoopAdmissionOptions& options) {
   ValidateLoopAdmissionOptions(options);
   ValidateTask(task);
   return loop_internal::PrepareLoopAdmission(task.input, options);
 }
 
 LoopAdmissionResult RunLoopQuery(const LoopTask& task,
-                                const LoopAdmissionOptions& options) {
+                                 const LoopAdmissionOptions& options) {
   ValidateLoopAdmissionOptions(options);
   ValidateTask(task);
   const auto reader = MakeGeometryReader(task, options.geometry);
@@ -209,26 +210,27 @@ LoopAdmissionResult RunLoopQuery(const LoopTask& task,
 }
 
 void ScheduleLoopQuery(
-    std::shared_ptr<LoopTaskResult> payload, LoopAdmissionOptions options,
+    std::shared_ptr<LoopTaskResult> result, LoopAdmissionOptions options,
     LoopAdmissionResult prepared, ThreadPoolInterface& pool, int num_threads,
     std::function<void(std::shared_ptr<LoopTaskResult>)> completion,
     bool stage_timing) {
-  if (!payload || !completion || num_threads <= 0) {
-    throw std::invalid_argument("Missing loop query payload, callback or pool");
+  if (!result || !completion || num_threads <= 0) {
+    throw std::invalid_argument(
+        "Missing loop query result, callback or worker threads");
   }
   const auto batch_size = static_cast<std::size_t>(std::min(
       std::max(1, num_threads - 1), options.geometry.max_resident_submaps - 1));
   auto query = std::make_shared<LoopQueryState>();
   query->stage_timing = stage_timing;
   query->compute_start = StartTiming(stage_timing);
-  query->payload = std::move(payload);
+  query->result = std::move(result);
   query->options = std::move(options);
   query->admission = std::move(prepared);
-  query->reader = MakeGeometryReader(query->payload->task,
+  query->reader = MakeGeometryReader(query->result->task,
                                      query->options.geometry, stage_timing);
   const auto count = query->admission.candidates.size();
   query->targets.resize(count);
-  query->errors.resize(count);
+  query->candidate_errors.resize(count);
   query->completion = std::move(completion);
 
   std::weak_ptr<Task> previous_batch;
@@ -237,18 +239,19 @@ void ScheduleLoopQuery(
     auto preparation = std::make_unique<Task>();
     preparation->AddDependency(previous_batch);
     preparation->SetWorkItem(
-        [query, begin, end] { PrepareBatch(*query, begin, end); });
+        [query, begin, end] { LoadBatchGeometry(*query, begin, end); });
     const auto prepared_batch = pool.Schedule(std::move(preparation));
-    auto merge = std::make_unique<Task>();
+    auto finish_batch = std::make_unique<Task>();
     for (std::size_t index = begin; index < end; ++index) {
       auto verification = std::make_unique<Task>();
       verification->AddDependency(prepared_batch);
       verification->SetWorkItem(
           [query, index] { VerifyCandidate(*query, index); });
-      merge->AddDependency(pool.Schedule(std::move(verification)));
+      finish_batch->AddDependency(pool.Schedule(std::move(verification)));
     }
-    merge->SetWorkItem([query, begin, end] { MergeBatch(*query, begin, end); });
-    previous_batch = pool.Schedule(std::move(merge));
+    finish_batch->SetWorkItem(
+        [query, begin, end] { FinishBatch(*query, begin, end); });
+    previous_batch = pool.Schedule(std::move(finish_batch));
   }
   auto finish = std::make_unique<Task>();
   finish->AddDependency(previous_batch);

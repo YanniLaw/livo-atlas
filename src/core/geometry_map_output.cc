@@ -9,8 +9,8 @@
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_system.h"
-#include "mapping/geometry_map_sampling.h"
-#include "mapping/geometry_validation.h"
+#include "livo_atlas/mapping/geometry_map_sampling.h"
+#include "livo_atlas/mapping/geometry_validation.h"
 
 namespace livo_atlas {
 namespace {
