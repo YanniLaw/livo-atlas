@@ -9,6 +9,7 @@
 #endif
 
 #include "installed_consumer/scenario.h"
+#include "livo_atlas/frontend/imu/imu_processor.h"
 
 namespace livo_atlas {
 namespace {
@@ -168,6 +169,46 @@ TEST(FrontendTest, InitialImuReturnsPredictionWithoutMapping) {
   EXPECT_FALSE(result.world_cloud);
   EXPECT_TRUE(frontend.imu_needs_initialization());
   EXPECT_DOUBLE_EQ(frontend.imu_mean_acceleration_norm(), 0);
+}
+
+TEST(ImuProcessorTest, InitializesBothBiasNoiseCoefficientsToFrontendDefaults) {
+  const ImuProcessor processor;
+  EXPECT_TRUE(processor.cov_bias_gyr.isConstant(0.0001));
+  EXPECT_TRUE(processor.cov_bias_acc.isConstant(0.0001));
+}
+
+TEST(FrontendTest, PredictsBiasCovariancesWithAndWithoutBiasEstimation) {
+  for (const bool estimate_bias : {true, false}) {
+    SCOPED_TRACE(estimate_bias);
+    auto options = MakeOptions();
+    auto& imu = options.imu;
+    imu.enabled = true;
+    imu.estimate_bias = estimate_bias;
+    imu.initialization_frames = 1;
+    imu.gyroscope_bias_covariance = 0.25;
+    imu.accelerometer_bias_covariance = 0.5;
+    Frontend frontend(options);
+    auto input = MakeScan(100, UpdateKind::kLidarInertial);
+    const auto initial = frontend.Process(&input);
+    ASSERT_TRUE(initial.imu_initialized);
+    input = MakeScan(100.125, UpdateKind::kLidarInertial);
+    const auto predicted = frontend.Process(&input).prediction.cov;
+
+    // The second scan spans two IMU intervals, each 1/16 second.
+    constexpr double kSumSquaredDt = 2 * 0.0625 * 0.0625;
+    for (int axis = 0; axis < 3; ++axis) {
+      const int gyro_bias = 10 + axis;
+      const int accel_bias = 13 + axis;
+      EXPECT_DOUBLE_EQ(predicted(gyro_bias, gyro_bias),
+                       initial.prediction.cov(gyro_bias, gyro_bias) +
+                           imu.gyroscope_bias_covariance * kSumSquaredDt);
+      EXPECT_DOUBLE_EQ(predicted(accel_bias, accel_bias),
+                       initial.prediction.cov(accel_bias, accel_bias) +
+                           imu.accelerometer_bias_covariance * kSumSquaredDt);
+      EXPECT_EQ(predicted(axis, gyro_bias) != 0, estimate_bias);
+      EXPECT_EQ(predicted(7 + axis, accel_bias) != 0, estimate_bias);
+    }
+  }
 }
 
 TEST(FrontendTest, EmptyVisualInputDoesNotUpdate) {

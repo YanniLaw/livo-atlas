@@ -79,8 +79,10 @@ Frontend::Frontend(const FrontendOptions& options)
   imu_->SetAccelerometerCovariance(
       Eigen::Vector3d::Constant(imu.accelerometer_covariance));
   imu_->SetInverseExposureCovariance(imu.inverse_exposure_covariance);
-  imu_->SetGyroscopeBiasCovariance(Eigen::Vector3d::Constant(0.0001));
-  imu_->SetAccelerometerBiasCovariance(Eigen::Vector3d::Constant(0.0001));
+  imu_->SetGyroscopeBiasCovariance(
+      Eigen::Vector3d::Constant(imu.gyroscope_bias_covariance));
+  imu_->SetAccelerometerBiasCovariance(
+      Eigen::Vector3d::Constant(imu.accelerometer_bias_covariance));
   imu_->SetInitializationFrames(imu.initialization_frames);
   if (!imu.enabled) imu_->DisableImu();
   if (!imu.estimate_gravity) imu_->DisableGravityEstimation();

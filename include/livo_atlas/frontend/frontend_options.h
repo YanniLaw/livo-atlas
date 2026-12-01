@@ -14,6 +14,9 @@ struct ImuOptions {
   double gyroscope_covariance = 1.0;
   double accelerometer_covariance = 1.0;
   double inverse_exposure_covariance = 0.2;
+  // Per-axis bias process noise coefficients, scaled by dt * dt in propagation.
+  double gyroscope_bias_covariance = 0.0001;
+  double accelerometer_bias_covariance = 0.0001;
 };
 
 struct VisualOptions {

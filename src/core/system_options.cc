@@ -92,6 +92,7 @@ SystemOptions PrepareSystemOptions(SystemOptions options) {
   }
   for (double value :
        {imu.gyroscope_covariance, imu.accelerometer_covariance,
+        imu.gyroscope_bias_covariance, imu.accelerometer_bias_covariance,
         imu.inverse_exposure_covariance, visual.image_point_covariance,
         visual.outlier_threshold, visual.plot_time,
         options.colorizer.minimum_color_distance, pre.blind,
@@ -105,7 +106,9 @@ SystemOptions PrepareSystemOptions(SystemOptions options) {
     }
   }
   if (visual.image_point_covariance <= 0 || imu.gyroscope_covariance < 0 ||
-      imu.accelerometer_covariance < 0 || imu.inverse_exposure_covariance < 0) {
+      imu.accelerometer_covariance < 0 || imu.gyroscope_bias_covariance < 0 ||
+      imu.accelerometer_bias_covariance < 0 ||
+      imu.inverse_exposure_covariance < 0) {
     throw std::invalid_argument("invalid image or IMU covariance");
   }
   if (pre.scan_lines <= 0 || pre.scan_lines > 128 || pre.point_filter <= 0 ||

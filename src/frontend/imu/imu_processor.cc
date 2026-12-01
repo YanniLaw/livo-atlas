@@ -16,6 +16,8 @@ which is included as part of this source code package.
 #include <cassert>
 #include <ostream>
 
+#include "livo_atlas/frontend/frontend_options.h"
+
 namespace livo_atlas {
 
 namespace {
@@ -32,8 +34,9 @@ ImuProcessor::ImuProcessor()
   initialization_sample_count_ = 1;
   cov_acc = Vector3d(0.1, 0.1, 0.1);
   cov_gyr = Vector3d(0.1, 0.1, 0.1);
-  cov_bias_gyr = Vector3d(0.1, 0.1, 0.1);
-  cov_bias_acc = Vector3d(0.1, 0.1, 0.1);
+  constexpr ImuOptions kDefaults;
+  cov_bias_gyr = Vector3d::Constant(kDefaults.gyroscope_bias_covariance);
+  cov_bias_acc = Vector3d::Constant(kDefaults.accelerometer_bias_covariance);
   cov_inv_expo = 0.2;
   mean_acceleration_ = Vector3d(0, 0, -1.0);
   mean_angular_velocity_ = Vector3d(0, 0, 0);

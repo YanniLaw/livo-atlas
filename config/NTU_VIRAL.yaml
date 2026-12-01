@@ -47,10 +47,12 @@ vio:
 imu:
   imu_en: true
   imu_int_frame: 30
+  # Accelerometer and gyroscope measurement noise.
   acc_cov: 0.5 # 0.2
   gyr_cov: 0.3 # 0.5
-  b_acc_cov: 0.0001 # 0.1
-  b_gyr_cov: 0.0001 # 0.1
+  # Bias process noise per axis in IMU covariance propagation.
+  b_acc_cov: 0.0001
+  b_gyr_cov: 0.0001
 
 lio:
   max_iterations: 5

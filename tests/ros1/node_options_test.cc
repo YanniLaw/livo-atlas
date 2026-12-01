@@ -79,6 +79,8 @@ TEST_F(Ros1ParametersTest, ReadsPrivateCameraNumericArraysAndSharedDefaults) {
             (std::vector<int>{5, 5, 5, 5, 5}));
   EXPECT_EQ(options.exporter.mode, FrontendMode::kLidarInertialVisual);
   EXPECT_TRUE(options.frontend.imu.enabled);
+  EXPECT_DOUBLE_EQ(options.frontend.imu.accelerometer_bias_covariance, 0.0001);
+  EXPECT_DOUBLE_EQ(options.frontend.imu.gyroscope_bias_covariance, 0.0001);
   EXPECT_FALSE(options.stage_timing);
   EXPECT_EQ(options.exporter.directory, directory_);
   EXPECT_FALSE(options.keyframes.enabled);
@@ -111,6 +113,8 @@ TEST_F(Ros1ParametersTest, AppliesOverridesToOneOrdinaryConfiguration) {
   node_->setParam("common/img_en", 0);
   node_->setParam("imu/imu_en", true);
   node_->setParam("imu/acc_cov", .25);
+  node_->setParam("imu/b_acc_cov", 0.0);
+  node_->setParam("imu/b_gyr_cov", 0.002);
   node_->setParam("time_offset/imu_time_offset", .03);
   node_->setParam("time_offset/img_time_offset", -.01);
   node_->setParam("lio/max_layer", 2);
@@ -135,6 +139,8 @@ TEST_F(Ros1ParametersTest, AppliesOverridesToOneOrdinaryConfiguration) {
   const auto& options = config.livo.system;
   EXPECT_EQ(options.exporter.mode, FrontendMode::kLidarInertial);
   EXPECT_DOUBLE_EQ(options.frontend.imu.accelerometer_covariance, .25);
+  EXPECT_DOUBLE_EQ(options.frontend.imu.accelerometer_bias_covariance, 0.0);
+  EXPECT_DOUBLE_EQ(options.frontend.imu.gyroscope_bias_covariance, 0.002);
   EXPECT_DOUBLE_EQ(options.imu_time_offset, .03);
   EXPECT_DOUBLE_EQ(config.livo.image_time_offset, -.01);
   EXPECT_EQ(options.frontend.voxel_map.layer_init_num_,
@@ -169,7 +175,8 @@ TEST_F(Ros1ParametersTest, InvalidConfigurationCannotCreateOrTruncateOutput) {
       std::ofstream(sentinel) << "keep existing output";
     }
     for (const auto& key :
-         {"vio/img_point_cov", "imu/acc_cov", "preprocess/point_filter_num",
+         {"vio/img_point_cov", "imu/acc_cov", "imu/b_acc_cov", "imu/b_gyr_cov",
+          "preprocess/point_filter_num",
           "keyframes/translation_threshold", "keyframes/rotation_threshold_deg",
           "keyframes/time_threshold", "submaps/max_keyframes",
           "sensor_buffer/max_lidar_scans", "sensor_buffer/max_imu_samples",

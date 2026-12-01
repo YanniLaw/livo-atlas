@@ -71,6 +71,9 @@ TEST(Ros2ParametersTest, AcceptsMixedNumericCalibrationAndDeclaresReadOnly) {
   EXPECT_EQ(config.livo.path_max_poses, 2000);
   EXPECT_EQ(config.livo.system.frontend.calibration.camera.model, "Pinhole");
   EXPECT_TRUE(config.livo.system.frontend.imu.enabled);
+  const auto& imu = config.livo.system.frontend.imu;
+  EXPECT_DOUBLE_EQ(imu.accelerometer_bias_covariance, 0.0001);
+  EXPECT_DOUBLE_EQ(imu.gyroscope_bias_covariance, 0.0001);
   EXPECT_FALSE(config.livo.system.stage_timing);
   EXPECT_EQ(node.get_node_topics_interface()->resolve_topic_name(
                 config.livo.imu_topic),
@@ -263,6 +266,8 @@ TEST(Ros2ParametersTest, InvalidTopicsAndCovariancesPreserveExistingOutputs) {
                                       {"vio.img_point_cov", -1.0},
                                       {"imu.acc_cov", -1.0},
                                       {"imu.gyr_cov", -1.0},
+                                      {"imu.b_acc_cov", -1.0},
+                                      {"imu.b_gyr_cov", -1.0},
                                       {"vio.inv_expo_cov", -1.0}}) {
     SCOPED_TRACE(invalid.get_name());
     const auto directory =
@@ -300,6 +305,8 @@ TEST(Ros2ParametersTest,
                                       {"vio.img_point_cov", 0.0},
                                       {"imu.acc_cov", -1.0},
                                       {"imu.gyr_cov", -1.0},
+                                      {"imu.b_acc_cov", -1.0},
+                                      {"imu.b_gyr_cov", -1.0},
                                       {"vio.inv_expo_cov", -1.0}}) {
     SCOPED_TRACE(invalid.get_name());
     const auto directory =
@@ -322,6 +329,8 @@ TEST(Ros2ParametersTest, SharedSchemaAppliesDefaultsAndOrdinaryOverrides) {
   params.emplace_back("common.img_en", 0);
   params.emplace_back("imu.imu_en", true);
   params.emplace_back("imu.acc_cov", .25);
+  params.emplace_back("imu.b_acc_cov", 0.0);
+  params.emplace_back("imu.b_gyr_cov", 0.002);
   params.emplace_back("time_offset.imu_time_offset", .03);
   params.emplace_back("time_offset.img_time_offset", -.01);
   params.emplace_back("lio.max_layer", 2);
@@ -347,6 +356,8 @@ TEST(Ros2ParametersTest, SharedSchemaAppliesDefaultsAndOrdinaryOverrides) {
   const auto& options = config.livo.system;
   EXPECT_EQ(options.exporter.mode, FrontendMode::kLidarInertial);
   EXPECT_DOUBLE_EQ(options.frontend.imu.accelerometer_covariance, .25);
+  EXPECT_DOUBLE_EQ(options.frontend.imu.accelerometer_bias_covariance, 0.0);
+  EXPECT_DOUBLE_EQ(options.frontend.imu.gyroscope_bias_covariance, 0.002);
   EXPECT_DOUBLE_EQ(options.imu_time_offset, .03);
   EXPECT_DOUBLE_EQ(config.livo.image_time_offset, -.01);
   EXPECT_EQ(options.frontend.voxel_map.layer_init_num_,

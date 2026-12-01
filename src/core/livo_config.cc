@@ -327,6 +327,10 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
       reader.Number("imu.gyr_cov", imu.gyroscope_covariance);
   imu.accelerometer_covariance =
       reader.Number("imu.acc_cov", imu.accelerometer_covariance);
+  imu.gyroscope_bias_covariance =
+      reader.Number("imu.b_gyr_cov", imu.gyroscope_bias_covariance);
+  imu.accelerometer_bias_covariance =
+      reader.Number("imu.b_acc_cov", imu.accelerometer_bias_covariance);
   imu.initialization_frames =
       reader.Integer("imu.imu_int_frame", imu.initialization_frames);
   imu.enabled = reader.Boolean("imu.imu_en", options.image_enabled);

@@ -126,7 +126,15 @@ TEST(SystemTest, StageTimingTracksStartupPeaksBeforeLidarAnchor) {
 }
 
 TEST(SystemOptionsTest, RejectsInvalidDirectOptionsBeforeTouchingOutput) {
-  const std::array<std::function<void(SystemOptions&)>, 16> corrupt = {
+  const std::array<std::function<void(SystemOptions&)>, 18> corrupt = {
+      [](auto& options) {
+        options.frontend.imu.gyroscope_bias_covariance =
+            std::numeric_limits<double>::quiet_NaN();
+      },
+      [](auto& options) {
+        options.frontend.imu.accelerometer_bias_covariance =
+            std::numeric_limits<double>::infinity();
+      },
       [](auto& options) { options.frontend.openmp_threads = 0; },
       [](auto& options) { options.frontend.openmp_threads = -1; },
       [](auto& options) { options.lidar_enabled = false; },
