@@ -54,8 +54,13 @@ def main():
     parser.add_argument("--publish-preview", action="store_true")
     parser.add_argument("--fail-report", action="store_true",
                         help="Block the report's temporary file to test failed publication")
-    parser.add_argument("--expect-unavailable", action="store_true",
-                        help="Check that a build without the optional bridge fails before output")
+    startup_failure = parser.add_mutually_exclusive_group()
+    startup_failure.add_argument(
+        "--expect-unavailable", action="store_true",
+        help="Check that a build without the optional bridge fails before output")
+    startup_failure.add_argument(
+        "--expect-invalid-gaussian-path", action="store_true",
+        help="Check that an existing Gaussian output directory fails before SLAM output")
     args = parser.parse_args()
     if args.publish_preview and not args.joint_render:
         parser.error('--publish-preview requires --joint-render')
@@ -72,6 +77,11 @@ def main():
     socket_path = socket_dir / "worker.sock"
     previews = output / "previews"
     dataset = output / "node-output"
+    marker = previews / "existing.txt"
+    marker_text = "existing Gaussian output\n"
+    if args.expect_invalid_gaussian_path:
+        previews.mkdir()
+        marker.write_text(marker_text)
     environment = os.environ.copy()
     environment.update(OMP_NUM_THREADS="1", OMP_THREAD_LIMIT="1", OPENBLAS_NUM_THREADS="1")
     processes = []
@@ -152,6 +162,15 @@ def main():
                     "gaussian.enabled requires a Linux build" not in text):
                 raise RuntimeError("Disabled build did not reject Gaussian before output")
             print("ROS%s disabled build rejected Gaussian before output" % args.system)
+            return
+        if args.expect_invalid_gaussian_path:
+            node.wait(timeout=20)
+            text = (output / "node.log").read_text(errors="replace")
+            if (node.returncode != 1 or dataset.exists() or
+                    "Gaussian output directory must not already exist" not in text or
+                    not marker.is_file() or marker.read_text() != marker_text):
+                raise RuntimeError("Invalid Gaussian output was not rejected before SLAM output")
+            print("ROS%s rejected an existing Gaussian output directory" % args.system)
             return
         status = previews / "status.json"
         # No clock publisher or sensor exists: a result proves wall-time polling.
