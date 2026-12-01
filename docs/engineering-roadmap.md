@@ -123,9 +123,11 @@ CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统
 [实施计划](superpowers/plans/2026-12-01-slam-dispatch.md) ·
 [双 ROS 与反序回放验证](slam-dispatch-validation.md)
 
-在线节点所有权与启停收敛已完成方案设计，待实施。
+共用 `app::LivoNode` 持有分发器、系统和可选输出。`RunLivo()` 读取配置后通过节点
+启停在线 SLAM，收尾由节点按顺序交付。
 [节点所有权设计](superpowers/specs/2026-12-02-livo-node-ownership-design.md) ·
-[实施计划](superpowers/plans/2026-12-02-livo-node-ownership.md)
+[实施计划](superpowers/plans/2026-12-02-livo-node-ownership.md) ·
+[双 ROS 与整包回放验证](livo-node-ownership-validation.md)
 
 位姿图使用 Cartographer 2.0.0 的 `ThreadPool`、`Task` 和 `WorkQueue`。单线程执行线
 依序写入观测及成员修订、调度回环、验收提案并提交正式位姿。几何验证、GTSAM 试算和写入在交接锁外执行。

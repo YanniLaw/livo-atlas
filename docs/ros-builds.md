@@ -14,9 +14,11 @@ Ubuntu22.04/Humble。跨系统需要重新编译。
 两个版本共用 `src/app/livo_main.cc` 中唯一的 main，按 OpenVINS 的
 [统一入口组织方式](https://github.com/rpng/open_vins/blob/master/ov_msckf/src/run_subscribe_msckf.cpp)
 选择 ROS 初始化、适配器和执行器。`cmake/node.cmake` 创建一次节点目标，
-仅给它定义 `LIVO_ATLAS_ROS_VERSION=1|2`；普通算法库没有这个宏。共同路径创建一次
-LivoSystem，再将引用注入所选的 LivoNode。系统管理前端与回环后端，正常退出时统一 `Finish()`。
-Noetic 使用 `AsyncSpinner` 接收消息，主线程推进系统。Humble 使用 `MultiThreadedExecutor` 和独立传感器回调组。消息转换可并行，估计、传播和位姿提交串行执行。
+仅给它定义 `LIVO_ATLAS_ROS_VERSION=1|2`。共用入口创建一个 `app::LivoNode`，通过
+`Spin()` 和 `Finish()` 启停。这个节点持有分发器、系统及可选的轨迹、几何和高斯输出。
+Noetic 使用 `AsyncSpinner`，Humble 使用 `MultiThreadedExecutor` 和独立传感器回调组。
+消息转换可并行，估计、传播和位姿提交在同一个处理线程串行执行。退出时，应用节点等待
+执行器及处理线程结束，再排空输入、封口系统并收尾各输出。
 两端默认使用 4 个执行器线程，可在 [backend.yaml](../config/backend.yaml) 中设置 `ros.executor_threads`。
 `src/ros1` / `src/ros2` 保存各自的接入实现；源码与头文件的职责目录和 include 迁移表见
 [源码组织](core-build.md#源码组织与-include-迁移)。

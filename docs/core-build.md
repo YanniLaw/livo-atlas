@@ -179,11 +179,16 @@ visual_point 归 mapping，Frame/Feature 归视觉前端；目录不强制对应
 [本轮迁移表](p4-naming-validation.md)。六个指定类型名保留，类型归 `livo_atlas`。
 外部工程应更新实际调用方，不再使用转发头或废弃别名。
 
-共用应用入口读取 `ReadNodeOptions(node)`，创建 `LivoSystem` 和 `SensorDispatcher`，
-把分发器交给 `LivoNode(node, options, dispatcher)`。ROS 回调转换测量后调用 `Add()`。
-独立处理线程经分发器的回调接纳测量，然后调用 `Update()`。后端就绪事件由处理线程
-直接交给 `LivoSystem::HandleBackendReady()`。应用退出时停止回调和处理线程，排空可处理
-的输入，再调用 `Finish()`。使用 ROS 接入类的下游需要按这个构造和调度方式迁移并重编译。
+共用应用入口读取 `ReadNodeOptions(node)`，创建内部 `app::LivoNode`，并调用它的
+`Spin()` 和 `Finish()`。应用节点持有 `LivoSystem`、`SensorDispatcher` 及可选输出。
+ROS 回调转换测量后调用分发器的 `Add()`。处理线程经分发回调接纳测量，调用 `Update()`，
+并通过 `HandleBackendReady()` 交付位姿图提交。退出时应用节点等待 ROS 回调和处理线程
+结束，排空可同步的输入，最后收尾系统和输出。
+
+需要自定义 ROS 调度的下游继续使用已安装的
+`ros1::LivoNode(node, options, dispatcher)` 或 `ros2::LivoNode(node, options, dispatcher)`。
+调用方持有分发器、系统和调度。仅需算法时直接构造独立 SDK 的 `LivoSystem`。
+[在线应用节点](../src/app/livo_node.h)
 
 `CloudColorizer::Process(result)` 返回 `ColoredCloud::ConstPtr`；空指针表示没有有效云，
 非空空云保留原发布节奏。`LivoPublisher` 负责 ROS 消息与 TF；`LivoExporter` 负责文件，
