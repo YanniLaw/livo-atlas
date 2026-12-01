@@ -1,8 +1,8 @@
 # GTSAM 位姿图
 
-位姿图是独立的普通 C++ 库。它接收已提交关键帧的原始里程计位姿和调用者提供的相对位姿约束，
+`livo_atlas::Optimizer` 是可独立调用的 C++ 求解器。它接收已提交关键帧的原始里程计位姿和调用者提供的相对位姿约束，
 使用 GTSAM 批量求解并返回 `PoseUpdate`。ROS 节点通过 `pose_graph.enabled` 启用在线位姿图，
-约束由在线回环检测提供。[在线参数](online-loop-backend.md#构建与开启)
+约束由在线回环检测提供。旧 SDK 的 `livo_atlas::PoseGraph` 委托给同一个求解器。节点中负责异步调度的是 `LivoSystem` 持有的 `livo_atlas::pose_graph::PoseGraph`。[求解器](../include/livo_atlas/optimization/optimizer.h)、[旧求解接口](../include/livo_atlas/optimization/pose_graph.h)、[异步位姿图](../src/pose_graph/pose_graph.h)、[在线参数](online-loop-backend.md#构建与开启)
 
 ## 构建
 

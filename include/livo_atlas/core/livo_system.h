@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "livo_atlas/common/filter_state.h"
-#include "livo_atlas/core/loop_backend.h"
 #include "livo_atlas/core/online_submap_update.h"
 #include "livo_atlas/core/system_options.h"
 #include "livo_atlas/frontend/frontend.h"
@@ -24,6 +23,7 @@
 #include "livo_atlas/mapping/map_correction.h"
 #include "livo_atlas/mapping/pose_snapshot.h"
 #include "livo_atlas/mapping/submap.h"
+#include "livo_atlas/pose_graph/loop_backend.h"
 #include "livo_atlas/sensor/lidar_preprocessor.h"
 #include "livo_atlas/sensor/lidar_scan.h"
 #include "livo_atlas/sensor/measurements.h"

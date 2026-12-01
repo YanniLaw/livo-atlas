@@ -10,9 +10,10 @@
 #include <memory>
 #include <string>
 
-#include "backend/loop_dataset_fixtures.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/online_submap_store.h"
+#include "livo_atlas/loop_closure/loop_closure.h"
+#include "loop_closure/loop_dataset_fixtures.h"
 
 namespace livo_atlas {
 namespace {

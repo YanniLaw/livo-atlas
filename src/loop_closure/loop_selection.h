@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-#include "livo_atlas/backend/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 
 namespace livo_atlas::loop_internal {
 

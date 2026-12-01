@@ -1,4 +1,4 @@
-#include "livo_atlas/backend/loop_closure.h"
+#include "livo_atlas/loop_closure/loop_registration.h"
 
 #include <algorithm>
 #include <chrono>

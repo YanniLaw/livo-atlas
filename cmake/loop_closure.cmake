@@ -1,4 +1,4 @@
-livo_atlas_library(loop_closure src/loop_closure/loop_closure.cc
+livo_atlas_library(loop_closure src/loop_closure/loop_search.cc
   src/loop_closure/loop_registration.cc src/loop_closure/loop_quality.cc)
 target_include_directories(livo_atlas_loop_closure PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(livo_atlas_loop_closure PUBLIC livo_atlas_geometry

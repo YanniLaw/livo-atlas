@@ -40,8 +40,7 @@ OMP_THREAD_LIMIT=1 nice -n 10 /path/to/install/bin/livo_atlas_verify_loops \
 退出码 0 表示遍历完成，包括零候选和全拒绝；参数语法错误返回 2，运行失败返回 1。
 
 可通过 `--config FILE` 指定 YAML。省略字段沿用默认值，未知键、重复键/组、非数值和非法整数会被拒绝。
-配置分 `search` 与 `registration` 两组，支持公共选项全部字段，默认值见
-[公共头](../include/livo_atlas/backend/loop_closure.h)和[设计](superpowers/specs/2026-11-12-p6-02c-loop-closure-design.md)。
+`search` 与 `registration` 两组支持对应公开选项的全部字段，默认值位于各自的头文件。[候选检索](../include/livo_atlas/loop_closure/loop_search.h)、[几何配准](../include/livo_atlas/loop_closure/loop_registration.h)、[回环设计](superpowers/specs/2026-11-12-p6-02c-loop-closure-design.md)
 例如：
 
 ```yaml

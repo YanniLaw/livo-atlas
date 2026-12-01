@@ -1,11 +1,11 @@
-#ifndef LIVO_ATLAS_TESTS_BACKEND_LOOP_DATASET_FIXTURES_H_
-#define LIVO_ATLAS_TESTS_BACKEND_LOOP_DATASET_FIXTURES_H_
+#ifndef LIVO_ATLAS_TESTS_LOOP_CLOSURE_LOOP_DATASET_FIXTURES_H_
+#define LIVO_ATLAS_TESTS_LOOP_CLOSURE_LOOP_DATASET_FIXTURES_H_
 
 #include <cstdint>
 
-#include "backend/loop_fixtures.h"
-#include "livo_atlas/backend/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 #include "livo_atlas/mapping/keyframe.h"
+#include "loop_closure/loop_fixtures.h"
 
 namespace livo_atlas::loop_test {
 
@@ -53,4 +53,4 @@ inline LoopAdmissionOptions NearbyOptions() {
 
 }  // namespace livo_atlas::loop_test
 
-#endif  // LIVO_ATLAS_TESTS_BACKEND_LOOP_DATASET_FIXTURES_H_
+#endif  // LIVO_ATLAS_TESTS_LOOP_CLOSURE_LOOP_DATASET_FIXTURES_H_

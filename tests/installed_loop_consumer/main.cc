@@ -15,6 +15,14 @@ int main() {
     data->sources.push_back({group->membership.primary.anchor_keyframe_id, {}});
     group->data = data;
   }
+  const livo_atlas::LoopSubmapInfo earlier{target.membership, 0, 0, {}, 0,
+                                           target.frame_count, 0};
+  const livo_atlas::LoopSubmapInfo later{source.membership, 100, 100, {}, 0,
+                                         source.frame_count, 0};
+  const auto candidates = livo_atlas::FindLoopCandidates(later, {earlier});
+  if (candidates.size() != 1 || candidates.front().target_id != 0 ||
+      candidates.front().source_id != 5)
+    return 1;
   const auto result = livo_atlas::VerifyLoop(target, source);
   if (result.status != livo_atlas::LoopStatus::kInsufficientPoints ||
       result.target_from_source)

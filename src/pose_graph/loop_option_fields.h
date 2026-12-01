@@ -1,7 +1,7 @@
 #ifndef LIVO_ATLAS_POSE_GRAPH_LOOP_OPTION_FIELDS_H_
 #define LIVO_ATLAS_POSE_GRAPH_LOOP_OPTION_FIELDS_H_
 
-#include "livo_atlas/backend/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 
 namespace livo_atlas::loop_option_fields {
 

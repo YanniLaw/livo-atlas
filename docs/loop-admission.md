@@ -56,8 +56,7 @@ OMP_THREAD_LIMIT=1 nice -n 10 /path/to/install/bin/livo_atlas_propose_loops \
 
 `--config FILE` 接受 OpenCV YAML，可配置 `search`、`registration`、`graph`、`admission` 四组。
 省略字段保留默认值，未知键、重复键/组、非数值、非有限值和非法整数均被拒绝。
-完整字段见[准入头](../include/livo_atlas/backend/loop_admission.h)、
-[几何头](../include/livo_atlas/backend/loop_closure.h)和[位姿图头](../include/livo_atlas/backend/pose_graph.h)。
+配置字段按职责定义在对应公开头中。[准入](../include/livo_atlas/loop_closure/loop_admission.h)、[候选检索](../include/livo_atlas/loop_closure/loop_search.h)、[几何配准](../include/livo_atlas/loop_closure/loop_registration.h)、[优化器](../include/livo_atlas/optimization/optimizer.h)
 例如：
 
 ```yaml

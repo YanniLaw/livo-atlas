@@ -1,4 +1,4 @@
-#include "livo_atlas/backend/pose_graph.h"
+#include "livo_atlas/optimization/pose_graph.h"
 
 #include <cstddef>
 #include <cstdint>

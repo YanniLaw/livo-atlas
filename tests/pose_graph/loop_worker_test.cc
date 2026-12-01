@@ -1,4 +1,4 @@
-#include "livo_atlas/backend/loop_worker.h"
+#include "livo_atlas/pose_graph/loop_worker.h"
 
 #include <gtest/gtest.h>
 

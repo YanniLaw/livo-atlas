@@ -1,4 +1,4 @@
-#include "livo_atlas/backend/loop_task.h"
+#include "livo_atlas/loop_closure/loop_closure.h"
 
 #include <gtest/gtest.h>
 
@@ -21,14 +21,14 @@
 #include <utility>
 #include <vector>
 
-#include "backend/loop_dataset_fixtures.h"
-#include "backend/loop_fixtures.h"
 #include "common/thread_pool.h"
-#include "loop_closure/loop_internal.h"
-#include "loop_closure/loop_query.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/online_submap_store.h"
 #include "livo_atlas/mapping/geometry_mapper.h"
+#include "loop_closure/loop_dataset_fixtures.h"
+#include "loop_closure/loop_fixtures.h"
+#include "loop_closure/loop_internal.h"
+#include "loop_closure/loop_query.h"
 
 namespace livo_atlas {
 namespace {

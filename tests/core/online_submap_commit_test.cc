@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "core/loop_backend_fixtures.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "mapping/keyframe_fixtures.h"
+#include "pose_graph/loop_backend_fixtures.h"
 
 namespace livo_atlas {
 namespace {

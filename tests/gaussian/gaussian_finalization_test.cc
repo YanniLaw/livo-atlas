@@ -18,9 +18,9 @@
 #include <thread>
 #include <vector>
 
-#include "core/loop_backend_fixtures.h"
 #include "gaussian/submap_peer.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
+#include "pose_graph/loop_backend_fixtures.h"
 
 namespace {
 std::atomic<bool> fail_report_sync{false}, fail_catalog_sync{false};

@@ -6,7 +6,7 @@
 #include <vector>
 #include <opencv2/core/persistence.hpp>
 
-#include "livo_atlas/backend/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 
 namespace livo_atlas {
 class OnlineSubmapStore;

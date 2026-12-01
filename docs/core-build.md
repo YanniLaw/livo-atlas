@@ -152,19 +152,22 @@ src/
 ├── app/livo_main.cc                  # 唯一 ROS 节点入口
 ├── common/                          # 线程池、任务和内部数学工具
 ├── core/                            # LivoSystem、配置读取与校验
-├── backend/                         # 回环、位姿图及工作队列类型
+├── loop_closure/                    # 候选检索、几何配准与回环准入
+├── optimization/                    # GTSAM 求解器
+├── pose_graph/                      # 异步位姿图、工作队列与结果提交
 ├── frontend/
 │   ├── frontend.cc                   # 估计流程与状态所有权
 │   ├── imu/{imu_processor,imu_propagation}.cc
 │   └── vision/{vio,frame,image_options}.cc
 ├── mapping/                         # 体素/视觉地图、着色、关键帧快照与选择
-├── sensor/{lidar_preprocessor,synchronizer,extrinsics}.cc
+├── sensor/                          # 传感器分发、预处理、同步与外参
 ├── camera/                          # 相机模型
 ├── image/                           # 图像基础操作
 ├── io/                              # 原有导出、关键帧/子地图数据集与离线COLMAP
-├── ros_common/                      # ROS1 与 ROS2 共用的私有头文件
-├── ros1/                            # 四对接入源/头
-└── ros2/                            # 同样四类职责
+├── gaussian/                        # Gaussian 地图与渲染
+├── ros_common/                      # 共用的节点处理与消息辅助代码
+├── ros1/                            # Noetic 订阅、发布与消息转换
+└── ros2/                            # Humble 订阅、发布与消息转换
 ```
 
 头文件从 `include/livo_atlas` 进入，按同样职责组织；共享状态、数学和终端颜色在
@@ -177,7 +180,18 @@ visual_point 归 mapping，Frame/Feature 归视觉前端；目录不强制对应
 
 旧 include、类型、目标及配置成员迁移见[命名清单](naming-audit.md)和
 [本轮迁移表](p4-naming-validation.md)。六个指定类型名保留，类型归 `livo_atlas`。
-外部工程应更新实际调用方，不再使用转发头或废弃别名。
+回环与位姿图的旧 SDK 入口保留为转发头。下表中的路径相对于 `include/livo_atlas/`，可按调用方实际使用的功能逐个迁移。
+
+| 旧头文件 | 新代码使用的头文件 | CMake 链接目标 |
+| --- | --- | --- |
+| `backend/loop_closure.h` | `loop_closure/loop_search.h`、`loop_closure/loop_registration.h` | `livo_atlas::loop_closure` |
+| `backend/loop_admission.h` | `loop_closure/loop_admission.h` | `livo_atlas::loop_backend` |
+| `backend/loop_task.h` | 任务数据在 `loop_closure/loop_task.h`，执行入口在 `loop_closure/loop_closure.h` | `livo_atlas::core` |
+| `backend/loop_worker.h` | `pose_graph/loop_worker.h` | `livo_atlas::core` |
+| `core/loop_backend.h` | `pose_graph/loop_backend.h` | `livo_atlas::core` |
+| `backend/pose_graph.h` | `optimization/pose_graph.h`（旧求解接口），新代码可直接使用 `optimization/optimizer.h` | `livo_atlas::backend` |
+
+`LivoSystem` 持有的异步位姿图定义在 `src/pose_graph/pose_graph.h`。节点调度回环走 `PoseGraph::DispatchLoopQuery()`，SDK 同步执行回环走 `LoopClosure::Run()`。[目录设计](superpowers/specs/2026-12-02-slam-module-layout-design.md)
 
 共用应用入口读取 `ReadNodeOptions(node)`，创建内部 `app::LivoNode`，并调用它的
 `Spin()` 和 `Finish()`。应用节点直接持有订阅和发布器，并把转换后的测量交给

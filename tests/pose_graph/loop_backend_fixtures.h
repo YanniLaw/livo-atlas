@@ -1,15 +1,15 @@
-#ifndef LIVO_ATLAS_TESTS_CORE_LOOP_BACKEND_FIXTURES_H_
-#define LIVO_ATLAS_TESTS_CORE_LOOP_BACKEND_FIXTURES_H_
+#ifndef LIVO_ATLAS_TESTS_POSE_GRAPH_LOOP_BACKEND_FIXTURES_H_
+#define LIVO_ATLAS_TESTS_POSE_GRAPH_LOOP_BACKEND_FIXTURES_H_
 
 #include <exception>
 #include <memory>
 #include <stdexcept>
 #include <utility>
 
-#include "backend/loop_dataset_fixtures.h"
 #include "core/fixtures.h"
-#include "livo_atlas/core/loop_backend.h"
 #include "livo_atlas/io/online_submap_store.h"
+#include "livo_atlas/pose_graph/loop_backend.h"
+#include "loop_closure/loop_dataset_fixtures.h"
 
 namespace livo_atlas {
 
@@ -92,4 +92,4 @@ inline LoopTask CaptureTask(LivoSystem& system, std::uint64_t query_id,
 }  // namespace loop_test
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_TESTS_CORE_LOOP_BACKEND_FIXTURES_H_
+#endif  // LIVO_ATLAS_TESTS_POSE_GRAPH_LOOP_BACKEND_FIXTURES_H_

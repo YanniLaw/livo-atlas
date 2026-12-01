@@ -13,7 +13,7 @@
 #include "common/timing.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/mapping/geometry_mapper.h"
-#include "loop_closure/loop_admission.h"
+#include "loop_closure/loop_admission_stages.h"
 #include "loop_closure/loop_internal.h"
 
 namespace livo_atlas {

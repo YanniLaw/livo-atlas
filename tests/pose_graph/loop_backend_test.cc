@@ -1,4 +1,4 @@
-#include "livo_atlas/core/loop_backend.h"
+#include "livo_atlas/pose_graph/loop_backend.h"
 
 #include <gtest/gtest.h>
 
@@ -16,8 +16,9 @@
 #include <thread>
 #include <vector>
 
-#include "core/loop_backend_fixtures.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/loop_closure/loop_closure.h"
+#include "pose_graph/loop_backend_fixtures.h"
 
 namespace livo_atlas {
 namespace {

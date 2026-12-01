@@ -1,4 +1,4 @@
-#include "livo_atlas/core/loop_backend.h"
+#include "livo_atlas/pose_graph/loop_backend.h"
 
 #include <cmath>
 #include <stdexcept>

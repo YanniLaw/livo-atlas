@@ -1,7 +1,7 @@
 # 在线回环接纳
 
 `LivoSystem` 管理前端、子地图归档和回环的生命周期。回环默认关闭。
-启用图优化时，`LoopClosure` 计算候选和约束，`Optimizer` 试算位姿，`PoseGraph` 检查提案来源。
+启用回环时，位姿图在线程池中用 `PrepareLoopTask()` 检索候选，再用 `ScheduleLoopQuery()` 调度几何验证与准入。启用图优化后，`Optimizer` 试算位姿，位姿图检查提案来源并提交结果。SDK 调用方也可以使用 `LoopClosure::Run()` 同步执行一项回环任务。[位姿图调度](../src/pose_graph/pose_graph.cc)、[回环查询](../src/loop_closure/loop_query.cc)、[同步入口](../include/livo_atlas/loop_closure/loop_closure.h)
 ROS1 Noetic 与 ROS2 Humble 使用同一个 `src/app/livo_main.cc`。
 启用关键帧归档时，位姿图通过 `WorkQueue` 串行保存关键帧与成员修订，任务由 `ThreadPool` 执行。
 接纳优化结果时，同一执行线先写 `prepared`，再写正式位姿并更新已接纳的约束。

@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_TESTS_BACKEND_LOOP_FIXTURES_H_
-#define LIVO_ATLAS_TESTS_BACKEND_LOOP_FIXTURES_H_
+#ifndef LIVO_ATLAS_TESTS_LOOP_CLOSURE_LOOP_FIXTURES_H_
+#define LIVO_ATLAS_TESTS_LOOP_CLOSURE_LOOP_FIXTURES_H_
 
 #include <Eigen/Geometry>
 #include <cmath>
@@ -65,4 +65,4 @@ inline GeometrySubmap Scene(std::uint64_t id = 0, std::uint64_t anchor = 0,
 
 }  // namespace livo_atlas::loop_test
 
-#endif  // LIVO_ATLAS_TESTS_BACKEND_LOOP_FIXTURES_H_
+#endif  // LIVO_ATLAS_TESTS_LOOP_CLOSURE_LOOP_FIXTURES_H_

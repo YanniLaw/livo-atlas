@@ -9,8 +9,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "livo_atlas/backend/pose_graph.h"
-
 #include <gtsam/geometry/Pose3.h>
 #include <gtsam/linear/LossFunctions.h>
 #include <gtsam/linear/linearExceptions.h>
@@ -239,21 +237,6 @@ PoseGraphResult Optimizer::Optimize(const PoseSnapshot& current) const {
                  constraints_[i].translation_sigma_m));
   }
   return result;
-}
-
-PoseGraph::PoseGraph(PoseGraphOptions options) : optimizer_(options) {}
-
-void PoseGraph::AddKeyframe(std::uint64_t id,
-                            const RigidTransform& odom_from_body) {
-  optimizer_.AddKeyframe(id, odom_from_body);
-}
-
-void PoseGraph::AddLoopConstraint(const LoopConstraint& constraint) {
-  optimizer_.AddLoopConstraint(constraint);
-}
-
-PoseGraphResult PoseGraph::Optimize(const PoseSnapshot& current) const {
-  return optimizer_.Optimize(current);
 }
 
 }  // namespace livo_atlas

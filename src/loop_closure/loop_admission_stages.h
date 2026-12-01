@@ -1,7 +1,7 @@
-#ifndef LIVO_ATLAS_LOOP_CLOSURE_LOOP_ADMISSION_H_
-#define LIVO_ATLAS_LOOP_CLOSURE_LOOP_ADMISSION_H_
+#ifndef LIVO_ATLAS_LOOP_CLOSURE_LOOP_ADMISSION_STAGES_H_
+#define LIVO_ATLAS_LOOP_CLOSURE_LOOP_ADMISSION_STAGES_H_
 
-#include "livo_atlas/backend/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 
 namespace livo_atlas::loop_internal {
 
@@ -19,4 +19,4 @@ LoopAdmissionResult FinishLoopAdmission(const LoopAdmissionInput& input,
 
 }  // namespace livo_atlas::loop_internal
 
-#endif  // LIVO_ATLAS_LOOP_CLOSURE_LOOP_ADMISSION_H_
+#endif  // LIVO_ATLAS_LOOP_CLOSURE_LOOP_ADMISSION_STAGES_H_

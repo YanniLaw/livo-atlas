@@ -11,7 +11,8 @@
 #include <opencv2/core/persistence.hpp>
 
 #include "io/dataset_metadata.h"
-#include "livo_atlas/backend/loop_closure.h"
+#include "livo_atlas/loop_closure/loop_registration.h"
+#include "livo_atlas/loop_closure/loop_search.h"
 
 namespace livo_atlas::loop_options {
 

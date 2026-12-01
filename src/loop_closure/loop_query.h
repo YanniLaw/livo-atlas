@@ -4,7 +4,7 @@
 #include <functional>
 #include <memory>
 
-#include "livo_atlas/backend/loop_task.h"
+#include "livo_atlas/loop_closure/loop_task.h"
 
 namespace livo_atlas {
 

@@ -26,10 +26,10 @@
 #include <opencv2/core/persistence.hpp>
 
 #include "core/fixtures.h"
-#include "core/loop_backend_fixtures.h"
 #include "gaussian/wire_protocol.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_system.h"
+#include "pose_graph/loop_backend_fixtures.h"
 
 namespace livo_atlas {
 namespace {

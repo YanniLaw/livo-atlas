@@ -4,7 +4,8 @@
 
 #include <filesystem>
 
-#include "core/loop_backend_fixtures.h"
+#include "livo_atlas/loop_closure/loop_closure.h"
+#include "pose_graph/loop_backend_fixtures.h"
 
 namespace livo_atlas {
 namespace {

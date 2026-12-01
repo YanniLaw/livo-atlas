@@ -1,4 +1,4 @@
-#include "livo_atlas/backend/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,7 +9,8 @@
 
 #include <Eigen/Geometry>
 
-#include "loop_closure/loop_admission.h"
+#include "livo_atlas/optimization/optimizer.h"
+#include "loop_closure/loop_admission_stages.h"
 #include "loop_closure/loop_internal.h"
 #include "loop_closure/loop_selection.h"
 #include "common/rotation_projection.h"

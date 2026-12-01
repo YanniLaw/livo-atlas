@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <optional>
 
-#include "livo_atlas/backend/loop_admission.h"
 #include "livo_atlas/frontend/frontend_options.h"
 #include "livo_atlas/frontend/synchronized_measurements.h"
 #include "livo_atlas/io/livo_exporter.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 #include "livo_atlas/mapping/cloud_colorizer.h"
 #include "livo_atlas/mapping/geometry_submap.h"
 #include "livo_atlas/mapping/keyframe_selector.h"

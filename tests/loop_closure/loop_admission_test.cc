@@ -1,4 +1,4 @@
-#include "livo_atlas/backend/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
 
 #include <algorithm>
 #include <map>
@@ -10,7 +10,7 @@
 #include <Eigen/Geometry>
 #include <gtest/gtest.h>
 
-#include "backend/loop_fixtures.h"
+#include "loop_closure/loop_fixtures.h"
 
 namespace livo_atlas {
 namespace {

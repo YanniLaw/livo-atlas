@@ -16,9 +16,9 @@
 #include <gtest/gtest.h>
 #include <opencv2/core/persistence.hpp>
 
-#include "backend/loop_dataset_fixtures.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/online_submap_store.h"
+#include "loop_closure/loop_dataset_fixtures.h"
 
 namespace livo_atlas {
 namespace {

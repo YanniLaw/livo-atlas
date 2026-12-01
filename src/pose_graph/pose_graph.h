@@ -12,12 +12,12 @@
 #include <optional>
 #include <vector>
 
-#include "livo_atlas/backend/loop_worker.h"
 #include "livo_atlas/core/online_submap_update.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/loop_closure_store.h"
 #include "livo_atlas/io/submap_store.h"
 #include "livo_atlas/mapping/map_correction.h"
+#include "livo_atlas/pose_graph/loop_worker.h"
 #include "pose_graph/work_queue.h"
 
 namespace livo_atlas {
