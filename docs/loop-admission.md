@@ -10,7 +10,7 @@ P6-02c2a 在 C1 几何验证之后增加多候选一致性、相关约束去重�
 
 ## 构建与安装
 
-常规构建生成 `livo_atlas::loop_backend` 和 `livo_atlas_propose_loops`。
+常规构建生成 `livo_atlas::loop_admission` 和 `livo_atlas_propose_loops`。
 
 ```bash
 cmake -S /path/to/livo-atlas -B /path/to/build \
@@ -24,7 +24,7 @@ cmake --install /path/to/build
 ```
 
 外部 CMake 消费者通过 `find_package(livo_atlas CONFIG REQUIRED)` 和
-`target_link_libraries(my_target PRIVATE livo_atlas::loop_backend)` 使用普通接口。
+`target_link_libraries(my_target PRIVATE livo_atlas::loop_admission)` 使用普通接口。
 公共头不包含 ROS、GTSAM 或 PCL registration 类型。静态工程库使用 `BUILD_SHARED_LIBS=OFF`；
 关闭 OpenMP 使用 `LIVO_ATLAS_USE_OPENMP=OFF`。
 安装消费示例见[测试工程](../tests/installed_admission_consumer/CMakeLists.txt)。

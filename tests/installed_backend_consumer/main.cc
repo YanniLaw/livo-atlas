@@ -2,7 +2,7 @@ namespace livo_atlas {
 class PoseGraph;
 }  // namespace livo_atlas
 
-#include "livo_atlas/backend/pose_graph.h"
+#include "livo_atlas/optimization/pose_graph.h"
 
 #include <cmath>
 #include <cstddef>

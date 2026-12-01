@@ -44,7 +44,7 @@ colcon build --packages-select livo_atlas --cmake-args \
   -DGTSAM_DIR=/path/to/gtsam-install/lib/cmake/GTSAM
 ```
 
-普通 CMake 和 ROS2 的安装消费者可链接 `livo_atlas::backend`；ROS1 catkin 消费者使用
+普通 CMake 和 ROS2 的调用方直接使用求解器时链接 `livo_atlas::optimization`，使用完整 SLAM 系统时链接 `livo_atlas::core`。异步位姿图所在的库为 `livo_atlas::pose_graph`。ROS1 catkin 消费者使用
 `${catkin_LIBRARIES}`，并在查找包时提供 GTSAM 前缀。ROS 的 rosdep 键为 `gtsam`。
 GTSAM 和调用方应使用兼容的编译器、标准库、
 Eigen 版本与对齐选项，尤其不要混用不同的 Eigen 构建。

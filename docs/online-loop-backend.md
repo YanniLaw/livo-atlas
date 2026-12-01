@@ -10,7 +10,7 @@ ROS1 Noetic 与 ROS2 Humble 使用同一个 `src/app/livo_main.cc`。
 
 ## 构建与开启
 
-常规[构建](ros-builds.md)通过 `livo_atlas::core` 提供在线后端及 `livo_atlas_check_loops`，
+常规构建生成异步位姿图库 `livo_atlas::pose_graph` 及离线检查工具 `livo_atlas_check_loops`，
 需要兼容的 GTSAM 4.2 和带 registration、kdtree 的 PCL。非标准安装可指定
 `-DGTSAM_DIR=/absolute/path/to/gtsam/lib/cmake/GTSAM`。
 
@@ -64,7 +64,7 @@ worker 使用 `loop_closure.geometry` 指定的独立几何参数，默认体素
 
 ## SDK 所有权与停止
 
-SDK 链接 `livo_atlas::core`。启用在线关键帧和子地图后，把 `LoopAdmissionOptions` 交给 `SystemOptions::loop_closure`。已有导出目标 `livo_atlas::online_backend` 仍可链接。
+使用 `LivoSystem` 的 SDK 程序链接 `livo_atlas::core`，由它引入 `livo_atlas::pose_graph`。启用在线关键帧和子地图后，把 `LoopAdmissionOptions` 交给 `SystemOptions::loop_closure`。[构建说明](ros-builds.md)
 `SystemOptions::num_background_threads` 设置后台线程数，默认 4。ROS1 和 ROS2 从
 `config/backend.yaml` 读取同名的 `pose_graph.num_background_threads`，可设为 6。
 独立构造的 `LoopBackend` 持有该会话的提交权，沿用 `Observe()`、`Poll()` 和显式 `Finish()`，写入由同一位姿图执行。

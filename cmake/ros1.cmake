@@ -10,7 +10,7 @@ if(LIVO_ATLAS_OPENMP_AVAILABLE)
 endif()
 # External catkin projects receive library files, not the original targets.
 # Keep dependents before dependencies for static linking as well.
-set(livo_atlas_libraries livo_atlas_core livo_atlas_loop_backend
+set(livo_atlas_libraries livo_atlas_core livo_atlas_pose_graph livo_atlas_loop_backend
   livo_atlas_loop_closure livo_atlas_backend livo_atlas_frontend
   livo_atlas_colorizer livo_atlas_io livo_atlas_geometry livo_atlas_keyframes
   livo_atlas_vio livo_atlas_lio livo_atlas_imu livo_atlas_synchronization
@@ -24,7 +24,7 @@ catkin_package(
   CATKIN_DEPENDS geometry_msgs nav_msgs sensor_msgs roscpp rospy std_msgs
     pcl_ros tf message_runtime cv_bridge image_transport visualization_msgs
   DEPENDS PCL OpenCV Sophus
-  CFG_EXTRAS catkin_logging.cmake catkin_loop_closure.cmake catkin_backend.cmake)
+  CFG_EXTRAS catkin_logging.cmake catkin_loop_closure.cmake catkin_optimization.cmake)
 
 add_library(livo_atlas_ros1_conversions src/ros1/measurement_conversions.cc)
 target_include_directories(livo_atlas_ros1_conversions PUBLIC ${catkin_INCLUDE_DIRS})

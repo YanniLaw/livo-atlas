@@ -12,7 +12,7 @@
 
 ## 所有权与链接方向
 
-前端向 `LivoSystem` 提供选中的关键帧。系统拥有唯一的 `pose_graph::PoseGraph`，由位姿图的线程池运行回环查询、几何验证与优化试算，再由串行工作队列接纳约束和提交位姿。处理线程收到就绪通知后交付结果。将这套现有实现编入独立的 `livo_atlas::pose_graph`，使链接方向与运行职责一致。
+每个 `LivoSystem` 会话从前端估计结果中选出关键帧，通过 `AddKeyframe()` 交给它持有的 `pose_graph::PoseGraph`。位姿图的线程池运行回环查询、几何验证与优化试算，串行工作队列接纳约束并提交位姿。处理线程收到就绪通知后交付结果。将这套现有实现编入独立的 `livo_atlas::pose_graph`，使链接方向与运行职责一致。
 
 - `core → pose_graph`。系统生命周期和显式操作系统的 SDK 接口 `LoopBackend` 位于 core 链接边界。SDK 用户通过 `LivoSystem` 管理整个 SLAM 会话。
 - `pose_graph → loop_admission → loop_closure / optimization`。几何检索及配准、回环准入、GTSAM 求解均可单独使用。位姿图的线程池、归档、回环查询和串行提交位于 pose_graph 库，避免同一符号被编进两份生产库。

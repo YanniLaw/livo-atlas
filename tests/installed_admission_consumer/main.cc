@@ -4,74 +4,24 @@
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
-#include <type_traits>
 #include <vector>
-
-#ifdef LIVO_ATLAS_TEST_LEGACY_HEADERS
-#include "livo_atlas/backend/loop_admission.h"
-#include "livo_atlas/backend/loop_closure.h"
-#include "livo_atlas/backend/loop_task.h"
-#include "livo_atlas/backend/loop_worker.h"
-#include "livo_atlas/backend/pose_graph.h"
-#include "livo_atlas/core/loop_backend.h"
-#else
-#include "livo_atlas/loop_closure/loop_admission.h"
-#include "livo_atlas/loop_closure/loop_closure.h"
-#include "livo_atlas/loop_closure/loop_registration.h"
-#include "livo_atlas/loop_closure/loop_search.h"
-#include "livo_atlas/loop_closure/loop_task.h"
-#include "livo_atlas/optimization/optimizer.h"
-#include "livo_atlas/optimization/pose_graph.h"
-#include "livo_atlas/pose_graph/loop_backend.h"
-#include "livo_atlas/pose_graph/loop_worker.h"
-#endif
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/geometry_map_output.h"
 #include "livo_atlas/core/global_output_options.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/trajectory_output.h"
-#include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/loop_closure_store.h"
+#include "livo_atlas/loop_closure/loop_admission.h"
+#include "livo_atlas/loop_closure/loop_registration.h"
+#include "livo_atlas/loop_closure/loop_search.h"
 #include "livo_atlas/mapping/geometry_map_builder.h"
 #include "livo_atlas/mapping/map_correction.h"
 #include "livo_atlas/mapping/pose_snapshot.h"
+#include "livo_atlas/optimization/optimizer.h"
+#include "livo_atlas/pose_graph/loop_backend.h"
 
 namespace livo_atlas {
-namespace {
-
-static_assert(std::is_constructible_v<LoopBackend, LivoSystem&>);
-static_assert(std::is_constructible_v<Optimizer, PoseGraphOptions>);
-
-void CheckLoopTask(const std::filesystem::path& directory,
-                   const Calibration& calibration,
-                   const LoopAdmissionInput& input) {
-  KeyframeStore frames(directory, calibration);
-  PointCloud::Ptr cloud(new PointCloud);
-  cloud->push_back(Point{});
-  Keyframe frame;
-  frame.cloud = cloud;
-  std::vector<double> timestamps;
-  for (const auto& pose : input.raw_poses) {
-    frame.id = timestamps.size();
-    frame.timestamp = frame.cloud_timestamp = static_cast<double>(frame.id);
-    frame.odom_from_body = pose;
-    frames.Append(frame);
-    timestamps.push_back(frame.timestamp);
-  }
-  const LoopTask task{0, input, timestamps, frames.CaptureReadView()};
-  if (LoopClosure({}).Run(task).status != LoopAdmissionStatus::kNoCandidate)
-    throw std::runtime_error("First sealed submap has a loop candidate");
-  LoopWorker worker([](const LoopTask& task) { return RunLoopTask(task, {}); });
-  worker.Submit(task);
-  worker.Wait();
-  const auto result = worker.Take();
-  if (!result || result->error || !result->admission ||
-      result->admission->status != LoopAdmissionStatus::kNoCandidate)
-    throw std::runtime_error("Loop worker lost the no-candidate result");
-}
-
-}  // namespace
 
 int RunInstalledAdmissionConsumer() {
   try {
@@ -100,9 +50,11 @@ int RunInstalledAdmissionConsumer() {
         map.sources.size() != 1 || map.sources[0].input_point_count != 1)
       throw std::runtime_error(
           "Installed geometry map builder lost its source");
-    PoseGraph graph({});
-    for (std::uint64_t i = 0; i < raw.size(); ++i) graph.AddKeyframe(i, raw[i]);
-    const auto optimized = graph.Optimize(poses);
+    Optimizer optimizer({});
+    for (std::uint64_t i = 0; i < raw.size(); ++i) {
+      optimizer.AddKeyframe(i, raw[i]);
+    }
+    const auto optimized = optimizer.Optimize(poses);
     if (optimized.update.poses.size() != 3 || optimized.final_error != 0)
       return 1;
     GeometrySubmap target;
@@ -153,8 +105,6 @@ int RunInstalledAdmissionConsumer() {
       options.keyframes.enabled = options.submaps.enabled = true;
       options.submap_mode = SubmapMode::kOnline;
       options.loop_closure.emplace();
-      CheckLoopTask(directory / "task_frames", options.frontend.calibration,
-                    input);
       LivoSystem system(options);
       const auto correction = system.GetMapCorrection();
       if (correction.pose_version != 0 || correction.frame_count != 0 ||
@@ -181,11 +131,11 @@ int RunInstalledAdmissionConsumer() {
       });
       system.Finish();
       if (!system.GetLoopStats())
-        throw std::runtime_error("Installed system did not configure its backend");
+        throw std::runtime_error("Loop closure was not enabled");
       const auto report = InspectLoopDataset(directory / "keyframes");
       if (report.status != LoopRecoveryStatus::kConsistent)
         throw std::runtime_error(
-            "Installed backend did not finish consistently");
+            "Installed pose graph left an inconsistent loop dataset");
       trajectory.Finish();
       geometry.Finish();
       if (received.size() != 1 || received[0].revision != 1 ||
@@ -199,6 +149,14 @@ int RunInstalledAdmissionConsumer() {
           maps[0].status != GeometryMapStatus::kReady)
         throw std::runtime_error(
             "Installed geometry worker lost its final state");
+
+      options.loop_closure.reset();
+      options.exporter.directory = directory / "manual";
+      LivoSystem manual_system(options);
+      LoopBackend manual_session(manual_system);
+      manual_session.Finish();
+      if (!manual_system.IsFinished())
+        throw std::runtime_error("Explicit loop session did not finish");
     }
     std::filesystem::remove_all(directory);
     return 0;

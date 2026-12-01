@@ -1,6 +1,7 @@
-#include "livo_atlas/backend/loop_closure.h"
-
 #include <memory>
+
+#include "livo_atlas/loop_closure/loop_registration.h"
+#include "livo_atlas/loop_closure/loop_search.h"
 
 int main() {
   livo_atlas::GeometrySubmap target, source;

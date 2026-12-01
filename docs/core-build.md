@@ -180,18 +180,18 @@ visual_point 归 mapping，Frame/Feature 归视觉前端；目录不强制对应
 
 旧 include、类型、目标及配置成员迁移见[命名清单](naming-audit.md)和
 [本轮迁移表](p4-naming-validation.md)。六个指定类型名保留，类型归 `livo_atlas`。
-回环与位姿图的旧 SDK 入口保留为转发头。下表中的路径相对于 `include/livo_atlas/`，可按调用方实际使用的功能逐个迁移。
+SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表替换 include、重新编译调用方，并安装到空前缀。CMake 覆盖安装会保留前一版遗留的头文件。各路径相对于 `include/livo_atlas/`。
 
 | 旧头文件 | 新代码使用的头文件 | CMake 链接目标 |
 | --- | --- | --- |
 | `backend/loop_closure.h` | `loop_closure/loop_search.h`、`loop_closure/loop_registration.h` | `livo_atlas::loop_closure` |
-| `backend/loop_admission.h` | `loop_closure/loop_admission.h` | `livo_atlas::loop_backend` |
-| `backend/loop_task.h` | 任务数据在 `loop_closure/loop_task.h`，执行入口在 `loop_closure/loop_closure.h` | `livo_atlas::core` |
-| `backend/loop_worker.h` | `pose_graph/loop_worker.h` | `livo_atlas::core` |
+| `backend/loop_admission.h` | `loop_closure/loop_admission.h` | `livo_atlas::loop_admission` |
+| `backend/loop_task.h` | 任务数据在 `loop_closure/loop_task.h`，执行入口在 `loop_closure/loop_closure.h` | `livo_atlas::pose_graph` |
+| `backend/loop_worker.h` | `pose_graph/loop_worker.h` | `livo_atlas::pose_graph` |
 | `core/loop_backend.h` | `pose_graph/loop_backend.h` | `livo_atlas::core` |
-| `backend/pose_graph.h` | `optimization/pose_graph.h`（旧求解接口），新代码可直接使用 `optimization/optimizer.h` | `livo_atlas::backend` |
+| `backend/pose_graph.h` | `optimization/pose_graph.h`（旧求解接口），新代码可直接使用 `optimization/optimizer.h` | `livo_atlas::optimization` |
 
-`LivoSystem` 持有的异步位姿图定义在 `src/pose_graph/pose_graph.h`。节点调度回环走 `PoseGraph::DispatchLoopQuery()`，SDK 同步执行回环走 `LoopClosure::Run()`。[目录设计](superpowers/specs/2026-12-02-slam-module-layout-design.md)
+`LivoSystem` 持有的异步位姿图定义在 `src/pose_graph/pose_graph.h`。系统从前端估计结果中选出关键帧后调用 `PoseGraph::AddKeyframe()`。图从 `DispatchLoopQuery()` 调度工作，通过串行队列提交优化结果，再通知系统处理线程。SDK 同步执行一项回环任务时可直接使用 `LoopClosure::Run()`。[异步后端设计](superpowers/specs/2026-12-02-pose-graph-backend-design.md)
 
 共用应用入口读取 `ReadNodeOptions(node)`，创建内部 `app::LivoNode`，并调用它的
 `Spin()` 和 `Finish()`。应用节点直接持有订阅和发布器，并把转换后的测量交给
@@ -216,5 +216,5 @@ visual_point 归 mapping，Frame/Feature 归视觉前端；目录不强制对应
 终止错误也阻止位姿提交和非空回调注册；最后成功的位姿快照仍可读取。
 三种普通构建、双ROS和完整bag结果见[P6-01记录](p6-01-validation.md)。
 
-`livo_atlas::core` 包含 `LivoSystem` 管理的在线后端。`livo_atlas::online_backend` 仍是可用的 SDK 链接目标。
+`livo_atlas::core` 链接 `livo_atlas::pose_graph`，后者可独立链接。求解器由 `livo_atlas::optimization` 提供。已有 CMake 使用者可继续链接 `livo_atlas::backend`（求解）、`livo_atlas::loop_backend`（准入）、`livo_atlas::online_backend`（完整系统）。
 离线接口见[回环准入说明](loop-admission.md)，在线所有权、配置和停止后检查见[在线回环说明](online-loop-backend.md)。
