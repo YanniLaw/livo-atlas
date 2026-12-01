@@ -243,6 +243,25 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
   EXPECT_FALSE(system.HasPendingInput());
 }
 
+TEST_F(ProcessingTest, ProducerFailurePrecedesUpdateDelivery) {
+  options_.keyframes.enabled = options_.submaps.enabled = true;
+  options_.submap_mode = SubmapMode::kOnline;
+  Signal backend_ready;
+  LivoSystem system(options_, [&] { backend_ready.Advance(); });
+  int delivered = 0;
+  system.SetOnlineSubmapDeltaCallback(
+      [&](const auto&) { ++delivered; });
+  ASSERT_TRUE(system.AddLidar(test::Scan(100)));
+  ASSERT_EQ(system.Update({}), SyncStatus::kReady);
+  ASSERT_TRUE(backend_ready.WaitFor(1));
+  ASSERT_EQ(system.GetKeyframeReadView().frame_count(), 0u);
+
+  system.FailInput(std::make_exception_ptr(std::runtime_error("input failed")));
+  EXPECT_THROW(system.Update({}), std::runtime_error);
+  EXPECT_EQ(delivered, 0);
+  EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 0u);
+}
+
 TEST_F(ProcessingTest, AppliesBackendCommitBeforeDispatchWhenBothReady) {
   options_.keyframes.enabled = options_.submaps.enabled = true;
   options_.submap_mode = SubmapMode::kOnline;

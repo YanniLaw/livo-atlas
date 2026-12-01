@@ -556,6 +556,7 @@ bool LivoSystem::WouldExceedInputLimit(const TimedImage& image) const {
 }
 
 SyncStatus LivoSystem::Update(const ResultCallback& callback) {
+  RethrowInputFailure();
   HandleBackendReady();
   CheckInputOpen();
   const auto sync_start = StartTiming(options_.stage_timing);
