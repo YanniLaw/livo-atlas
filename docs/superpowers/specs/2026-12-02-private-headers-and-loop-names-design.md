@@ -1,12 +1,12 @@
-# 实现头文件与回环命名
+# 模块头文件与回环命名
 
 ## 目录边界
 
-包的 `src/<模块>/` 放实现，`private/<模块>/` 放包内头文件，`include/livo_atlas/<模块>/` 放安装给使用者的接口。三个目录使用相同的模块名。实现可以直接包含 `"pose_graph/pose_graph.h"`，对应的私有声明在 `private/pose_graph/pose_graph.h`。外部消费者通过 `"livo_atlas/..."` 引用 SDK。现有 Livox 兼容头沿用原安装路径。
+每个模块只在两个位置查找。头文件统一位于 `include/livo_atlas/<模块>/`，实现统一位于 `src/<模块>/`。例如，异步位姿图的声明是 `include/livo_atlas/pose_graph/pose_graph.h`，实现是 `src/pose_graph/pose_graph.cc`。项目内统一使用 `"livo_atlas/<模块>/<文件>.h"` 引用。现有 Livox 兼容命名空间保留原路径。
 
-这是本包的布局约定。Google 指南要求头文件自包含、保护宏能区分路径，且示例本身使用 `src/bar/baz.h`。保护宏继续按逻辑模块路径命名，例如 `LIVO_ATLAS_APP_GAUSSIAN_VIEW_BRIDGE_H_`。[Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html#The__define_Guard)
+Google 的保护宏示例使用 `src/bar/baz.h`。双目录布局是本包为方便源码导航采用的约定，宏名从逻辑模块路径生成，例如 `LIVO_ATLAS_APP_GAUSSIAN_VIEW_BRIDGE_H_`。[Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html#The__define_Guard)
 
-50 个实现头整体平移。只有需要它们的构建目标和白盒测试使用私有搜索路径。安装、导出接口以及公共头的独立编译检查继续以公开目录为边界。回放工具的源码指纹和当前开发文档需要覆盖新位置。
+将原先 50 个实现头与所属模块的其他声明放在一起。构建树内可以看到这些声明，供本项目和白盒测试使用。CMake 明确列出普通 SDK 随安装提供的头文件，以同一份清单生成普通公共头的独立编译检查。Noetic、Humble 的消息及适配头沿用各自安装规则。安装后的包维持此次整理前的 SDK 边界。
 
 ## 从子地图封口到接收回环结果
 
