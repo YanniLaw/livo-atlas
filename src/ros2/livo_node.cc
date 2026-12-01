@@ -1,25 +1,29 @@
-#include "livo_atlas/ros2/livo_node.h"
+#include "app/livo_node.h"
 
 #include <chrono>
 #include <exception>
 #include <optional>
-#include <rclcpp/qos_event.hpp>
 #include <string>
 #include <utility>
+
+#include <rclcpp/qos_event.hpp>
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
 #include "ros_common/input_diagnostics.h"
 
-namespace livo_atlas::ros2 {
+namespace livo_atlas::app {
 namespace {
 
-using ros_detail::Sensor;
-using ros_detail::SensorDispatcher;
+using ros_detail::InputDiagnostics;
+using ros_integration::ConvertImage;
+using ros_integration::ConvertImu;
+using ros_integration::ConvertLivox;
+using ros_integration::ConvertPointCloud;
 
-void StopOnFailure(SensorDispatcher& dispatcher, rclcpp::Context& context,
+void StopOnFailure(LivoSystem& system, rclcpp::Context& context,
                    std::exception_ptr error) {
-  dispatcher.Fail(std::move(error));
+  system.FailInput(std::move(error));
   try {
     context.shutdown("LIVO callback failed");
   } catch (const std::exception& error) {
@@ -29,39 +33,32 @@ void StopOnFailure(SensorDispatcher& dispatcher, rclcpp::Context& context,
   }
 }
 
-template <typename Callback>
-void RunCallback(SensorDispatcher& dispatcher, rclcpp::Context& context,
-                 Callback callback) {
-  try {
-    callback();
-  } catch (...) {
-    StopOnFailure(dispatcher, context, std::current_exception());
-  }
-}
-
 template <typename Message, typename Sample, typename Converter>
 typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
     rclcpp::Node& node, const std::string& topic, int depth,
     const std::string& reliability, rclcpp::CallbackGroup::SharedPtr group,
-    SensorDispatcher& dispatcher, Sensor sensor, Converter convert) {
+    LivoSystem& system, InputDiagnostics& diagnostics, Sensor sensor,
+    Converter convert) {
   auto qos = rclcpp::SensorDataQoS().keep_last(depth);
   if (reliability == "reliable") qos.reliable();
   rclcpp::SubscriptionOptions options;
   options.callback_group = std::move(group);
   options.event_callbacks.message_lost_callback =
-      [&dispatcher, sensor](rclcpp::QOSMessageLostInfo& info) {
+      [&diagnostics, sensor](rclcpp::QOSMessageLostInfo& info) {
         if (info.total_count_change > 0) {
-          dispatcher.RecordTransportLoss(sensor, info.total_count_change);
+          diagnostics.RecordTransportLoss(sensor, info.total_count_change);
         }
       };
-  auto callback = [&dispatcher, sensor, convert,
+  auto callback = [&system, &diagnostics, sensor, convert,
                    context = node.get_node_base_interface()->get_context()](
                       typename Message::ConstSharedPtr message) {
-    RunCallback(dispatcher, *context, [&] {
+    try {
       ros_detail::ConvertAndEnqueue<Sample>(
-          dispatcher, sensor,
+          system, diagnostics, sensor,
           [&](Sample* sample) { return convert(*message, sample); });
-    });
+    } catch (...) {
+      StopOnFailure(system, *context, std::current_exception());
+    }
   };
   try {
     return node.create_subscription<Message>(topic, qos, callback, options);
@@ -74,30 +71,27 @@ typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
 
 }  // namespace
 
-LivoNode::LivoNode(rclcpp::Node& node, const NodeOptions& parameters,
-                   SensorDispatcher& dispatcher)
-    : publisher_(node, parameters.livo.system.frontend_mode(),
-                 parameters.livo.image_queue_size,
-                 parameters.livo.global_output, parameters.livo.path_max_poses,
-                 parameters.livo.system.stage_timing),
-      context_(node.get_node_base_interface()->get_context()),
-      dispatcher_(dispatcher),
-      stage_timing_(parameters.livo.system.stage_timing) {
-  const auto& config = parameters.livo;
+void LivoNode::SubscribeSensors() {
+  auto& node = *ros_node_;
+  const auto& config = options_.livo;
   const auto& options = config.system;
   const auto& depths = config.subscription_depths;
+  context_ = node.get_node_base_interface()->get_context();
+  publisher_.emplace(node, options.frontend_mode(), config.image_queue_size,
+                     config.global_output, config.path_max_poses,
+                     options.stage_timing);
   // Preserve ordering within each subscription while conversions run in parallel.
   constexpr auto kExclusive = rclcpp::CallbackGroupType::MutuallyExclusive;
   if (options.lidar_enabled) {
     lidar_group_ = node.create_callback_group(kExclusive);
     if (options.preprocess.lidar_type == kLivox) {
       livox_ = SubscribeSensor<livox_ros_driver2::msg::CustomMsg, LidarScan>(
-          node, config.lidar_topic, depths.lidar, parameters.reliability,
-          lidar_group_, dispatcher_, Sensor::kLidar, ConvertLivox);
+          node, config.lidar_topic, depths.lidar, options_.reliability,
+          lidar_group_, system_, diagnostics_, Sensor::kLidar, ConvertLivox);
     } else {
       cloud_ = SubscribeSensor<sensor_msgs::msg::PointCloud2, LidarScan>(
-          node, config.lidar_topic, depths.lidar, parameters.reliability,
-          lidar_group_, dispatcher_, Sensor::kLidar,
+          node, config.lidar_topic, depths.lidar, options_.reliability,
+          lidar_group_, system_, diagnostics_, Sensor::kLidar,
           [type = options.preprocess.lidar_type,
            offset = config.lidar_time_offset](const auto& message,
                                               LidarScan* scan) {
@@ -108,8 +102,8 @@ LivoNode::LivoNode(rclcpp::Node& node, const NodeOptions& parameters,
   if (options.frontend.imu.enabled) {
     imu_group_ = node.create_callback_group(kExclusive);
     imu_ = SubscribeSensor<sensor_msgs::msg::Imu, Imu>(
-        node, config.imu_topic, depths.imu, parameters.reliability, imu_group_,
-        dispatcher_, Sensor::kImu, [](const auto& message, Imu* imu) {
+        node, config.imu_topic, depths.imu, options_.reliability, imu_group_,
+        system_, diagnostics_, Sensor::kImu, [](const auto& message, Imu* imu) {
           *imu = ConvertImu(message);
           return std::string{};
         });
@@ -117,8 +111,8 @@ LivoNode::LivoNode(rclcpp::Node& node, const NodeOptions& parameters,
   if (options.image_enabled) {
     image_group_ = node.create_callback_group(kExclusive);
     image_ = SubscribeSensor<sensor_msgs::msg::Image, TimedImage>(
-        node, config.image_topic, depths.image, parameters.reliability,
-        image_group_, dispatcher_, Sensor::kImage,
+        node, config.image_topic, depths.image, options_.reliability,
+        image_group_, system_, diagnostics_, Sensor::kImage,
         [offset = config.image_time_offset](const auto& message,
                                             TimedImage* image) {
           return ConvertImage(message, offset, image);
@@ -132,22 +126,20 @@ void LivoNode::PublishResult(
     const FrontendResult& result, const ColoredCloud::ConstPtr& colored_cloud,
     double elapsed, const std::optional<MapCorrection>& correction) {
   const bool publish = context_->is_valid();
-  if (publish) publisher_.Publish(result, colored_cloud, correction);
+  if (publish) publisher_->Publish(result, colored_cloud, correction);
   ros_detail::LogFrontendUpdate(result.kind, elapsed, publish);
 }
 
 void LivoNode::PublishImu(const PropagationResult& result) {
   if (!context_->is_valid()) return;
-  publisher_.PublishImuPropagation(result.state, result.timestamp);
-  if (stage_timing_) {
+  publisher_->PublishImuPropagation(result.state, result.timestamp);
+  if (diagnostics_.stage_timing()) {
     ros_detail::LogPropagationInterval(&last_propagation_);
   }
 }
 
 void LivoNode::Fail(std::exception_ptr error) {
-  StopOnFailure(dispatcher_, *context_, std::move(error));
+  StopOnFailure(system_, *context_, std::move(error));
 }
 
-LivoNode::~LivoNode() = default;
-
-}  // namespace livo_atlas::ros2
+}  // namespace livo_atlas::app

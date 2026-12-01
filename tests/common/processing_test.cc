@@ -44,16 +44,14 @@ class Signal {
 
 class ProcessingThread {
  public:
-  ProcessingThread(SensorDispatcher& dispatcher, LivoSystem& system,
-                   ProcessingEvents& events,
+  ProcessingThread(LivoSystem& system, ProcessingEvents& events,
                    const ProcessingCallbacks& callbacks,
                    bool use_steady_imu_clock = false)
       : events_(events),
         finished_(completion_.get_future()),
-        thread_([this, &dispatcher, &system, &callbacks, use_steady_imu_clock] {
+        thread_([this, &system, &callbacks, use_steady_imu_clock] {
           try {
-            RunProcessing(dispatcher, system, events_, callbacks,
-                          use_steady_imu_clock);
+            RunProcessing(system, events_, callbacks, use_steady_imu_clock);
             completion_.set_value();
           } catch (...) {
             completion_.set_exception(std::current_exception());
@@ -93,24 +91,22 @@ class ProcessingTest : public testing::Test {
     options_.frontend.imu.enabled = true;
     options_.propagate_imu = true;
     LivoSystem system(options_);
-    SensorDispatcher input(options_.sensor_buffer, false,
-                           MakeMeasurementCallback(system));
     ASSERT_TRUE(system.AddLidar(test::Scan(100)));
     ASSERT_TRUE(system.AddImu(StationaryImu(100.0625)));
     ASSERT_TRUE(system.AddImu(StationaryImu(100.125)));
     ASSERT_EQ(
-        ProcessSensors(input, system, {}).sync_status,
+        system.ProcessSensors({}).sync_status,
         SyncStatus::kReady);
     ASSERT_TRUE(system.AddLidar(test::Scan(101)));
     ASSERT_TRUE(system.AddImu(StationaryImu(101.0625)));
     ASSERT_TRUE(system.AddImu(StationaryImu(101.125)));
     ASSERT_EQ(
-        ProcessSensors(input, system, {}).sync_status,
+        system.ProcessSensors({}).sync_status,
         SyncStatus::kReady);
     ASSERT_TRUE(system.AddImu(StationaryImu(101.25)));
 
     // Queue a scan without a sensor notification to isolate propagation.
-    ASSERT_TRUE(input.Add(test::Scan(101.125)));
+    ASSERT_TRUE(system.Enqueue(test::Scan(101.125)));
     ProcessingEvents events;
     Signal published;
     double timestamp = 0;
@@ -119,8 +115,7 @@ class ProcessingTest : public testing::Test {
       timestamp = result.timestamp;
       published.Advance();
     };
-    ProcessingThread owner(input, system, events, callbacks,
-                           use_steady_imu_clock);
+    ProcessingThread owner(system, events, callbacks, use_steady_imu_clock);
     if (!use_steady_imu_clock) {
       events.Notify(ProcessingEvent::kImuPropagationDue);
     }
@@ -130,7 +125,7 @@ class ProcessingTest : public testing::Test {
     ASSERT_TRUE(owner.WaitForExit());
     EXPECT_NO_THROW(owner.Join());
     EXPECT_DOUBLE_EQ(timestamp, 101.25);
-    EXPECT_TRUE(input.HasPending());
+    EXPECT_TRUE(system.HasPendingInput());
   }
 
   static Imu StationaryImu(double timestamp) {
@@ -143,15 +138,13 @@ class ProcessingTest : public testing::Test {
 TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
   options_.frontend.imu.enabled = true;
   options_.propagate_imu = true;
-  LivoSystem system(options_);
   ProcessingEvents events;
-  SensorDispatcher input(options_.sensor_buffer, false,
-                         MakeMeasurementCallback(system),
-                         [&] { events.Notify(ProcessingEvent::kSensorReady); });
+  LivoSystem system(options_, {},
+                    [&] { events.Notify(ProcessingEvent::kSensorReady); });
   ASSERT_TRUE(system.AddLidar(test::Scan(100)));
   ASSERT_TRUE(system.AddImu(StationaryImu(100.0625)));
   ASSERT_TRUE(system.AddImu(StationaryImu(100.125)));
-  ASSERT_EQ(ProcessSensors(input, system, {}).sync_status, SyncStatus::kReady);
+  ASSERT_EQ(system.ProcessSensors({}).sync_status, SyncStatus::kReady);
 
   Signal started_update;
   Signal release_update;
@@ -167,12 +160,12 @@ TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
     published_imu.Advance();
   };
 
-  ASSERT_TRUE(input.Add(test::Scan(101)));
-  ASSERT_TRUE(input.Add(StationaryImu(101.0625)));
-  ASSERT_TRUE(input.Add(StationaryImu(101.125)));
-  ProcessingThread owner(input, system, events, callbacks);
+  ASSERT_TRUE(system.Enqueue(test::Scan(101)));
+  ASSERT_TRUE(system.Enqueue(StationaryImu(101.0625)));
+  ASSERT_TRUE(system.Enqueue(StationaryImu(101.125)));
+  ProcessingThread owner(system, events, callbacks);
   ASSERT_TRUE(started_update.WaitFor(1));
-  const bool accepted = input.Add(StationaryImu(101.25));
+  const bool accepted = system.Enqueue(StationaryImu(101.25));
   events.Notify(ProcessingEvent::kImuPropagationDue);
   release_update.Advance();
   ASSERT_TRUE(accepted);
@@ -188,24 +181,22 @@ TEST_F(ProcessingTest,
        ProcessesAllQueuedBatchesWithoutAnotherNotification) {
   LivoSystem system(options_);
   ProcessingEvents events;
-  SensorDispatcher input(options_.sensor_buffer, false,
-                         MakeMeasurementCallback(system));
   Signal updates;
   ProcessingCallbacks callbacks;
   callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
     updates.Advance();
   };
   for (int scan = 0; scan < 40; ++scan) {
-    ASSERT_TRUE(input.Add(test::Scan(100 + scan * 0.05)));
+    ASSERT_TRUE(system.Enqueue(test::Scan(100 + scan * 0.05)));
   }
   events.Notify(ProcessingEvent::kSensorReady);
-  ProcessingThread owner(input, system, events, callbacks);
+  ProcessingThread owner(system, events, callbacks);
   ASSERT_TRUE(updates.WaitFor(40));
 
   events.Stop();
   ASSERT_TRUE(owner.WaitForExit());
   EXPECT_NO_THROW(owner.Join());
-  EXPECT_FALSE(input.HasPending());
+  EXPECT_FALSE(system.HasPendingInput());
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
 }
 
@@ -221,18 +212,16 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
   });
 
   // Both kinds of pending input must wait for a sensor event.
-  SensorDispatcher input(options_.sensor_buffer, false,
-                         MakeMeasurementCallback(system));
   ASSERT_TRUE(system.AddLidar(test::Scan(100)));
   ASSERT_EQ(system.Update({}), SyncStatus::kReady);
   ASSERT_TRUE(system.AddLidar(test::Scan(101)));
-  ASSERT_TRUE(input.Add(test::Scan(102)));
+  ASSERT_TRUE(system.Enqueue(test::Scan(102)));
   std::size_t frontend_updates = 0;
   ProcessingCallbacks callbacks;
   callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
     ++frontend_updates;
   };
-  ProcessingThread owner(input, system, events, callbacks);
+  ProcessingThread owner(system, events, callbacks);
   ASSERT_TRUE(committed.WaitFor(1));
 
   events.Stop();
@@ -241,17 +230,17 @@ TEST_F(ProcessingTest, DeliversBackendCommitAfterTheLastScan) {
   EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 1u);
   EXPECT_EQ(frontend_updates, 0u);
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 1u);
-  ASSERT_TRUE(input.HasPending());
+  ASSERT_TRUE(system.HasPendingInput());
 
   EXPECT_EQ(
-      ProcessSensors(input, system, callbacks.on_frontend_result).sync_status,
+      system.ProcessSensors(callbacks.on_frontend_result).sync_status,
       SyncStatus::kReady);
   EXPECT_EQ(
-      ProcessSensors(input, system, callbacks.on_frontend_result).sync_status,
+      system.ProcessSensors(callbacks.on_frontend_result).sync_status,
       SyncStatus::kReady);
   EXPECT_EQ(frontend_updates, 2u);
   EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
-  EXPECT_FALSE(input.HasPending());
+  EXPECT_FALSE(system.HasPendingInput());
 }
 
 TEST_F(ProcessingTest, AppliesBackendCommitBeforeDispatchWhenBothReady) {
@@ -259,48 +248,45 @@ TEST_F(ProcessingTest, AppliesBackendCommitBeforeDispatchWhenBothReady) {
   options_.submap_mode = SubmapMode::kOnline;
   ProcessingEvents events;
   Signal backend_ready;
-  LivoSystem system(options_, [&] {
-    events.Notify(ProcessingEvent::kBackendReady);
-    backend_ready.Advance();
-  });
+  LivoSystem system(
+      options_,
+      [&] {
+        events.Notify(ProcessingEvent::kBackendReady);
+        backend_ready.Advance();
+      },
+      [&] { events.Notify(ProcessingEvent::kSensorReady); });
   std::size_t first_commits = 0;
+  bool input_pending_at_commit = false;
   system.SetOnlineSubmapDeltaCallback([&](const auto& delta) {
-    if (delta.keyframe && delta.keyframe->id == 0) ++first_commits;
+    if (delta.keyframe && delta.keyframe->id == 0) {
+      ++first_commits;
+      input_pending_at_commit = system.HasPendingInput();
+    }
   });
   ASSERT_TRUE(system.AddLidar(test::Scan(100)));
   ASSERT_EQ(system.Update({}), SyncStatus::kReady);
   ASSERT_TRUE(backend_ready.WaitFor(1));
 
-  Signal admitted;
-  std::uint64_t committed_at_admission = 0;
-  const auto admit = MakeMeasurementCallback(system);
-  SensorDispatcher input(
-      options_.sensor_buffer, false,
-      [&](auto measurement) {
-        committed_at_admission = system.GetKeyframeReadView().frame_count();
-        const bool accepted = admit(std::move(measurement));
-        admitted.Advance();
-        return accepted;
-      },
-      [&] { events.Notify(ProcessingEvent::kSensorReady); });
-  ASSERT_TRUE(input.Add(test::Scan(101)));
-  const ProcessingCallbacks callbacks;
-  ProcessingThread owner(input, system, events, callbacks);
-  ASSERT_TRUE(admitted.WaitFor(1));
+  Signal updated;
+  ProcessingCallbacks callbacks;
+  callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
+    updated.Advance();
+  };
+  ASSERT_TRUE(system.Enqueue(test::Scan(101)));
+  ProcessingThread owner(system, events, callbacks);
+  ASSERT_TRUE(updated.WaitFor(1));
 
   events.Stop();
   ASSERT_TRUE(owner.WaitForExit());
   EXPECT_NO_THROW(owner.Join());
-  EXPECT_EQ(committed_at_admission, 1u);
+  EXPECT_TRUE(input_pending_at_commit);
   EXPECT_EQ(first_commits, 1u);
 }
 
 TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {
   LivoSystem system(options_);
   ProcessingEvents events;
-  SensorDispatcher input(options_.sensor_buffer, false,
-                         MakeMeasurementCallback(system));
-  ASSERT_TRUE(input.Add(test::Scan(100)));
+  ASSERT_TRUE(system.Enqueue(test::Scan(100)));
   Signal output_polls;
   std::size_t frontend_updates = 0;
   ProcessingCallbacks callbacks;
@@ -308,14 +294,14 @@ TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {
     ++frontend_updates;
   };
   callbacks.poll_outputs = [&] { output_polls.Advance(); };
-  ProcessingThread owner(input, system, events, callbacks);
+  ProcessingThread owner(system, events, callbacks);
   ASSERT_TRUE(output_polls.WaitFor(2));
 
   events.Stop();
   ASSERT_TRUE(owner.WaitForExit());
   EXPECT_NO_THROW(owner.Join());
   EXPECT_EQ(frontend_updates, 0u);
-  EXPECT_TRUE(input.HasPending());
+  EXPECT_TRUE(system.HasPendingInput());
 }
 
 TEST_F(ProcessingTest, ImuEventPropagatesWithoutConsumingSensors) {
@@ -327,14 +313,13 @@ TEST_F(ProcessingTest, SteadyImuDeadlinePropagatesWithoutConsumingSensors) {
 }
 
 TEST_F(ProcessingTest, CallbackFailureWakesOwnerWithoutAQueuedSample) {
-  LivoSystem system(options_);
   ProcessingEvents events;
-  SensorDispatcher input(options_.sensor_buffer, false,
-                         MakeMeasurementCallback(system),
-                         [&] { events.Notify(ProcessingEvent::kSensorReady); });
+  LivoSystem system(options_, {},
+                    [&] { events.Notify(ProcessingEvent::kSensorReady); });
   const ProcessingCallbacks callbacks;
-  ProcessingThread owner(input, system, events, callbacks);
-  input.Fail(std::make_exception_ptr(std::runtime_error("callback failed")));
+  ProcessingThread owner(system, events, callbacks);
+  system.FailInput(
+      std::make_exception_ptr(std::runtime_error("callback failed")));
 
   ASSERT_TRUE(owner.WaitForExit());
   EXPECT_THROW(owner.Join(), std::runtime_error);
@@ -343,10 +328,8 @@ TEST_F(ProcessingTest, CallbackFailureWakesOwnerWithoutAQueuedSample) {
 TEST_F(ProcessingTest, StopReleasesIdleOwner) {
   LivoSystem system(options_);
   ProcessingEvents events;
-  SensorDispatcher input(options_.sensor_buffer, false,
-                         MakeMeasurementCallback(system));
   const ProcessingCallbacks callbacks;
-  ProcessingThread owner(input, system, events, callbacks);
+  ProcessingThread owner(system, events, callbacks);
 
   EXPECT_FALSE(owner.WaitForExit(std::chrono::milliseconds(20)));
   events.Stop();

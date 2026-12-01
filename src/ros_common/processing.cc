@@ -3,20 +3,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
-#include <exception>
-#include <stdexcept>
 #include <utility>
-#include <variant>
-
-#include "livo_atlas/common/logging.h"
-#include "ros_common/input_diagnostics.h"
 
 namespace livo_atlas::ros_detail {
 namespace {
 
-using DispatchStatus = SensorDispatcher::DispatchStatus;
-
-constexpr std::size_t kMaxDispatchBatchSize = 32;
 constexpr auto kImuPropagationInterval = std::chrono::milliseconds(4);
 constexpr auto kOutputPollInterval = std::chrono::milliseconds(1);
 
@@ -25,80 +16,6 @@ std::size_t EventIndex(ProcessingEvent event) {
 }
 
 }  // namespace
-
-SensorDispatcher::MeasurementCallback MakeMeasurementCallback(
-    LivoSystem& system) {
-  return [&system](SensorDispatcher::Measurement&& measurement) {
-    if (const auto* scan = std::get_if<LidarScan>(&measurement)) {
-      return system.AddLidar(*scan);
-    }
-    if (auto* imu = std::get_if<Imu>(&measurement)) {
-      try {
-        return system.AddImu(std::move(*imu));
-      } catch (const std::invalid_argument& error) {
-        LOG(WARNING) << error.what();
-        return false;
-      }
-    }
-    return system.AddImage(std::move(std::get<TimedImage>(measurement)));
-  };
-}
-
-ProcessingStep ProcessSensors(
-    SensorDispatcher& dispatcher, LivoSystem& system,
-    const LivoSystem::ResultCallback& on_frontend_result) {
-  const SensorDispatcher::CapacityCheck would_exceed =
-      [&system](const auto& measurement) {
-        return std::visit(
-            [&system](const auto& sample) {
-              return system.WouldExceedInputLimit(sample);
-            },
-            measurement);
-      };
-  auto dispatch = DispatchStatus::kEmpty;
-  std::size_t dispatched = 0;
-  for (; dispatched < kMaxDispatchBatchSize; ++dispatched) {
-    dispatch = dispatcher.DispatchOne(would_exceed);
-    if (dispatch != DispatchStatus::kDispatched) break;
-  }
-  if (dispatched != 0) {
-    dispatcher.SampleCombinedPeaks(system.GetSensorBufferCounts());
-  }
-
-  const auto sync_status = system.Update(on_frontend_result);
-  bool dispatched_after_wait = false;
-  if (dispatch == DispatchStatus::kDeferred &&
-      sync_status == SyncStatus::kWaiting) {
-    // Synchronization could not free capacity. Apply the ordinary admission
-    // rules to the same head before considering any later input.
-    dispatched_after_wait =
-        dispatcher.DispatchOne() == DispatchStatus::kDispatched;
-    dispatcher.SampleCombinedPeaks(system.GetSensorBufferCounts());
-  }
-  const bool needs_sensor_step = sync_status != SyncStatus::kWaiting ||
-                                 dispatched_after_wait ||
-                                 dispatcher.HasPending();
-  return {sync_status, needs_sensor_step};
-}
-
-void DrainSensors(SensorDispatcher& dispatcher, LivoSystem& system) {
-  dispatcher.Close();
-  try {
-    dispatcher.RethrowFailure();
-    const auto report = [](const auto& result, const auto&, double elapsed) {
-      LogFrontendUpdate(result.kind, elapsed, /*published=*/false);
-    };
-    // The fixed tail can synchronize as it is admitted, even with tight
-    // sensor-count and timestamp-span limits.
-    while (system.Update(report) != SyncStatus::kWaiting ||
-           dispatcher.DispatchOne() == DispatchStatus::kDispatched) {
-      dispatcher.SampleCombinedPeaks(system.GetSensorBufferCounts());
-    }
-  } catch (...) {
-    system.RecordFailure(std::current_exception());
-    throw;
-  }
-}
 
 void ProcessingEvents::Notify(ProcessingEvent event) {
   {
@@ -116,8 +33,7 @@ void ProcessingEvents::Stop() {
   condition_.notify_one();
 }
 
-void RunProcessing(SensorDispatcher& dispatcher, LivoSystem& system,
-                   ProcessingEvents& events,
+void RunProcessing(LivoSystem& system, ProcessingEvents& events,
                    const ProcessingCallbacks& callbacks,
                    bool use_steady_imu_clock) {
   using Clock = std::chrono::steady_clock;
@@ -155,13 +71,13 @@ void RunProcessing(SensorDispatcher& dispatcher, LivoSystem& system,
     }
 
     if (pending_events.test(EventIndex(ProcessingEvent::kBackendReady))) {
-      dispatcher.RethrowFailure();
+      system.RethrowInputFailure();
       system.HandleBackendReady();
     }
     if (needs_sensor_step ||
         pending_events.test(EventIndex(ProcessingEvent::kSensorReady))) {
       needs_sensor_step =
-          ProcessSensors(dispatcher, system, callbacks.on_frontend_result)
+          system.ProcessSensors(callbacks.on_frontend_result)
               .needs_sensor_step;
     }
     if (callbacks.on_imu_propagation) {

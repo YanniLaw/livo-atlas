@@ -27,6 +27,7 @@
 #include "livo_atlas/sensor/lidar_preprocessor.h"
 #include "livo_atlas/sensor/lidar_scan.h"
 #include "livo_atlas/sensor/measurements.h"
+#include "livo_atlas/sensor/sensor_dispatcher.h"
 #include "livo_atlas/sensor/synchronizer.h"
 
 namespace livo_atlas {
@@ -61,8 +62,13 @@ struct SensorBufferCounts {
   std::size_t propagation_imu = 0;
 };
 
-// Callers serialize access to the system. Consume callback views before the
-// next Update call.
+struct SensorStep {
+  SyncStatus sync_status;
+  bool needs_sensor_step;
+};
+
+// The owner serializes processing and consumes callback views before the
+// next update. Enqueue and FailInput may also be called by producers.
 class LivoSystem {
  public:
   using ResultCallback = std::function<void(
@@ -91,9 +97,23 @@ class LivoSystem {
   // The callback may run on a backend thread. It only wakes the owner and
   // must return without throwing or accessing this system.
   LivoSystem(SystemOptions options, BackendReadyCallback on_backend_ready);
+  LivoSystem(SystemOptions options, BackendReadyCallback on_backend_ready,
+             SensorDispatcher::ReadyCallback on_sensor_ready);
   ~LivoSystem();
   LivoSystem(const LivoSystem&) = delete;
   LivoSystem& operator=(const LivoSystem&) = delete;
+
+  // Enqueue reports whether the sample entered the bounded input queue.
+  bool Enqueue(SensorDispatcher::Measurement measurement);
+  void FailInput(std::exception_ptr error);
+  void RethrowInputFailure() const;
+  bool HasPendingInput() const;
+  SensorDispatcher::QueueStats GetSensorQueueStats() const;
+  // Dispatch a bounded batch and perform at most one frontend update.
+  SensorStep ProcessSensors(const ResultCallback& callback);
+  // Close the producer queue and process its remaining synchronizable data.
+  void DrainSensors(const ResultCallback& callback = {});
+
   // The caller applies LiDAR/image time offsets. Nonfinite timestamps are
   // rejected before queues, cursors or sampling counters change.
   bool AddLidar(const LidarScan& scan);
@@ -145,6 +165,9 @@ class LivoSystem {
   void ClearLoopBackend(const LoopBackend& backend) noexcept;
   void FinishSession(LoopBackend* backend);
   LoopSessionStats LoopStats() const;
+  bool AdmitMeasurement(SensorDispatcher::Measurement&& measurement);
+  void SampleSensorQueuePeaks();
+  void CloseSensorInput();
   void CheckInputOpen();
   template <typename Sample>
   void CheckBufferLimit(const char* name, const std::deque<Sample>& buffer,
@@ -169,6 +192,7 @@ class LivoSystem {
   void Propagate(const Imu& measurement);
 
   SystemOptions options_;
+  SensorDispatcher dispatcher_;
   LidarPreprocessor preprocess_;
   SensorBuffers buffers_;
   SensorSynchronizer synchronizer_;

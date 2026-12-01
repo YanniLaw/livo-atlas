@@ -7,41 +7,63 @@
 #include <thread>
 #include <utility>
 
+#include "app/livo_node.h"
 #include "ros_common/processing.h"
 
 namespace livo_atlas::ros_test {
 
-template <typename Node>
-LivoSystem::ResultCallback PublishResults(Node& node, LivoSystem& system,
-                                          bool global_output = false) {
-  return [&node, &system, global_output](const auto& result, const auto& cloud,
-                                       double elapsed) {
+struct LivoNodeAccess {
+  static LivoSystem& System(app::LivoNode& node) { return node.system_; }
+
+  static ros_detail::ProcessingEvents& Events(app::LivoNode& node) {
+    return node.events_;
+  }
+
+  static ros_detail::InputDiagnostics& Diagnostics(app::LivoNode& node) {
+    return node.diagnostics_;
+  }
+
+  static void PublishResult(app::LivoNode& node, const FrontendResult& result,
+                            const ColoredCloud::ConstPtr& cloud,
+                            double elapsed,
+                            const std::optional<MapCorrection>& correction) {
+    node.PublishResult(result, cloud, elapsed, correction);
+  }
+
+  static void Fail(app::LivoNode& node, std::exception_ptr error) {
+    node.Fail(std::move(error));
+  }
+};
+
+inline LivoSystem::ResultCallback PublishResults(app::LivoNode& node,
+                                                 bool global_output = false) {
+  return [&node, global_output](const auto& result, const auto& cloud,
+                                double elapsed) {
     std::optional<MapCorrection> correction;
     if (global_output && result.kind != UpdateKind::kVisual) {
-      correction = system.GetMapCorrection();
+      correction = LivoNodeAccess::System(node).GetMapCorrection();
     }
-    node.PublishResult(result, cloud, elapsed, correction);
+    LivoNodeAccess::PublishResult(node, result, cloud, elapsed, correction);
   };
 }
 
 // Joins on fatal assertion paths before the node or system is destroyed.
 class ProcessingThread {
  public:
-  template <typename Node>
-  ProcessingThread(ros_detail::SensorDispatcher& dispatcher, LivoSystem& system,
-                   ros_detail::ProcessingEvents& events, Node& node,
-                   bool use_steady_imu_clock, bool global_output = false,
+  ProcessingThread(app::LivoNode& node, bool use_steady_imu_clock,
+                   bool global_output = false,
                    std::function<void()> poll_outputs = {})
-      : events_(events),
-        thread_([&dispatcher, &system, &events, &node, use_steady_imu_clock,
+      : events_(LivoNodeAccess::Events(node)),
+        thread_([&node, use_steady_imu_clock,
                  callbacks = ros_detail::ProcessingCallbacks{
-                     PublishResults(node, system, global_output), {},
+                     PublishResults(node, global_output), {},
                      std::move(poll_outputs)}] {
           try {
-            ros_detail::RunProcessing(dispatcher, system, events, callbacks,
+            ros_detail::RunProcessing(LivoNodeAccess::System(node),
+                                      LivoNodeAccess::Events(node), callbacks,
                                       use_steady_imu_clock);
           } catch (...) {
-            node.Fail(std::current_exception());
+            LivoNodeAccess::Fail(node, std::current_exception());
           }
         }) {}
 

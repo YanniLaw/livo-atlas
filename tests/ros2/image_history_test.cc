@@ -9,13 +9,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <rclcpp/rclcpp.hpp>
 
-#include "livo_atlas/core/livo_system.h"
-#include "livo_atlas/ros2/livo_node.h"
+#include "app/livo_node.h"
 #include "livo_atlas/ros2/node_options.h"
 #include "ros2/fixtures.h"
-#include "ros_common/processing.h"
 
 #if defined(__linux__)
 namespace {
@@ -58,14 +57,10 @@ TEST(Ros2NodeTest, ConfiguresTheActualImagePublisherHistory) {
       auto node = std::make_shared<rclcpp::Node>(
           name, rclcpp::NodeOptions().parameter_overrides(parameters));
       const auto options = ReadNodeOptions(*node);
-      LivoSystem system(options.livo.system);
       image_history = 0;
-      ros_detail::SensorDispatcher queue(
-          options.livo.system.sensor_buffer, options.livo.system.stage_timing,
-          ros_detail::MakeMeasurementCallback(system));
-      LivoNode mapper(*node, options, queue);
+      app::LivoNode mapper(node, options);
       EXPECT_EQ(image_history.load(), static_cast<std::size_t>(depth));
-      system.Finish();
+      EXPECT_TRUE(mapper.Finish());
     }
     std::filesystem::remove_all(directory);
   }

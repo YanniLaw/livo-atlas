@@ -12,6 +12,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 
 #include "common/timing.h"
 #include "livo_atlas/common/logging.h"
@@ -27,6 +28,7 @@ namespace {
 
 constexpr int kStartupImuLimit = 2000;
 constexpr int kStartupImageLimit = 8;
+constexpr std::size_t kMaxDispatchBatchSize = 32;
 
 // Preserve the two ROS1 fromSec/toSec stages without importing ROS into this
 // ordinary system. The source supplies its whole-second transport range.
@@ -107,7 +109,17 @@ LivoSystem::LivoSystem(SystemOptions options)
 
 LivoSystem::LivoSystem(SystemOptions options,
                        BackendReadyCallback on_backend_ready)
+    : LivoSystem(std::move(options), std::move(on_backend_ready), {}) {}
+
+LivoSystem::LivoSystem(SystemOptions options,
+                       BackendReadyCallback on_backend_ready,
+                       SensorDispatcher::ReadyCallback on_sensor_ready)
     : options_(PrepareSystemOptions(std::move(options))),
+      dispatcher_(options_.sensor_buffer, options_.stage_timing,
+                  [this](SensorDispatcher::Measurement&& measurement) {
+                    return AdmitMeasurement(std::move(measurement));
+                  },
+                  std::move(on_sensor_ready)),
       synchronizer_(options_.frontend_mode(), options_.exposure_time),
       frontend_(options_.frontend),
       colorizer_(options_.colorizer),
@@ -136,8 +148,115 @@ LivoSystem::LivoSystem(SystemOptions options,
   }
 }
 
+bool LivoSystem::Enqueue(SensorDispatcher::Measurement measurement) {
+  return dispatcher_.Add(std::move(measurement));
+}
+
+void LivoSystem::FailInput(std::exception_ptr error) {
+  dispatcher_.Fail(std::move(error));
+}
+
+void LivoSystem::RethrowInputFailure() const {
+  dispatcher_.RethrowFailure();
+}
+
+bool LivoSystem::HasPendingInput() const { return dispatcher_.HasPending(); }
+
+SensorDispatcher::QueueStats LivoSystem::GetSensorQueueStats() const {
+  return dispatcher_.GetStats();
+}
+
+bool LivoSystem::AdmitMeasurement(SensorDispatcher::Measurement&& measurement) {
+  if (const auto* scan = std::get_if<LidarScan>(&measurement)) {
+    return AddLidar(*scan);
+  }
+  if (auto* imu = std::get_if<Imu>(&measurement)) {
+    try {
+      return AddImu(std::move(*imu));
+    } catch (const std::invalid_argument& error) {
+      if (session_error_) throw;
+      LOG(WARNING) << error.what();
+      return false;
+    }
+  }
+  return AddImage(std::move(std::get<TimedImage>(measurement)));
+}
+
+void LivoSystem::SampleSensorQueuePeaks() {
+  const auto counts = GetSensorBufferCounts();
+  dispatcher_.SampleCombinedPeaks(
+      {counts.lidar, counts.imu + counts.propagation_imu, counts.image});
+}
+
+SensorStep LivoSystem::ProcessSensors(const ResultCallback& callback) {
+  if (session_error_) std::rethrow_exception(session_error_);
+  using DispatchStatus = SensorDispatcher::DispatchStatus;
+  const SensorDispatcher::CapacityCheck would_exceed =
+      [this](const auto& measurement) {
+        return std::visit(
+            [this](const auto& sample) { return WouldExceedInputLimit(sample); },
+            measurement);
+      };
+  auto dispatch = DispatchStatus::kEmpty;
+  std::size_t dispatched = 0;
+  for (; dispatched < kMaxDispatchBatchSize; ++dispatched) {
+    dispatch = dispatcher_.DispatchOne(would_exceed);
+    if (dispatch != DispatchStatus::kDispatched) break;
+  }
+  if (dispatched != 0) SampleSensorQueuePeaks();
+
+  const auto sync_status = Update(callback);
+  bool dispatched_after_wait = false;
+  if (dispatch == DispatchStatus::kDeferred &&
+      sync_status == SyncStatus::kWaiting) {
+    // Synchronization could not free capacity. Apply the ordinary admission
+    // rules to the same head before considering any later input.
+    dispatched_after_wait =
+        dispatcher_.DispatchOne() == DispatchStatus::kDispatched;
+    SampleSensorQueuePeaks();
+  }
+  return {sync_status, sync_status != SyncStatus::kWaiting ||
+                           dispatched_after_wait || dispatcher_.HasPending()};
+}
+
+void LivoSystem::DrainSensors(const ResultCallback& callback) {
+  if (session_error_) std::rethrow_exception(session_error_);
+  dispatcher_.Close();
+  try {
+    RethrowInputFailure();
+    // The fixed tail can synchronize as it is admitted, even with tight
+    // sensor-count and timestamp-span limits.
+    while (Update(callback) != SyncStatus::kWaiting ||
+           dispatcher_.DispatchOne() ==
+               SensorDispatcher::DispatchStatus::kDispatched) {
+      SampleSensorQueuePeaks();
+    }
+  } catch (...) {
+    RecordFailure(std::current_exception());
+    throw;
+  }
+}
+
+void LivoSystem::CloseSensorInput() {
+  const bool was_open = dispatcher_.Close();
+  RethrowInputFailure();
+  if (!was_open) return;
+  const auto stats = dispatcher_.GetStats();
+  // An enqueued sample can be waiting for synchronization after dispatch.
+  if (std::any_of(stats.begin(), stats.end(),
+                  [](const auto& sensor) { return sensor.peak != 0; })) {
+    DrainSensors();
+  }
+}
+
 void LivoSystem::RethrowFailure() {
   if (session_error_) std::rethrow_exception(session_error_);
+  try {
+    RethrowInputFailure();
+  } catch (...) {
+    RecordFailure(std::current_exception());
+    std::rethrow_exception(session_error_);
+  }
   if (pose_graph_) {
     try {
       pose_graph_->RethrowFailure();
@@ -502,9 +621,10 @@ std::exception_ptr LivoSystem::WaitForControl(
 }
 
 void LivoSystem::SealInput() {
-  HandleBackendReady();
-  if (input_sealed_) return;
   try {
+    CloseSensorInput();
+    HandleBackendReady();
+    if (input_sealed_) return;
     if (pose_graph_) WaitForControl(*pose_graph_->SealInput());
     if (last_lidar_time_ < 0) {
       startup_imu_.clear();
@@ -528,6 +648,7 @@ void LivoSystem::Finish() {
 
 void LivoSystem::FinishSession(LoopBackend* backend) {
   try {
+    CloseSensorInput();
     HandleBackendReady();
     if (!loop_pose_updates_claimed_) writer_.Finish();
     SealInput();
@@ -644,6 +765,13 @@ void LivoSystem::ClearLoopBackend(const LoopBackend& backend) noexcept {
 
 void LivoSystem::RecordFailure(std::exception_ptr error) noexcept {
   if (!session_error_ && error) {
+    dispatcher_.Close();
+    // Once closed, producers can no longer replace the ingress failure.
+    try {
+      RethrowInputFailure();
+    } catch (...) {
+      error = std::current_exception();
+    }
     session_error_ = pose_graph_ ? pose_graph_->Cancel(std::move(error))
                                  : std::move(error);
   }

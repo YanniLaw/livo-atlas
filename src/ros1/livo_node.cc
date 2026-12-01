@@ -1,6 +1,4 @@
-#include "livo_atlas/ros1/livo_node.h"
-
-#include <ros/message_event.h>
+#include "app/livo_node.h"
 
 #include <cstdint>
 #include <exception>
@@ -8,24 +6,30 @@
 #include <string>
 #include <utility>
 
+#include <ros/message_event.h>
+
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
 #include "ros_common/input_diagnostics.h"
 
-namespace livo_atlas::ros1 {
+namespace livo_atlas::app {
 namespace {
 
-using ros_detail::Sensor;
-using ros_detail::SensorDispatcher;
+using ros_detail::InputDiagnostics;
+using ros_integration::ConvertImage;
+using ros_integration::ConvertImu;
+using ros_integration::ConvertLivox;
+using ros_integration::ConvertPointCloud;
 
 template <typename Message, typename Sample, typename Converter>
 ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
-                                int depth, SensorDispatcher& dispatcher,
-                                Sensor sensor, Converter convert) {
+                                int depth, LivoSystem& system,
+                                InputDiagnostics& diagnostics, Sensor sensor,
+                                Converter convert) {
   using Event = ros::MessageEvent<const Message>;
   return node.subscribe<Message, const Event&>(
       topic, depth,
-      [&dispatcher, sensor, convert,
+      [&system, &diagnostics, sensor, convert,
        connection = boost::shared_ptr<ros::M_string>(),
        sequence = std::uint32_t{0}](const Event& event) mutable {
         try {
@@ -35,15 +39,15 @@ ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
           // Only count forward gaps on the same publisher connection.
           if (header && header == connection && delta > 1 &&
               delta < 0x80000000u) {
-            dispatcher.RecordTransportLoss(sensor, delta - 1);
+            diagnostics.RecordTransportLoss(sensor, delta - 1);
           }
           connection = header;
           sequence = message.header.seq;
           ros_detail::ConvertAndEnqueue<Sample>(
-              dispatcher, sensor,
+              system, diagnostics, sensor,
               [&](Sample* sample) { return convert(message, sample); });
         } catch (...) {
-          dispatcher.Fail(std::current_exception());
+          system.FailInput(std::current_exception());
           ros::requestShutdown();
         }
       });
@@ -51,27 +55,25 @@ ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
 
 }  // namespace
 
-LivoNode::LivoNode(ros::NodeHandle& node, const NodeOptions& parameters,
-                   SensorDispatcher& dispatcher)
-    : transport_(node),
-      publisher_(parameters.livo.system.frontend_mode(),
-                 parameters.livo.image_queue_size,
-                 parameters.livo.global_output, parameters.livo.path_max_poses,
-                 parameters.livo.system.stage_timing),
-      dispatcher_(dispatcher),
-      stage_timing_(parameters.livo.system.stage_timing) {
-  publisher_.Initialize(node, transport_);
-  const auto& config = parameters.livo;
+void LivoNode::SubscribeSensors() {
+  auto& node = *ros_node_;
+  const auto& config = options_.livo;
   const auto& options = config.system;
   const auto& depths = config.subscription_depths;
+  transport_.emplace(node);
+  publisher_.emplace(options.frontend_mode(), config.image_queue_size,
+                     config.global_output, config.path_max_poses,
+                     options.stage_timing);
+  publisher_->Initialize(node, *transport_);
   if (options.lidar_enabled) {
     if (options.preprocess.lidar_type == kLivox) {
       lidar_ = SubscribeSensor<livox_ros_driver::CustomMsg, LidarScan>(
-          node, config.lidar_topic, depths.lidar, dispatcher_, Sensor::kLidar,
-          ConvertLivox);
+          node, config.lidar_topic, depths.lidar, system_, diagnostics_,
+          Sensor::kLidar, ConvertLivox);
     } else {
       lidar_ = SubscribeSensor<sensor_msgs::PointCloud2, LidarScan>(
-          node, config.lidar_topic, depths.lidar, dispatcher_, Sensor::kLidar,
+          node, config.lidar_topic, depths.lidar, system_, diagnostics_,
+          Sensor::kLidar,
           [type = options.preprocess.lidar_type,
            offset = config.lidar_time_offset](const auto& message,
                                               LidarScan* scan) {
@@ -81,7 +83,7 @@ LivoNode::LivoNode(ros::NodeHandle& node, const NodeOptions& parameters,
   }
   if (options.frontend.imu.enabled) {
     imu_ = SubscribeSensor<sensor_msgs::Imu, Imu>(
-        node, config.imu_topic, depths.imu, dispatcher_, Sensor::kImu,
+        node, config.imu_topic, depths.imu, system_, diagnostics_, Sensor::kImu,
         [](const auto& message, Imu* imu) {
           *imu = ConvertImu(message);
           return std::string{};
@@ -89,7 +91,8 @@ LivoNode::LivoNode(ros::NodeHandle& node, const NodeOptions& parameters,
   }
   if (options.image_enabled) {
     image_ = SubscribeSensor<sensor_msgs::Image, TimedImage>(
-        node, config.image_topic, depths.image, dispatcher_, Sensor::kImage,
+        node, config.image_topic, depths.image, system_, diagnostics_,
+        Sensor::kImage,
         [offset = config.image_time_offset](const auto& message,
                                             TimedImage* image) {
           return ConvertImage(message, offset, image);
@@ -103,7 +106,7 @@ void LivoNode::PublishResult(
     const FrontendResult& result, const ColoredCloud::ConstPtr& colored_cloud,
     double elapsed, const std::optional<MapCorrection>& correction) {
   const bool publish = ros::ok();
-  if (publish) publisher_.Publish(result, colored_cloud, correction);
+  if (publish) publisher_->Publish(result, colored_cloud, correction);
   ros_detail::LogFrontendUpdate(result.kind, elapsed, publish);
 }
 
@@ -111,16 +114,14 @@ void LivoNode::PublishImu(const PropagationResult& result) {
   if (!ros::ok()) return;
   ros::Time stamp;
   stamp.fromSec(result.timestamp);
-  publisher_.PublishImuPropagation(result.state, stamp);
-  if (stage_timing_) {
+  publisher_->PublishImuPropagation(result.state, stamp);
+  if (diagnostics_.stage_timing()) {
     ros_detail::LogPropagationInterval(&last_propagation_);
   }
 }
 
 void LivoNode::Fail(std::exception_ptr error) {
-  dispatcher_.Fail(std::move(error));
+  system_.FailInput(std::move(error));
 }
 
-LivoNode::~LivoNode() = default;
-
-}  // namespace livo_atlas::ros1
+}  // namespace livo_atlas::app

@@ -8,27 +8,22 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <rclcpp/node_interfaces/node_topics_interface.hpp>
 #include <stdexcept>
 #include <vector>
 
-#include "livo_atlas/core/livo_system.h"
-#include "livo_atlas/ros2/livo_node.h"
+#include "app/livo_node.h"
 #include "ros2/fixtures.h"
-#include "ros_common/processing.h"
 
 namespace livo_atlas::ros2 {
 
 namespace {
 void ConstructNode(const std::vector<rclcpp::Parameter>& parameters) {
-  rclcpp::Node node("parameter_constructor",
-                    rclcpp::NodeOptions().parameter_overrides(parameters));
-  const auto config = ReadNodeOptions(node);
-  LivoSystem session(config.livo.system);
-  ros_detail::SensorDispatcher queue(
-      config.livo.system.sensor_buffer, config.livo.system.stage_timing,
-      ros_detail::MakeMeasurementCallback(session));
-  LivoNode adapter(node, config, queue);
+  auto node = std::make_shared<rclcpp::Node>(
+      "parameter_constructor",
+      rclcpp::NodeOptions().parameter_overrides(parameters));
+  app::LivoNode adapter(node, ReadNodeOptions(*node));
 }
 }  // namespace
 

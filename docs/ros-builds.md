@@ -13,9 +13,9 @@ Ubuntu22.04/Humble。跨系统需要重新编译。
 
 两个版本共用 `src/app/livo_main.cc` 中唯一的 main，按 OpenVINS 的
 [统一入口组织方式](https://github.com/rpng/open_vins/blob/master/ov_msckf/src/run_subscribe_msckf.cpp)
-选择 ROS 初始化、适配器和执行器。`cmake/node.cmake` 创建一次节点目标，
-仅给它定义 `LIVO_ATLAS_ROS_VERSION=1|2`。共用入口创建一个 `app::LivoNode`，通过
-`Spin()` 和 `Finish()` 启停。这个节点持有分发器、系统及可选的轨迹、几何和高斯输出。
+选择 ROS 初始化、订阅和执行器。`cmake/node.cmake` 把共用节点实现编入选定的 ROS 节点库，
+可执行文件和节点测试链接同一个实现。共用入口创建一个 `app::LivoNode`，通过
+`Spin()` 和 `Finish()` 启停。节点直接持有订阅、发布器、`LivoSystem` 及可选的轨迹、几何和高斯输出。
 Noetic 使用 `AsyncSpinner`，Humble 使用 `MultiThreadedExecutor` 和独立传感器回调组。
 消息转换可并行，估计、传播和位姿提交在同一个处理线程串行执行。退出时，应用节点等待
 执行器及处理线程结束，再排空输入、封口系统并收尾各输出。
@@ -23,10 +23,9 @@ Noetic 使用 `AsyncSpinner`，Humble 使用 `MultiThreadedExecutor` 和独立�
 `src/ros1` / `src/ros2` 保存各自的接入实现；源码与头文件的职责目录和 include 迁移表见
 [源码组织](core-build.md#源码组织与-include-迁移)。
 
-两个版本的主要接入文件为 `livo_node`、`node_options`、`measurement_conversions`、
-`livo_publisher` 四对源/头。两端算法流程相同，API差异仍留在各自适配器：Noetic的
-NodeHandle、XmlRpc、ImageTransport与无符号时间范围，Humble的rclcpp、DDS QoS和有符号时间范围。
-设计和实际验证见 [命名整理记录](p4-naming-validation.md)。
+两端使用同一个 `LivoNode` 声明，在各自的 `livo_node.cc` 处理 ROS API 差异。消息转换后调用
+`LivoSystem::Enqueue()`，分发和同步由核心拥有。旧 ROS 接入类的 C++ 调用方式见
+[源码组织与 SDK 迁移](core-build.md#源码组织与-include-迁移)。
 
 两端 launch 加载 `config/backend.yaml` 和 `config/gaussian.yaml`，再加载传感器及标定配置。
 使用 `backend_config` 或 `gaussian_config` launch 参数可以指定另一份 YAML。

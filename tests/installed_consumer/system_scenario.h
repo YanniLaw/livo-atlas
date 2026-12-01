@@ -75,9 +75,14 @@ inline bool RunSystemScenario(FrontendMode mode, bool online = false) {
       session.SetOnlineSubmapCallback([&](const auto& update) {
         if (update.keyframe && !held) held = update.keyframe;
       });
+    const bool queued_lidar_only = !inertial && !online;
     for (int frame = 0; frame < 6; ++frame) {
       const double timestamp = 100 + frame * 0.25;
-      valid &= session.AddLidar(RuntimeScan(timestamp));
+      if (queued_lidar_only) {
+        valid &= session.Enqueue(RuntimeScan(timestamp));
+      } else {
+        valid &= session.AddLidar(RuntimeScan(timestamp));
+      }
       if (inertial) {
         for (double offset : {0.0625, 0.125, 0.1875}) {
           valid &= session.AddImu(
@@ -94,7 +99,7 @@ inline bool RunSystemScenario(FrontendMode mode, bool online = false) {
         }
         valid &= session.AddImage({timestamp + 0.125, std::move(image)});
       }
-      session.ProcessAvailable([&](const auto& result, const auto&, double) {
+      const auto on_result = [&](const auto& result, const auto&, double) {
         valid &= result.estimate.pos_end.allFinite() &&
                  result.estimate.cov.allFinite();
         if (result.kind == UpdateKind::kVisual) {
@@ -109,7 +114,12 @@ inline bool RunSystemScenario(FrontendMode mode, bool online = false) {
           ++lidar_updates;
           valid &= result.world_cloud && !result.world_cloud->empty();
         }
-      });
+      };
+      if (queued_lidar_only) {
+        valid &= session.ProcessSensors(on_result).sync_status ==
+                 SyncStatus::kReady;
+      }
+      session.ProcessAvailable(on_result);
       if (online && (frame == 3 || frame == 5)) {
         const auto snapshot = session.GetPoseSnapshot();
         PoseUpdate update{snapshot->version, snapshot->frame_count,

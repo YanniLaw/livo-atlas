@@ -171,8 +171,8 @@ src/
 `include/livo_atlas/common/`。`Pose6D` 位于 `frontend/imu/pose6d.h`，点协方差在
 `mapping/point_with_covariance.h`。没有 `runtime/`、`internal/` 或 `output/` 兼容目录。
 
-`ros1` 和 `ros2` 各含 `livo_node`、`node_options`、`measurement_conversions`、
-`livo_publisher` 四对源/头，普通配置由 `core/livo_config` 共用。
+`ros1` 和 `ros2` 各实现共用 `LivoNode` 的订阅、发布和故障通告。参数读取、消息转换、
+发布器仍各有源文件和头文件，普通配置由 `core/livo_config` 共用。
 visual_point 归 mapping，Frame/Feature 归视觉前端；目录不强制对应单独物理库。
 
 旧 include、类型、目标及配置成员迁移见[命名清单](naming-audit.md)和
@@ -180,14 +180,16 @@ visual_point 归 mapping，Frame/Feature 归视觉前端；目录不强制对应
 外部工程应更新实际调用方，不再使用转发头或废弃别名。
 
 共用应用入口读取 `ReadNodeOptions(node)`，创建内部 `app::LivoNode`，并调用它的
-`Spin()` 和 `Finish()`。应用节点持有 `LivoSystem`、`SensorDispatcher` 及可选输出。
-ROS 回调转换测量后调用分发器的 `Add()`。处理线程经分发回调接纳测量，调用 `Update()`，
-并通过 `HandleBackendReady()` 交付位姿图提交。退出时应用节点等待 ROS 回调和处理线程
-结束，排空可同步的输入，最后收尾系统和输出。
+`Spin()` 和 `Finish()`。应用节点直接持有订阅和发布器，并把转换后的测量交给
+`LivoSystem::Enqueue()`。系统内部的 `SensorDispatcher` 按入队顺序派发。
+处理线程调用 `ProcessSensors()` 推进分发和同步，通过 `HandleBackendReady()` 交付位姿图提交。
+退出时应用节点等待 ROS 回调和处理线程结束，排空可同步的输入，最后收尾系统和输出。
 
-需要自定义 ROS 调度的下游继续使用已安装的
-`ros1::LivoNode(node, options, dispatcher)` 或 `ros2::LivoNode(node, options, dispatcher)`。
-调用方持有分发器、系统和调度。仅需算法时直接构造独立 SDK 的 `LivoSystem`。
+旧的 `ros1::LivoNode` 和 `ros2::LivoNode` C++ 构造入口并入共用应用节点。
+自定义 ROS 接入可使用已有消息转换、`LivoPublisher` 与独立的 `LivoSystem`。
+同步 SDK 调用方按原方式使用 `AddLidar()`、`AddImu()`、`AddImage()` 和 `Update()`。
+异步调用方可由多个生产者调用 `Enqueue()`，由唯一处理线程调用 `ProcessSensors()`。
+停止生产者后，由调用线程执行 `DrainSensors()` 和 `Finish()`。更新核心后请重新编译其 C++ 消费者。
 [在线应用节点](../src/app/livo_node.h)
 
 `CloudColorizer::Process(result)` 返回 `ColoredCloud::ConstPtr`；空指针表示没有有效云，

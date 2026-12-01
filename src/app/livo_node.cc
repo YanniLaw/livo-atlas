@@ -108,12 +108,11 @@ void FinishGeometry(GeometryMapOutput& geometry) {
 LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, RosNodeOptions options)
     : ros_node_(std::move(ros_node)),
       options_(ValidateNodeOptions(std::move(options))),
-      system_(options_.livo.system,
-              [this] { events_.Notify(ProcessingEvent::kBackendReady); }),
-      dispatcher_(options_.livo.system.sensor_buffer,
-                  options_.livo.system.stage_timing,
-                  ros_detail::MakeMeasurementCallback(system_),
-                  [this] { events_.Notify(ProcessingEvent::kSensorReady); }),
+      system_(
+          options_.livo.system,
+          [this] { events_.Notify(ProcessingEvent::kBackendReady); },
+          [this] { events_.Notify(ProcessingEvent::kSensorReady); }),
+      diagnostics_(options_.livo.system.stage_timing),
       gaussian_(*ros_node_, system_, options_.livo) {
   const auto& config = options_.livo;
   if (config.global_output.trajectory.enabled) {
@@ -140,17 +139,17 @@ LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, RosNodeOptions options)
     system_.SetOnlineSubmapDeltaCallback(
         [this](const auto& update) { ObserveSubmapDelta(update); });
   }
-  ros_adapter_.emplace(*ros_node_, options_, dispatcher_);
+  SubscribeSensors();
 }
 
 void LivoNode::Spin(const ShutdownSignal& shutdown_signal) {
   try {
     RunThreads(shutdown_signal);
-    dispatcher_.RethrowFailure();
+    system_.RethrowInputFailure();
     system_.RethrowFailure();
   } catch (...) {
     const auto error = std::current_exception();
-    ros_adapter_->Fail(error);
+    Fail(error);
     system_.RecordFailure(error);
     LogSensorStats();
     throw;
@@ -161,7 +160,9 @@ bool LivoNode::Finish() {
   try {
     // Withdraw preview output before terminal backend work can block.
     gaussian_.StopPreview();
-    ros_detail::DrainSensors(dispatcher_, system_);
+    system_.DrainSensors([](const auto& result, const auto&, double elapsed) {
+      ros_detail::LogFrontendUpdate(result.kind, elapsed, /*published=*/false);
+    });
   } catch (...) {
     system_.RecordFailure(std::current_exception());
     LogSensorStats();
@@ -181,8 +182,7 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
 #if LIVO_ATLAS_ROS_VERSION == 1
   const auto middleware_ok = [] { return ros::ok(); };
 #else
-  const auto context = ros_node_->get_node_base_interface()->get_context();
-  const auto middleware_ok = [&] { return context->is_valid(); };
+  const auto middleware_ok = [this] { return context_->is_valid(); };
 #endif
   std::atomic<bool> processing_failed{false};
   const auto stop_requested = [&] {
@@ -203,11 +203,11 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
         middleware_ok()) {
       correction = system_.GetMapCorrection();
     }
-    ros_adapter_->PublishResult(result, cloud, elapsed, correction);
+    PublishResult(result, cloud, elapsed, correction);
   };
   if (config.system.propagate_imu) {
     callbacks.on_imu_propagation = [this](const PropagationResult& result) {
-      ros_adapter_->PublishImu(result);
+      PublishImu(result);
     };
   }
   if (trajectory_ || geometry_ || config.gaussian.enabled) {
@@ -226,7 +226,7 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
   ros::AsyncSpinner executor(config.executor_threads);
 #else
   rclcpp::ExecutorOptions executor_options;
-  executor_options.context = context;
+  executor_options.context = context_;
   rclcpp::executors::MultiThreadedExecutor executor(
       executor_options, config.executor_threads);
   executor.add_node(ros_node_);
@@ -238,7 +238,7 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
     try {
       executor.cancel();
     } catch (...) {
-      if (middleware_ok()) ros_adapter_->Fail(std::current_exception());
+      if (middleware_ok()) Fail(std::current_exception());
     }
   });
 #endif
@@ -249,11 +249,10 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
   }
   std::thread processing_thread([&] {
     try {
-      RunProcessing(dispatcher_, system_, events_, callbacks,
-                    kUseSteadyImuClock);
+      RunProcessing(system_, events_, callbacks, kUseSteadyImuClock);
     } catch (...) {
       events_.Stop();
-      ros_adapter_->Fail(std::current_exception());
+      Fail(std::current_exception());
       processing_failed.store(true, std::memory_order_relaxed);
     }
   });
@@ -292,8 +291,7 @@ void LivoNode::PollOutputs() {
 }
 
 void LivoNode::LogSensorStats() const {
-  dispatcher_.LogSensorStats(system_.GetSensorBufferCounts(),
-                             system_.GetStartupBufferStats());
+  diagnostics_.LogSensorStats(system_);
 }
 
 }  // namespace livo_atlas::app

@@ -107,8 +107,9 @@ CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统
 ## ROS 执行器与后端线程
 
 两端共用 `src/app/livo_main.cc`。Noetic 用 `ros::AsyncSpinner`，Humble 用
-`MultiThreadedExecutor` 接收消息。回调转换测量后送入 `SensorDispatcher`。共用处理线程
-通过分发器回调接纳测量并调用 `LivoSystem::Update()`。位姿图提交触发同一线程直接调用
+`MultiThreadedExecutor` 接收消息。`LivoNode` 的回调转换测量后调用 `LivoSystem::Enqueue()`。
+共用处理线程通过 `LivoSystem::ProcessSensors()` 推进系统内部的 FIFO、同步和前端。
+位姿图提交触发同一线程直接调用
 `LivoSystem::HandleBackendReady()`。
 启用相关功能后，`PoseGraph`、`OnlineGaussianMapper`、Gaussian 预览输出、轨迹和几何地图输出
 各有后台线程。GPU 训练另由 Python worker 进程执行。编译支持时，LIO 和 VIO 内部还会并行计算。
@@ -123,11 +124,14 @@ CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统
 [实施计划](superpowers/plans/2026-12-01-slam-dispatch.md) ·
 [双 ROS 与反序回放验证](slam-dispatch-validation.md)
 
-共用 `app::LivoNode` 持有分发器、系统和可选输出。`RunLivo()` 读取配置后通过节点
+共用 `app::LivoNode` 持有原生 ROS 订阅、发布器、系统和可选输出。`RunLivo()` 读取配置后通过节点
 启停在线 SLAM，收尾由节点按顺序交付。
 [节点所有权设计](superpowers/specs/2026-12-02-livo-node-ownership-design.md) ·
 [实施计划](superpowers/plans/2026-12-02-livo-node-ownership.md) ·
 [双 ROS 与整包回放验证](livo-node-ownership-validation.md)
+
+[节点接入与核心输入边界](superpowers/specs/2026-12-02-livo-input-ownership-design.md) ·
+[实施计划](superpowers/plans/2026-12-02-livo-input-ownership.md)
 
 位姿图使用 Cartographer 2.0.0 的 `ThreadPool`、`Task` 和 `WorkQueue`。单线程执行线
 依序写入观测及成员修订、调度回环、验收提案并提交正式位姿。几何验证、GTSAM 试算和写入在交接锁外执行。
