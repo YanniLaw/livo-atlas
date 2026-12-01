@@ -76,7 +76,7 @@ Noetic172项单元/8项真实ROS/50项启动、Humble188项C++/16项启动通过
 三种普通SDK和ament安装实际消费runtime成功；两端全包各1351位姿、四数组与发布精确保持，短段各57个产品逐字节一致。
 详细迁移和证据见[接入收敛报告](p4-convergence-validation.md)。
 
-当前命名整理已采用core/common、LivoSystem和两端LivoNode，移除internal兼容层并拆分着色/导出职责，保留六个指定类型名。
+当前采用 `core/common`、`LivoSystem` 和两端共用的 `LivoNode`。着色和导出独立组织，六个指定类型沿用原名。
 普通152、Noetic172单元/8真实ROS/50启动、Humble188单元/16启动及39个普通头通过；
 三种普通SDK和ament安装消费通过，两端完整bag各1351位姿、四数组/发布精确保持，短段各57文件逐字节一致。
 当前入口与跨电脑迁移见[命名整理报告](p4-naming-validation.md)。历史报告中的runtime等名称保留其原始记录。
