@@ -2,7 +2,7 @@
 
 ## 背景与目标
 
-当前 `main()` 已共用，`RunLivo()` 仍分别创建系统、分发器、处理事件、ROS 接入对象和各类输出，并负责连接回调、启动执行器、排空队列和退出。两端已安装的 `LivoNode` 接入类借用分发器，负责各自的订阅、发布和故障通知。[当前应用入口](../../../src/app/livo_app.cc)
+当前 `main()` 已共用，`RunLivo()` 仍分别创建系统、分发器、处理事件、ROS 接入对象和各类输出，并负责连接回调、启动执行器、排空队列和退出。两端已安装的 `LivoNode` 接入类借用分发器，负责各自的订阅、发布和故障通知。[应用入口](../../../src/app/livo_main.cc)
 
 让在线应用的入口通过一个 `LivoNode` 管理运行。节点拥有分发器、系统以及可选的轨迹、几何和高斯建图组件。入口负责 GLOG、ROS 初始化、参数读取、信号和退出码。算法继续通过独立 C++ SDK 运行。
 
@@ -37,7 +37,7 @@ main → RunLivo → app::LivoNode
 
 以 `a838945` 为行为基线。本轮范围为在线对象所有权、装配和启停。保留既有入队顺序、`driver_fix` 的 LiDAR 锚点、每批 32 条上限、输入限制、后端与传感器同轮就绪时的后端优先。处理事件的复用与测试入口继续放在 `ros_common/processing.{h,cc}`。[处理流程和同步语义](2026-12-01-slam-dispatch-design.md)
 
-Noetic 使用 `AsyncSpinner` 和 4 ms ROS 定时器。Humble 使用 `MultiThreadedExecutor` 和 4 ms 稳态时钟传播。执行器线程数继续由 `ros.executor_threads` 配置。已有 1 ms 输出检查仍限于启用的输出，5 ms 停止检查继续使用墙钟。启动、空闲和关停都由共用流程处理。[当前应用时钟与执行器](../../../src/app/livo_app.cc#L49)
+Noetic 使用 `AsyncSpinner` 和 4 ms ROS 定时器。Humble 使用 `MultiThreadedExecutor` 和 4 ms 稳态时钟传播。执行器线程数继续由 `ros.executor_threads` 配置。已有 1 ms 输出检查仍限于启用的输出，5 ms 停止检查继续使用墙钟。启动、空闲和关停都由共用流程处理。[应用时钟与执行器](../../../src/app/livo_node.cc#L180)
 
 ## 启动、收尾与异常
 

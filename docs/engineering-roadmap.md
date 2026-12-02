@@ -124,7 +124,7 @@ CBD 封口档案通过关键帧、位姿图、几何子地图与 Gaussian 的统
 [实施计划](superpowers/plans/2026-12-01-slam-dispatch.md) ·
 [双 ROS 与反序回放验证](slam-dispatch-validation.md)
 
-共用 `app::LivoNode` 持有原生 ROS 订阅、发布器、系统和可选输出。`RunLivo()` 读取配置后通过节点
+共用 `app::LivoNode` 持有原生 ROS 订阅、发布器、系统和可选输出。`main()` 读取配置后通过节点
 启停在线 SLAM，收尾由节点按顺序交付。
 [节点所有权设计](superpowers/specs/2026-12-02-livo-node-ownership-design.md) ·
 [实施计划](superpowers/plans/2026-12-02-livo-node-ownership.md) ·
