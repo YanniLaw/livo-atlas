@@ -1,10 +1,34 @@
 # 命名与职责整理清单
 
-本页先列出基于 `3c7dc59` 源码的命名审查建议，后半部分保存早期已实施的迁移记录。当前审查以 `include/livo_atlas/` 的 150 个头文件和 `src/` 的 116 个实现文件为索引，覆盖 16 个模块。以下是沿调用链核对过赋值、消费或状态变化的重点项。三个发布相关类及其内部结构另有[逐类审查](superpowers/plans/2026-12-03-map-publisher-naming.md#命名审查待决定)。
+本页合并发布链路和全框架变量两轮审查。源码基线为 `3c7dc59`，审查以 `include/livo_atlas/` 的 150 个头文件和 `src/` 的 116 个实现文件为索引，覆盖 16 个模块。以下候选名称均待审阅。
+
+**已确定的名称。** 配置使用 `MapPublisherOptions map_publisher` 和 `GaussianRenderOptions gaussian_render`。保留 `VIOManager`、`Frame`、`Feature`、`Pose6D`、`SubSparseMap`、`VOXEL_LOCATION` 六个类型名，其成员仍可逐项审阅。[当前配置声明](../include/livo_atlas/core/livo_config.h#L22)
 
 ## 当前建议（待讨论）
 
-### 先查可能用错的数据
+### 发布链路的构建、分发和发布
+
+| 当前类 → 建议类 | 节点或接线类中的成员 | 后台工作和下游接收者 |
+| --- | --- | --- |
+| `GeometryMapOutput` → `GeometryMapWorker` | `LivoNode::geometry_` → `geometry_map_worker_` | 合并子图与位姿更新，调用 `GeometryMapBuilder` 构建 `GeometryMapSnapshot`。ROS 的 `GeometryMapPublisher` 接收快照并发布地图。 |
+| `TrajectoryOutput` → `KeyframeTrajectoryWorker` | `LivoNode::trajectory_` → `trajectory_worker_` | 读取关键帧时间戳，结合位姿构建 `TrajectorySnapshot`。`Keyframe` 指明了轨迹的采样对象，ROS 的 `KeyframeTrajectoryPublisher` 发布该结果。 |
+| `GaussianRenderOutput` → `GaussianRenderDispatcher` | `GaussianMapping::publication_` → `render_dispatcher_`，`publisher_` → `render_publisher_` | 接收已经生成的 `GaussianRenderSnapshot`，合并待发更新、控制频率，把就绪、失效或停止状态交给 ROS 的 `GaussianRenderPublisher`。 |
+
+前三个候选类名描述普通 C++ 对象。表中的三个 `Snapshot` 已经准确描述所传递的数据，三个 ROS `Publisher` 也与实际职责一致。高斯分发器的输入取自 `GetRenderSnapshot()`。另一条单子图预览链路通过 `GetLatestPreview()` 返回 `GaussianPreview`。[地图与轨迹接线](../src/app/livo_node.cc#L117) · [联合渲染接线](../src/app/gaussian_mapping.cc#L135) · [两种高斯结果](../include/livo_atlas/gaussian/online_gaussian_mapper.h#L93)
+
+| 相关接口、结构或成员 | 建议名称 | 审阅依据 |
+| --- | --- | --- |
+| `GeometryMapOutputOptions`、`TrajectoryOutputOptions` | `GeometryMapWorkerOptions`、`KeyframeTrajectoryWorkerOptions` | 与对应的工作类一起决定。调用处可读 `config.map_publisher.geometry.max_frequency_hz` 和 `config.map_publisher.trajectory.max_keyframes`。 |
+| 地图、轨迹类的 `Observed`、`Task` | `PendingUpdate`、`BuildJob` | 前者可能被新的更新覆盖。后者已交给线程，就绪任务带有固定的关键帧读取视图。 |
+| 构建任务的 `source`、`groups`、`view` | `update`、`submaps`、`keyframe_view` | 只有几何地图任务携带子图。改名后的构建调用可读作 `builder_->Build(job.submaps, job.update.poses)`。 |
+| 地图、轨迹类的 `Poll()` | `SchedulePendingBuild()` | 检查更新、频率和线程是否空闲，满足条件后才安排构建。 |
+| 三个类各自的 `Consumer` | 地图和轨迹用 `SnapshotCallback`，高斯用 `PublishCallback` | 前两者交付快照。高斯统计 `published` 根据回调返回值累计本地发布成功次数，订阅端接收情况需要在订阅端观测。 |
+| 几何地图统计的 `s.geometry.geometry.cloud_reads` | `stats.builder.cache.cloud_reads` | 两层分别是 `GeometryMapBuilderStats` 和 `GeometryCacheStats`。日志键仍为 `cloud_reads`。 |
+| 高斯分发的 `latest_`、`pending_` | `last_snapshot_header_`、`pending_snapshot_` | 前者保存去重元数据，后者可持有等待发送的 RGB 图像。 |
+
+三类中的回调以及公开的配置、方法若改名，SDK 消费者也要同步迁移。私有的任务结构和队列成员可以按单个模块整理。[几何地图线程](../include/livo_atlas/core/geometry_map_output.h#L44) · [轨迹线程](../include/livo_atlas/core/trajectory_output.h#L40) · [高斯分发线程](../include/livo_atlas/gaussian/gaussian_render_output.h#L38)
+
+### 坐标、单位和标识符
 
 | 现名 | 建议 | 从实现能确认的含义 |
 | --- | --- | --- |
@@ -17,7 +41,9 @@
 | `LoopAdmissionInput::query_id` | `query_submap_id` | 写入的是发起查询的子图 ID。同一条归档记录里另有 `task_id` 标识这次调度，两个序号独立。 [构建回环输入](../src/pose_graph/pose_graph.cc#L400) · [写归档](../src/io/loop_closure_store.cc#L390) |
 | `max_factor_residual` | `max_whitened_residual_norm` | 准入条件实际比较每个里程计或回环因子的最终白化残差范数。阈值无量纲；米和弧度有各自的诊断量。 [计算](../src/optimization/optimizer.cc#L67) · [比较](../src/loop_closure/loop_admission.cc#L147) |
 
-### 私有状态、参数和局部变量
+### 成员状态、函数参数和局部变量
+
+两轮都遇到 `publication_`。在 `GaussianMapping` 中它指向有独立线程的对象，建议叫 `render_dispatcher_`。在 `PoseGraph` 中它存储一份可被取走的提交，建议叫 `pending_commit_`。同一类的 `awaiting_delivery_` 记录提交还在等待确认，建议叫 `awaiting_commit_ack_`。
 
 | 现名 | 建议 | 调用处变得清楚的地方 |
 | --- | --- | --- |
@@ -45,7 +71,7 @@
 Cartographer 的 `last_dispatched_time_` 和 `num_finished_nodes_` 都指出了事件发生在哪一步；在只有一种回调含义的队列中，类型名 `Callback` 已经足够。对应到本工程，变换标明方向，原始数值在单位易混时标明单位，跨线程标志写清“什么已发生”，计数器写清“每次加一代表什么”。类型或紧邻的公式能说明含义时，`fx`、`fy`、像素 `u/v` 和局部雅可比 `J` 可以保留。类数据成员、结构体字段和局部变量沿用项目现有 Google C++ 约定。[Cartographer 有序队列](https://github.com/cartographer-project/cartographer/blob/master/cartographer/sensor/internal/ordered_multi_queue.h) · [Cartographer 异步约束构建](https://github.com/cartographer-project/cartographer/blob/master/cartographer/mapping/internal/constraints/constraint_builder_3d.h) · [Google C++ 变量命名](https://google.github.io/styleguide/cppguide.html#Variable_Names)
 
 1. **先做不改变接口行为的改名。** 优先整理局部变量、函数参数和私有成员。每次沿一条调用链核对赋值和使用；后端确认状态对应现有的[提交确认测试](../tests/pose_graph/pose_graph_integration_test.cc#L160)。
-2. **再迁移公开 C++ 字段。** 保留已定的 `MapPublisherOptions map_publisher`、`GaussianRenderOptions gaussian_render` 和下列六个类型名。结构体字段、头文件或函数名迁移时同步更新 SDK 调用方，逐项核对 YAML 键、ROS 消息、归档字段及日志解析器。[外参及前端测试](../tests/frontend/frontend_test.cc) · [外部 SDK 消费者](../tests/installed_admission_consumer/main.cc)
+2. **再迁移公开 C++ 接口。** 三个发布相关类的名称可先一起审定，实现时按地图、轨迹、渲染三条链路分别提交。每条链路连同配置、回调、头文件和 SDK 消费者一起迁移。前端及后端公开字段按各自模块提交，保留既有 YAML 键、ROS 消息、归档字段及日志解析契约。[外参及前端测试](../tests/frontend/frontend_test.cc) · [外部 SDK 消费者](../tests/installed_admission_consumer/main.cc)
 3. **把数据表示改动单独验证。** 对高斯命令覆盖三种序号各自的请求及应答，对点内时间覆盖不同驱动和跨图像切分；实际改动后再用 Retail 和 CBD 已有数据比对输入计数、关键帧和位姿版本。[高斯测试](../tests/gaussian) · [同步测试](../tests/frontend/synchronizer_test.cc)
 
 ## 历史迁移记录
