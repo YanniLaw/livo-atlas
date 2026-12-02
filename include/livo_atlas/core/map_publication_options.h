@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_CORE_GLOBAL_OUTPUT_OPTIONS_H_
-#define LIVO_ATLAS_CORE_GLOBAL_OUTPUT_OPTIONS_H_
+#ifndef LIVO_ATLAS_CORE_MAP_PUBLICATION_OPTIONS_H_
+#define LIVO_ATLAS_CORE_MAP_PUBLICATION_OPTIONS_H_
 
 #include <string>
 
@@ -8,7 +8,8 @@
 
 namespace livo_atlas {
 
-struct GlobalOutputOptions {
+// Pose, TF, keyframe trajectory and geometry published in the map frame.
+struct MapPublicationOptions {
   bool enabled = false;
   bool publish_tf = true;
   std::string map_frame = "map";
@@ -18,8 +19,8 @@ struct GlobalOutputOptions {
 
 // Validates the output's own frame contract when enabled. Storage requirements
 // belong to the shared application configuration, not a standalone publisher.
-void ValidateGlobalOutputOptions(const GlobalOutputOptions& options);
+void ValidateMapPublicationOptions(const MapPublicationOptions& options);
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_CORE_GLOBAL_OUTPUT_OPTIONS_H_
+#endif  // LIVO_ATLAS_CORE_MAP_PUBLICATION_OPTIONS_H_

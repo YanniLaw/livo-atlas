@@ -7,9 +7,11 @@
 #include <vector>
 
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/core/gaussian_render_options.h"
 #include "livo_atlas/core/geometry_map_output.h"
-#include "livo_atlas/core/global_output_options.h"
+#include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/core/map_publication_options.h"
 #include "livo_atlas/core/trajectory_output.h"
 #include "livo_atlas/io/loop_closure_store.h"
 #include "livo_atlas/loop_closure/loop_admission.h"
@@ -84,8 +86,12 @@ int RunInstalledAdmissionConsumer() {
         });
     if (result.status != LoopAdmissionStatus::kNoCandidate || result.proposal)
       return 1;
-    const GlobalOutputOptions output{true, true, "atlas/map_2"};
-    ValidateGlobalOutputOptions(output);
+    LivoConfig config;
+    config.map_publication = MapPublicationOptions{true, true, "atlas/map_2"};
+    config.gaussian_render = GaussianRenderOptions{true, "atlas/optical"};
+    ValidateMapPublicationOptions(config.map_publication);
+    ValidateGaussianRenderOptions(config.gaussian_render,
+                                  config.map_publication.map_frame);
     const RigidTransform published{Eigen::Matrix3d::Identity(), {1, 2, 3}};
     if (!ApplyMapCorrection({}, published)
              .translation.isApprox(Eigen::Vector3d(1, 2, 3)))

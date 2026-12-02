@@ -10,7 +10,7 @@
 #include <string>
 #include <thread>
 
-#include "livo_atlas/core/gaussian_render_output_options.h"
+#include "livo_atlas/core/gaussian_render_options.h"
 #include "livo_atlas/gaussian/gaussian_render_snapshot.h"
 
 namespace livo_atlas {
@@ -39,7 +39,7 @@ class GaussianRenderOutput {
  public:
   using Consumer = std::function<bool(const GaussianRenderSnapshot&)>;
 
-  GaussianRenderOutput(GaussianRenderOutputOptions options, Consumer consumer);
+  GaussianRenderOutput(GaussianRenderOptions options, Consumer consumer);
   ~GaussianRenderOutput();
   GaussianRenderOutput(const GaussianRenderOutput&) = delete;
   GaussianRenderOutput& operator=(const GaussianRenderOutput&) = delete;
@@ -53,7 +53,7 @@ class GaussianRenderOutput {
   void Fail(const char* reason);
   void Queue(GaussianRenderSnapshot source, bool urgent);
 
-  const GaussianRenderOutputOptions options_;
+  const GaussianRenderOptions options_;
   const Consumer consumer_;
   const std::string producer_id_;
   mutable std::mutex mutex_;

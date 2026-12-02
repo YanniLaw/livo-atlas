@@ -338,7 +338,7 @@ TEST_F(Ros1ParametersTest, ReadsLoopOptionsAndChecksRequiredOnlineStorage) {
 }
 
 TEST_F(Ros1ParametersTest, GaussianPublicationUsesStrictSharedSchema) {
-  EXPECT_FALSE(ReadLivoConfig(*node_).gaussian_output.enabled);
+  EXPECT_FALSE(ReadLivoConfig(*node_).gaussian_render.enabled);
   node_->setParam("gaussian/publish_preview", 1);
   EXPECT_THROW(ReadLivoConfig(*node_), std::exception);
   node_->setParam("gaussian/publish_preview", true);
@@ -356,9 +356,9 @@ TEST_F(Ros1ParametersTest, GaussianPublicationUsesStrictSharedSchema) {
   EXPECT_THROW(ReadLivoConfig(*node_), std::exception);
   node_->setParam("gaussian/preview_frame_id", "atlas/gaussian_optical");
   const auto config = ReadLivoConfig(*node_);
-  EXPECT_TRUE(config.gaussian_output.enabled);
-  EXPECT_EQ(config.gaussian_output.optical_frame, "atlas/gaussian_optical");
-  EXPECT_EQ(config.gaussian_output.minimum_interval.count(), 321);
+  EXPECT_TRUE(config.gaussian_render.enabled);
+  EXPECT_EQ(config.gaussian_render.optical_frame, "atlas/gaussian_optical");
+  EXPECT_EQ(config.gaussian_render.minimum_interval.count(), 321);
   EXPECT_FALSE(std::filesystem::exists(directory_));
 }
 
@@ -525,7 +525,7 @@ TEST_F(Ros1ParametersTest, GaussianSchemaValidatesBeforeOpeningOutput) {
 namespace livo_atlas::ros1 {
 namespace {
 TEST_F(Ros1ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
-  EXPECT_FALSE(ReadLivoConfig(*node_).global_output.enabled);
+  EXPECT_FALSE(ReadLivoConfig(*node_).map_publication.enabled);
   node_->setParam("global_output/map_frame", "world");
   EXPECT_NO_THROW(ReadLivoConfig(*node_));
   node_->setParam("global_output/enabled", true);
@@ -541,9 +541,9 @@ TEST_F(Ros1ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
   node_->setParam("global_output/map_frame", "atlas/map_2");
   node_->setParam("global_output/publish_tf", false);
   const auto config = ReadLivoConfig(*node_);
-  EXPECT_TRUE(config.global_output.enabled);
-  EXPECT_FALSE(config.global_output.publish_tf);
-  EXPECT_EQ(config.global_output.map_frame, "atlas/map_2");
+  EXPECT_TRUE(config.map_publication.enabled);
+  EXPECT_FALSE(config.map_publication.publish_tf);
+  EXPECT_EQ(config.map_publication.map_frame, "atlas/map_2");
   EXPECT_FALSE(config.system.loop_closure);
   EXPECT_FALSE(config.system.geometry.enabled);
   for (const auto* key :

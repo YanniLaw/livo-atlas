@@ -447,7 +447,7 @@ TEST(Ros2ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
   {
     rclcpp::Node node("global_defaults",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_FALSE(ReadLivoConfig(node).global_output.enabled);
+    EXPECT_FALSE(ReadLivoConfig(node).map_publication.enabled);
   }
   params.emplace_back("global_output.enabled", true);
   {
@@ -469,9 +469,9 @@ TEST(Ros2ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
     rclcpp::Node node("global_config",
                       rclcpp::NodeOptions().parameter_overrides(params));
     const auto config = ReadLivoConfig(node);
-    EXPECT_TRUE(config.global_output.enabled);
-    EXPECT_FALSE(config.global_output.publish_tf);
-    EXPECT_EQ(config.global_output.map_frame, "atlas/map_2");
+    EXPECT_TRUE(config.map_publication.enabled);
+    EXPECT_FALSE(config.map_publication.publish_tf);
+    EXPECT_EQ(config.map_publication.map_frame, "atlas/map_2");
     EXPECT_FALSE(config.system.loop_closure);
     EXPECT_FALSE(config.system.geometry.enabled);
   }
@@ -532,9 +532,9 @@ TEST(Ros2ParametersTest, GaussianPublicationUsesStrictSharedSchema) {
   rclcpp::Node node("publication_valid",
                     rclcpp::NodeOptions().parameter_overrides(params));
   const auto config = ReadLivoConfig(node);
-  EXPECT_TRUE(config.gaussian_output.enabled);
-  EXPECT_EQ(config.gaussian_output.optical_frame, "atlas/gaussian_optical");
-  EXPECT_EQ(config.gaussian_output.minimum_interval.count(), 321);
+  EXPECT_TRUE(config.gaussian_render.enabled);
+  EXPECT_EQ(config.gaussian_render.optical_frame, "atlas/gaussian_optical");
+  EXPECT_EQ(config.gaussian_render.minimum_interval.count(), 321);
   EXPECT_FALSE(std::filesystem::exists(directory));
 }
 

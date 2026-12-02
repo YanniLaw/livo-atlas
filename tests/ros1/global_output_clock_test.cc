@@ -149,14 +149,14 @@ TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
   options.keyframes.enabled = options.submaps.enabled = true;
   options.submap_mode = SubmapMode::kOnline;
   parameters.system = PrepareSystemOptions(options);
-  parameters.global_output.enabled = true;
+  parameters.map_publication.enabled = true;
   {
     app::LivoNode mapper(std::make_shared<ros::NodeHandle>(node_), parameters);
     auto& system = ros_test::LivoNodeAccess::System(mapper);
     std::atomic<int> polls{0};
-    ros_test::ProcessingThread owner(
-        mapper, /*steady_imu_timer=*/false,
-        /*global_output=*/true, [&] { ++polls; });
+    ros_test::ProcessingThread owner(mapper, /*steady_imu_timer=*/false,
+                                     /*publish_global_pose=*/true,
+                                     [&] { ++polls; });
     ASSERT_TRUE(Wait([&] {
       return odom_sub_.getNumPublishers() && tf_sub_.getNumPublishers();
     }));

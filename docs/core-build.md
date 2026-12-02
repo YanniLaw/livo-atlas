@@ -203,6 +203,15 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 
 从旧的 ROS 参数读取接口迁移时，把 `livo_atlas/ros1/node_options.h` 或 `livo_atlas/ros2/node_options.h` 的文件名改为 `livo_config.h`。在对应的 `livo_atlas::ros1` 或 `livo_atlas::ros2` 命名空间中用 `ReadLivoConfig(node)` 替代 `ReadNodeOptions(node).livo`。例如可以直接读取 `config.imu_topic` 和 `config.system`。外部工程链接相应的 `livo_atlas_ros1_node` 或 `livo_atlas_ros2_node` 库后重新编译。已有 YAML 可继续使用。[Noetic 接口](../include/livo_atlas/ros1/livo_config.h) · [Humble 接口](../include/livo_atlas/ros2/livo_config.h)
 
+两端的参数读取都调用 `LoadLivoConfig()`。外部 C++ 使用者升级时，按下表更新成员、类型及对应头文件，重新编译。YAML 和 ROS 参数键继续沿用原名。
+
+| 功能 | 旧 C++ 接口 | 当前 C++ 接口 | YAML |
+| --- | --- | --- | --- |
+| 地图坐标系下的位姿、TF、关键帧轨迹和几何地图发布 | `GlobalOutputOptions global_output` | `MapPublicationOptions map_publication` | `global_output.*` |
+| 高斯渲染预览发布 | `GaussianRenderOutputOptions gaussian_output` | `GaussianRenderOptions gaussian_render` | `gaussian.publish_preview`、`gaussian.preview_frame_id` |
+
+预览的最短发布间隔来自 `gaussian.joint_render_interval_ms`。建图和渲染工作进程的配置位于 `config.gaussian`。[地图发布声明](../include/livo_atlas/core/map_publication_options.h) · [预览声明](../include/livo_atlas/core/gaussian_render_options.h)
+
 旧的 `ros1::LivoNode` 和 `ros2::LivoNode` C++ 构造入口并入共用应用节点。
 自定义 ROS 接入可使用已有消息转换、`LivoPublisher` 与独立的 `LivoSystem`。
 同步 SDK 调用方按原方式使用 `AddLidar()`、`AddImu()`、`AddImage()` 和 `Update()`。

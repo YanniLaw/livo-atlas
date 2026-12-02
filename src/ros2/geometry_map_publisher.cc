@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "livo_atlas/core/global_output_options.h"
+#include "livo_atlas/core/map_publication_options.h"
 #include "livo_atlas/ros_common/geometry_messages.h"
 
 namespace livo_atlas::ros2 {
@@ -15,10 +15,10 @@ GeometryMapPublisher::GeometryMapPublisher(rclcpp::Node& node,
                                            std::string map_frame)
     : map_frame_(std::move(map_frame)),
       context_(node.get_node_base_interface()->get_context()) {
-  GlobalOutputOptions options;
+  MapPublicationOptions options;
   options.enabled = options.geometry.enabled = true;
   options.map_frame = map_frame_;
-  ValidateGlobalOutputOptions(options);
+  ValidateMapPublicationOptions(options);
   const auto qos = rclcpp::QoS(1).reliable().transient_local();
   geometry_map_ =
       node.create_publisher<livo_atlas::msg::GeometryMap>("/geometry_map", qos);

@@ -93,7 +93,7 @@ TEST(Ros2NodeTest, BackgroundOutputFailureShutsDownItsContext) {
   int calls = 0;
   ros_test::ProcessingThread owner(
       adapter, /*steady_imu_timer=*/true,
-      /*global_output=*/false, [&] {
+      /*publish_global_pose=*/false, [&] {
         ++calls;
         throw std::runtime_error("background output polling failed");
       });
@@ -344,7 +344,7 @@ class GlobalNodeTest : public GlobalOutputTest {
     options.submap_mode = SubmapMode::kOnline;
     directory_ = options.exporter.directory;
     parameters.system = PrepareSystemOptions(options);
-    parameters.global_output = {true, true, "map"};
+    parameters.map_publication = {true, true, "map"};
     mapper_ = std::make_unique<app::LivoNode>(node_, parameters);
     system_ = &ros_test::LivoNodeAccess::System(*mapper_);
     ASSERT_TRUE(Wait([&] {
@@ -364,7 +364,7 @@ class GlobalNodeTest : public GlobalOutputTest {
 
   SyncStatus ProcessAndPoll() {
     const auto result =
-        ros_test::PublishResults(*mapper_, /*global_output=*/true);
+        ros_test::PublishResults(*mapper_, /*publish_global_pose=*/true);
     const auto step = system_->ProcessSensors(result);
     ++polls_;
     if (pending_shift_ != 0 && system_->GetPoseFrontier().frame_count > 0) {

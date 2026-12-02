@@ -1,11 +1,11 @@
-#include "livo_atlas/core/global_output_options.h"
+#include "livo_atlas/core/map_publication_options.h"
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace livo_atlas {
 
-void ValidateGlobalOutputOptions(const GlobalOutputOptions& options) {
+void ValidateMapPublicationOptions(const MapPublicationOptions& options) {
   if (options.trajectory.enabled && !options.enabled)
     throw std::invalid_argument(
         "Trajectory output requires global_output.enabled");

@@ -132,12 +132,12 @@ GaussianMapping::GaussianMapping(RosNode& node, LivoSystem& system,
   if (config.gaussian.free_camera_enabled) {
     free_camera_ = std::make_unique<GaussianViewBridge>(node);
   }
-  if (config.gaussian_output.enabled) {
+  if (config.gaussian_render.enabled) {
     publisher_ = std::make_unique<GaussianRenderPublisher>(
-        node, config.gaussian_output.optical_frame,
-        config.global_output.map_frame);
+        node, config.gaussian_render.optical_frame,
+        config.map_publication.map_frame);
     publication_ = std::make_unique<GaussianRenderOutput>(
-        config.gaussian_output,
+        config.gaussian_render,
         [publisher = publisher_.get()](const auto& snapshot) {
           return publisher->Publish(snapshot);
         });

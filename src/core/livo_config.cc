@@ -1,5 +1,6 @@
 #include "livo_atlas/core/livo_config.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
@@ -11,6 +12,7 @@
 
 namespace livo_atlas {
 namespace {
+
 std::string DefaultDirectory() {
   const char* base = std::getenv("ROS_HOME");
   if (base != nullptr && *base != '\0')
@@ -21,8 +23,9 @@ std::string DefaultDirectory() {
   return (std::filesystem::current_path() / "livo_atlas_output").string();
 }
 
-RigidTransform Transform(ParameterReader& reader, const std::string& rotation,
-                         const std::string& translation) {
+RigidTransform ReadTransform(ParameterReader& reader,
+                             const std::string& rotation,
+                             const std::string& translation) {
   RigidTransform result;
   const auto rotation_values = reader.NumberArray(rotation);
   const auto translation_values = reader.NumberArray(translation);
@@ -33,10 +36,8 @@ RigidTransform Transform(ParameterReader& reader, const std::string& rotation,
                                 reader.Name(translation) + ": " + error);
   return result;
 }
-}  // namespace
 
-LivoConfig LoadLivoConfig(ParameterReader& reader) {
-  LivoConfig config;
+void ReadExecutionOptions(ParameterReader& reader, LivoConfig& config) {
   config.system.stage_timing =
       reader.Boolean("diagnostics.stage_timing", config.system.stage_timing);
   config.executor_threads =
@@ -44,9 +45,11 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
   if (config.executor_threads < 2) {
     throw std::invalid_argument("ros.executor_threads must be at least 2");
   }
-  config.system.num_background_threads =
-      reader.Integer("pose_graph.num_background_threads",
-                     config.system.num_background_threads);
+}
+
+void ReadPoseGraphOptions(ParameterReader& reader, SystemOptions& options) {
+  options.num_background_threads = reader.Integer(
+      "pose_graph.num_background_threads", options.num_background_threads);
   const bool loop_enabled = reader.Boolean("loop_closure.enabled", false);
   const bool graph_enabled = reader.Boolean("pose_graph.enabled", loop_enabled);
   if (graph_enabled && !loop_enabled) {
@@ -55,12 +58,12 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
   }
   if (loop_enabled) {
     const auto legacy_file = reader.String("loop_closure.options_file", "");
-    config.system.loop_closure = legacy_file.empty()
-                                     ? ReadLoopClosureOptions(reader)
-                                     : ReadLoopAdmissionOptions(legacy_file);
-    config.system.loop_closure->pose_graph_enabled = graph_enabled;
+    options.loop_closure = legacy_file.empty()
+                               ? ReadLoopClosureOptions(reader)
+                               : ReadLoopAdmissionOptions(legacy_file);
+    options.loop_closure->pose_graph_enabled = graph_enabled;
   }
-  auto& loop = config.system.loop_closure;
+  auto& loop = options.loop_closure;
   const auto default_capacity =
       loop ? loop->max_pending_keyframes
            : LoopAdmissionOptions{}.max_pending_keyframes;
@@ -69,26 +72,88 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
   if (limit <= 0)
     throw std::invalid_argument(
         "pose_graph.max_pending_keyframes must be positive");
-  config.system.max_pending_keyframes = static_cast<std::size_t>(limit);
-  if (loop) loop->max_pending_keyframes = *config.system.max_pending_keyframes;
-  auto& gaussian = config.gaussian;
-  gaussian.enabled = reader.Boolean("gaussian.enabled", false);
-  gaussian.persist_submaps = reader.Boolean("gaussian.persist_submaps", false);
-  gaussian.finalize_on_shutdown =
-      reader.Boolean("gaussian.finalize_on_shutdown", false);
-  gaussian.joint_render_enabled =
-      reader.Boolean("gaussian.joint_render_enabled", false);
-  gaussian.free_camera_enabled =
-      reader.Boolean("gaussian.free_camera_enabled", false);
-  auto& gaussian_output = config.gaussian_output;
-  gaussian_output.enabled = reader.Boolean("gaussian.publish_preview", false);
-  gaussian_output.optical_frame =
-      reader.String("gaussian.preview_frame_id", gaussian_output.optical_frame);
-  if (gaussian_output.enabled &&
-      (!gaussian.enabled || !gaussian.persist_submaps ||
-       !gaussian.joint_render_enabled))
+  options.max_pending_keyframes = static_cast<std::size_t>(limit);
+  if (loop) loop->max_pending_keyframes = *options.max_pending_keyframes;
+}
+
+MapPublicationOptions ReadMapPublicationOptions(ParameterReader& reader) {
+  MapPublicationOptions publication;
+  publication.enabled =
+      reader.Boolean("global_output.enabled", publication.enabled);
+  publication.publish_tf =
+      reader.Boolean("global_output.publish_tf", publication.publish_tf);
+  publication.map_frame =
+      reader.String("global_output.map_frame", publication.map_frame);
+  publication.trajectory.enabled = reader.Boolean(
+      "global_output.trajectory.enabled", publication.trajectory.enabled);
+  publication.trajectory.max_frequency_hz =
+      reader.Number("global_output.trajectory.max_frequency_hz",
+                    publication.trajectory.max_frequency_hz);
+  publication.trajectory.max_keyframes =
+      reader.Integer("global_output.trajectory.max_keyframes",
+                     publication.trajectory.max_keyframes);
+  auto& geometry = publication.geometry;
+  geometry.enabled =
+      reader.Boolean("global_output.geometry.enabled", geometry.enabled);
+  geometry.max_frequency_hz = reader.Number(
+      "global_output.geometry.max_frequency_hz", geometry.max_frequency_hz);
+  geometry.max_keyframes = reader.Integer(
+      "global_output.geometry.max_keyframes", geometry.max_keyframes);
+  geometry.map.max_points = reader.Integer("global_output.geometry.max_points",
+                                           geometry.map.max_points);
+  geometry.map.max_cached_points =
+      reader.Integer("global_output.geometry.max_cached_points",
+                     geometry.map.max_cached_points);
+  geometry.map.max_message_bytes =
+      reader.Integer("global_output.geometry.max_message_bytes",
+                     geometry.map.max_message_bytes);
+  ValidateMapPublicationOptions(publication);
+  return publication;
+}
+
+std::chrono::milliseconds ReadMilliseconds(ParameterReader& reader,
+                                           const char* key,
+                                           std::chrono::milliseconds fallback) {
+  return std::chrono::milliseconds(
+      reader.Integer(key, static_cast<int>(fallback.count())));
+}
+
+void ReadGaussianEvaluation(ParameterReader& reader,
+                            OnlineGaussianOptions& gaussian) {
+  gaussian.evaluation_enabled = reader.Boolean("gaussian.evaluation.enabled",
+                                               gaussian.evaluation_enabled);
+  gaussian.evaluation_split_file =
+      reader.String("gaussian.evaluation.split_file",
+                    gaussian.evaluation_split_file.string());
+  gaussian.online_evaluation_enabled = reader.Boolean(
+      "gaussian.evaluation.online_enabled", gaussian.online_evaluation_enabled);
+  gaussian.evaluation_max_output_mib = reader.Integer(
+      "gaussian.evaluation.max_output_mib", gaussian.evaluation_max_output_mib);
+  gaussian.evaluation_min_free_disk_mib =
+      reader.Integer("gaussian.evaluation.min_free_disk_mib",
+                     gaussian.evaluation_min_free_disk_mib);
+  if (gaussian.online_evaluation_enabled &&
+      (!gaussian.evaluation_enabled || !gaussian.joint_render_enabled))
     throw std::invalid_argument(
-        "Gaussian preview publication requires persistent joint rendering");
+        "Online evaluation requires isolation and joint render engine");
+  if (gaussian.evaluation_enabled &&
+      (!gaussian.enabled || !gaussian.persist_submaps ||
+       gaussian.evaluation_split_file.empty()))
+    throw std::invalid_argument(
+        "Gaussian evaluation requires persistence and a frozen split file");
+}
+
+OnlineGaussianOptions ReadGaussianOptions(ParameterReader& reader) {
+  OnlineGaussianOptions gaussian;
+  gaussian.enabled = reader.Boolean("gaussian.enabled", gaussian.enabled);
+  gaussian.persist_submaps =
+      reader.Boolean("gaussian.persist_submaps", gaussian.persist_submaps);
+  gaussian.finalize_on_shutdown = reader.Boolean(
+      "gaussian.finalize_on_shutdown", gaussian.finalize_on_shutdown);
+  gaussian.joint_render_enabled = reader.Boolean(
+      "gaussian.joint_render_enabled", gaussian.joint_render_enabled);
+  gaussian.free_camera_enabled = reader.Boolean("gaussian.free_camera_enabled",
+                                                gaussian.free_camera_enabled);
   const auto render_policy =
       reader.String("gaussian.joint_render_policy", "temporal");
   if (render_policy == "spatial") {
@@ -107,101 +172,60 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
         "Joint rendering requires Gaussian persistence");
   if (gaussian.free_camera_enabled &&
       (!gaussian.enabled || !gaussian.persist_submaps))
-    throw std::invalid_argument(
-        "Free camera requires Gaussian persistence");
+    throw std::invalid_argument("Free camera requires Gaussian persistence");
   if (gaussian.finalize_on_shutdown &&
       (!gaussian.enabled || !gaussian.persist_submaps))
     throw std::invalid_argument("Gaussian finalization requires persistence");
   if (gaussian.persist_submaps && !gaussian.enabled)
     throw std::invalid_argument(
         "Gaussian persistence requires gaussian.enabled");
-  gaussian.evaluation_enabled =
-      reader.Boolean("gaussian.evaluation.enabled", false);
-  gaussian.evaluation_split_file =
-      reader.String("gaussian.evaluation.split_file", "");
-  gaussian.online_evaluation_enabled =
-      reader.Boolean("gaussian.evaluation.online_enabled", false);
-  gaussian.evaluation_max_output_mib =
-      reader.Integer("gaussian.evaluation.max_output_mib", 256);
-  gaussian.evaluation_min_free_disk_mib =
-      reader.Integer("gaussian.evaluation.min_free_disk_mib", 1024);
-  if (gaussian.online_evaluation_enabled &&
-      (!gaussian.evaluation_enabled || !gaussian.joint_render_enabled))
-    throw std::invalid_argument(
-        "Online evaluation requires isolation and joint render engine");
-  if (gaussian.evaluation_enabled &&
-      (!gaussian.enabled || !gaussian.persist_submaps ||
-       gaussian.evaluation_split_file.empty()))
-    throw std::invalid_argument(
-        "Gaussian evaluation requires persistence and a frozen split file");
-  if (gaussian.enabled) {
-    gaussian.socket_path = reader.String("gaussian.socket_path", "");
-    gaussian.output_directory = reader.String("gaussian.output_directory", "");
-    gaussian.connect_timeout = std::chrono::milliseconds(reader.Integer(
-        "gaussian.connect_timeout_ms", gaussian.connect_timeout.count()));
-    gaussian.transfer_timeout = std::chrono::milliseconds(reader.Integer(
-        "gaussian.transfer_timeout_ms", gaussian.transfer_timeout.count()));
-    gaussian.job_timeout = std::chrono::milliseconds(reader.Integer(
-        "gaussian.job_timeout_ms", gaussian.job_timeout.count()));
-    gaussian.shutdown_timeout = std::chrono::milliseconds(
-        reader.Integer("gaussian.shutdown_timeout_ms", 3000));
-    gaussian.finalize_timeout = std::chrono::milliseconds(
-        reader.Integer("gaussian.finalize_timeout_ms", 60000));
-    if (gaussian.joint_render_enabled) {
-      gaussian.joint_render_interval = std::chrono::milliseconds(
-          reader.Integer("gaussian.joint_render_interval_ms", 1000));
-    }
-    if (gaussian.free_camera_enabled) {
-      gaussian.free_camera_interval = std::chrono::milliseconds(
-          reader.Integer("gaussian.free_camera_interval_ms", 250));
-    }
-    if (gaussian.joint_render_enabled || gaussian.free_camera_enabled) {
-      gaussian.joint_render_timeout = std::chrono::milliseconds(
-          reader.Integer("gaussian.joint_render_timeout_ms", 5000));
-    }
-    ValidateOnlineGaussianOptions(gaussian);
+  ReadGaussianEvaluation(reader, gaussian);
+  if (!gaussian.enabled) return gaussian;
+
+  gaussian.socket_path =
+      reader.String("gaussian.socket_path", gaussian.socket_path.string());
+  gaussian.output_directory = reader.String("gaussian.output_directory",
+                                            gaussian.output_directory.string());
+  gaussian.connect_timeout = ReadMilliseconds(
+      reader, "gaussian.connect_timeout_ms", gaussian.connect_timeout);
+  gaussian.transfer_timeout = ReadMilliseconds(
+      reader, "gaussian.transfer_timeout_ms", gaussian.transfer_timeout);
+  gaussian.job_timeout =
+      ReadMilliseconds(reader, "gaussian.job_timeout_ms", gaussian.job_timeout);
+  gaussian.shutdown_timeout = ReadMilliseconds(
+      reader, "gaussian.shutdown_timeout_ms", gaussian.shutdown_timeout);
+  gaussian.finalize_timeout = ReadMilliseconds(
+      reader, "gaussian.finalize_timeout_ms", gaussian.finalize_timeout);
+  if (gaussian.joint_render_enabled) {
+    gaussian.joint_render_interval =
+        ReadMilliseconds(reader, "gaussian.joint_render_interval_ms",
+                         gaussian.joint_render_interval);
   }
-  auto& global = config.global_output;
-  global.enabled = reader.Boolean("global_output.enabled", global.enabled);
-  global.publish_tf =
-      reader.Boolean("global_output.publish_tf", global.publish_tf);
-  global.map_frame = reader.String("global_output.map_frame", global.map_frame);
-  global.trajectory.enabled = reader.Boolean("global_output.trajectory.enabled",
-                                             global.trajectory.enabled);
-  global.trajectory.max_frequency_hz =
-      reader.Number("global_output.trajectory.max_frequency_hz",
-                    global.trajectory.max_frequency_hz);
-  global.trajectory.max_keyframes =
-      reader.Integer("global_output.trajectory.max_keyframes",
-                     global.trajectory.max_keyframes);
-  auto& geometry_output = global.geometry;
-  geometry_output.enabled =
-      reader.Boolean("global_output.geometry.enabled", geometry_output.enabled);
-  geometry_output.max_frequency_hz =
-      reader.Number("global_output.geometry.max_frequency_hz",
-                    geometry_output.max_frequency_hz);
-  geometry_output.max_keyframes = reader.Integer(
-      "global_output.geometry.max_keyframes", geometry_output.max_keyframes);
-  geometry_output.map.max_points = reader.Integer(
-      "global_output.geometry.max_points", geometry_output.map.max_points);
-  geometry_output.map.max_cached_points =
-      reader.Integer("global_output.geometry.max_cached_points",
-                     geometry_output.map.max_cached_points);
-  geometry_output.map.max_message_bytes =
-      reader.Integer("global_output.geometry.max_message_bytes",
-                     geometry_output.map.max_message_bytes);
-  ValidateGlobalOutputOptions(global);
-  gaussian_output.minimum_interval = gaussian.joint_render_interval;
-  ValidateGaussianRenderOutputOptions(gaussian_output, global.map_frame);
-  auto& options = config.system;
-  auto& front = options.frontend;
-  front.openmp_threads =
-      reader.Integer("frontend.openmp_threads", front.openmp_threads);
-  auto& visual = front.visual;
-  auto& imu = front.imu;
-  auto& pre = options.preprocess;
-  auto& output = options.exporter;
-  auto& colorizer = options.colorizer;
+  if (gaussian.free_camera_enabled) {
+    gaussian.free_camera_interval =
+        ReadMilliseconds(reader, "gaussian.free_camera_interval_ms",
+                         gaussian.free_camera_interval);
+  }
+  if (gaussian.joint_render_enabled || gaussian.free_camera_enabled) {
+    gaussian.joint_render_timeout =
+        ReadMilliseconds(reader, "gaussian.joint_render_timeout_ms",
+                         gaussian.joint_render_timeout);
+  }
+  ValidateOnlineGaussianOptions(gaussian);
+  return gaussian;
+}
+
+GaussianRenderOptions ReadGaussianRenderOptions(
+    ParameterReader& reader, const OnlineGaussianOptions& gaussian) {
+  GaussianRenderOptions preview;
+  preview.enabled = reader.Boolean("gaussian.publish_preview", preview.enabled);
+  preview.optical_frame =
+      reader.String("gaussian.preview_frame_id", preview.optical_frame);
+  preview.minimum_interval = gaussian.joint_render_interval;
+  return preview;
+}
+
+void ReadSubmapOptions(ParameterReader& reader, SystemOptions& options) {
   auto& keyframes = options.keyframes;
   keyframes.enabled = reader.Boolean("keyframes.enabled", keyframes.enabled);
   keyframes.translation_threshold = reader.Number(
@@ -230,34 +254,46 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
     throw std::invalid_argument(
         "submaps.mode must be keyframe_groups or online");
   }
-  auto& geometry = options.geometry;
+}
+
+void ReadGeometryOptions(ParameterReader& reader, bool publish_geometry,
+                         GeometryOptions& geometry) {
   geometry.enabled =
       reader.Boolean("submaps.geometry.enabled", geometry.enabled);
-  if (geometry.enabled || geometry_output.enabled) {
-    geometry.voxel_size =
-        reader.Number("submaps.geometry.voxel_size", geometry.voxel_size);
-    geometry.min_points_per_voxel = reader.Integer(
-        "submaps.geometry.min_points_per_voxel", geometry.min_points_per_voxel);
-    geometry.max_plane_rms =
-        reader.Number("submaps.geometry.max_plane_rms", geometry.max_plane_rms);
-    geometry.max_plane_ratio = reader.Number("submaps.geometry.max_plane_ratio",
-                                             geometry.max_plane_ratio);
-    geometry.max_voxels_per_submap =
-        reader.Integer("submaps.geometry.max_voxels_per_submap",
-                       geometry.max_voxels_per_submap);
-    geometry.max_points_per_keyframe =
-        reader.Integer("submaps.geometry.max_points_per_keyframe",
-                       geometry.max_points_per_keyframe);
-    geometry.max_resident_submaps = reader.Integer(
-        "submaps.geometry.max_resident_submaps", geometry.max_resident_submaps);
-    ValidateGeometryOptions(geometry);
-  }
+  if (!geometry.enabled && !publish_geometry) return;
+  geometry.voxel_size =
+      reader.Number("submaps.geometry.voxel_size", geometry.voxel_size);
+  geometry.min_points_per_voxel = reader.Integer(
+      "submaps.geometry.min_points_per_voxel", geometry.min_points_per_voxel);
+  geometry.max_plane_rms =
+      reader.Number("submaps.geometry.max_plane_rms", geometry.max_plane_rms);
+  geometry.max_plane_ratio = reader.Number("submaps.geometry.max_plane_ratio",
+                                           geometry.max_plane_ratio);
+  geometry.max_voxels_per_submap = reader.Integer(
+      "submaps.geometry.max_voxels_per_submap", geometry.max_voxels_per_submap);
+  geometry.max_points_per_keyframe =
+      reader.Integer("submaps.geometry.max_points_per_keyframe",
+                     geometry.max_points_per_keyframe);
+  geometry.max_resident_submaps = reader.Integer(
+      "submaps.geometry.max_resident_submaps", geometry.max_resident_submaps);
+  ValidateGeometryOptions(geometry);
+}
+
+void ReadSensorOptions(ParameterReader& reader, LivoConfig& config) {
+  auto& options = config.system;
   config.lidar_topic = reader.String("common.lid_topic", config.lidar_topic);
   config.imu_topic = reader.String("common.imu_topic", config.imu_topic);
+  config.image_topic = reader.String("common.img_topic", config.image_topic);
+  config.image_queue_size =
+      reader.Integer("publish.image_queue_size", config.image_queue_size);
+  if (config.image_queue_size <= 0)
+    throw std::invalid_argument(reader.Name("publish.image_queue_size") +
+                                ": must be positive");
   options.driver_fix =
       reader.Boolean("common.ros_driver_bug_fix", options.driver_fix);
   options.buffer_before_first_lidar = reader.Boolean(
       "common.buffer_before_first_lidar", options.buffer_before_first_lidar);
+  // The legacy ROS configuration enables images by default.
   options.image_enabled = reader.Integer("common.img_en", 1) != 0;
   options.lidar_enabled =
       reader.Integer("common.lidar_en", options.lidar_enabled ? 1 : 0) != 0;
@@ -270,32 +306,6 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
       reader.Integer("sensor_buffer.max_images", buffer.max_images);
   buffer.max_span_s =
       reader.Number("sensor_buffer.max_span_s", buffer.max_span_s);
-  config.image_topic = reader.String("common.img_topic", config.image_topic);
-  config.image_queue_size =
-      reader.Integer("publish.image_queue_size", config.image_queue_size);
-  if (config.image_queue_size <= 0)
-    throw std::invalid_argument(reader.Name("publish.image_queue_size") +
-                                ": must be positive");
-  visual.normal_enabled =
-      reader.Boolean("vio.normal_en", visual.normal_enabled);
-  visual.inverse_composition =
-      reader.Boolean("vio.inverse_composition_en", visual.inverse_composition);
-  visual.max_iterations =
-      reader.Integer("vio.max_iterations", visual.max_iterations);
-  visual.image_point_covariance =
-      reader.Number("vio.img_point_cov", visual.image_point_covariance);
-  visual.raycast = reader.Boolean("vio.raycast_en", visual.raycast);
-  visual.estimate_exposure =
-      reader.Boolean("vio.exposure_estimate_en", visual.estimate_exposure);
-  imu.inverse_exposure_covariance =
-      reader.Number("vio.inv_expo_cov", imu.inverse_exposure_covariance);
-  visual.grid_size = reader.Integer("vio.grid_size", visual.grid_size);
-  visual.grid_rows = reader.Integer("vio.grid_n_height", visual.grid_rows);
-  visual.patch_pyramid_levels =
-      reader.Integer("vio.patch_pyrimid_level", visual.patch_pyramid_levels);
-  visual.patch_size = reader.Integer("vio.patch_size", visual.patch_size);
-  visual.outlier_threshold =
-      reader.Number("vio.outlier_threshold", visual.outlier_threshold);
   options.exposure_time =
       reader.Number("time_offset.exposure_time_init", options.exposure_time);
   config.image_time_offset =
@@ -304,12 +314,23 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
       reader.Number("time_offset.imu_time_offset", options.imu_time_offset);
   config.lidar_time_offset =
       reader.Number("time_offset.lidar_time_offset", config.lidar_time_offset);
+  if (config.lidar_topic.empty())
+    throw std::invalid_argument(reader.Name("common.lid_topic") +
+                                " must not be empty");
+  if (config.imu_topic.empty())
+    throw std::invalid_argument(reader.Name("common.imu_topic") +
+                                " must not be empty");
+  if (config.image_topic.empty())
+    throw std::invalid_argument(reader.Name("common.img_topic") +
+                                " must not be empty");
+}
+
+void ReadImuOptions(ParameterReader& reader, SystemOptions& options) {
+  auto& imu = options.frontend.imu;
   options.propagate_imu =
       reader.Boolean("uav.imu_rate_odom", options.propagate_imu);
-  front.align_gravity =
-      reader.Boolean("uav.gravity_align_en", front.align_gravity);
-  output.sequence_name = reader.String("evo.seq_name", output.sequence_name);
-  output.trajectory = reader.Boolean("evo.pose_output_en", output.trajectory);
+  options.frontend.align_gravity =
+      reader.Boolean("uav.gravity_align_en", options.frontend.align_gravity);
   imu.gyroscope_covariance =
       reader.Number("imu.gyr_cov", imu.gyroscope_covariance);
   imu.accelerometer_covariance =
@@ -324,9 +345,39 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
   imu.estimate_gravity =
       reader.Boolean("imu.gravity_est_en", imu.estimate_gravity);
   imu.estimate_bias = reader.Boolean("imu.ba_bg_est_en", imu.estimate_bias);
+  imu.inverse_exposure_covariance =
+      reader.Number("vio.inv_expo_cov", imu.inverse_exposure_covariance);
+}
+
+void ReadVisionOptions(ParameterReader& reader, VisualOptions& visual) {
+  visual.normal_enabled =
+      reader.Boolean("vio.normal_en", visual.normal_enabled);
+  visual.inverse_composition =
+      reader.Boolean("vio.inverse_composition_en", visual.inverse_composition);
+  visual.max_iterations =
+      reader.Integer("vio.max_iterations", visual.max_iterations);
+  visual.image_point_covariance =
+      reader.Number("vio.img_point_cov", visual.image_point_covariance);
+  visual.raycast = reader.Boolean("vio.raycast_en", visual.raycast);
+  visual.estimate_exposure =
+      reader.Boolean("vio.exposure_estimate_en", visual.estimate_exposure);
+  visual.grid_size = reader.Integer("vio.grid_size", visual.grid_size);
+  visual.grid_rows = reader.Integer("vio.grid_n_height", visual.grid_rows);
+  visual.patch_pyramid_levels =
+      reader.Integer("vio.patch_pyrimid_level", visual.patch_pyramid_levels);
+  visual.patch_size = reader.Integer("vio.patch_size", visual.patch_size);
+  visual.outlier_threshold =
+      reader.Number("vio.outlier_threshold", visual.outlier_threshold);
+  visual.plot_time = reader.Number("debug.plot_time", visual.plot_time);
+  visual.plot_frame_count =
+      reader.Integer("debug.frame_cnt", visual.plot_frame_count);
+}
+
+void ReadLidarOptions(ParameterReader& reader, SystemOptions& options) {
+  auto& pre = options.preprocess;
   pre.blind = reader.Number("preprocess.blind", pre.blind);
-  front.surface_filter_size =
-      reader.Number("preprocess.filter_size_surf", front.surface_filter_size);
+  options.frontend.surface_filter_size = reader.Number(
+      "preprocess.filter_size_surf", options.frontend.surface_filter_size);
   options.hilti = reader.Boolean("preprocess.hilti_en", options.hilti);
   pre.lidar_type = reader.Integer("preprocess.lidar_type", pre.lidar_type);
   pre.scan_lines = reader.Integer("preprocess.scan_line", pre.scan_lines);
@@ -334,53 +385,7 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
       reader.Integer("preprocess.point_filter_num", pre.point_filter);
   pre.features =
       reader.Boolean("preprocess.feature_extract_enabled", pre.features);
-  output.pcd_interval =
-      reader.Integer("pcd_save.interval", output.pcd_interval);
-  output.pcd = reader.Boolean("pcd_save.pcd_save_en", output.pcd);
-  output.pcd_type = reader.Integer("pcd_save.type", output.pcd_type);
-  output.images = reader.Boolean("image_save.img_save_en", output.images);
-  output.image_interval =
-      reader.Integer("image_save.interval", output.image_interval);
-  output.colmap = reader.Boolean("pcd_save.colmap_output_en", output.colmap);
-  output.voxel_size =
-      reader.Number("pcd_save.filter_size_pcd", output.voxel_size);
-  visual.plot_time = reader.Number("debug.plot_time", visual.plot_time);
-  visual.plot_frame_count =
-      reader.Integer("debug.frame_cnt", visual.plot_frame_count);
-  colorizer.minimum_color_distance = reader.Number(
-      "publish.blind_rgb_points", colorizer.minimum_color_distance);
-  colorizer.scan_interval =
-      reader.Integer("publish.pub_scan_num", colorizer.scan_interval);
-  front.output_effective_points = reader.Boolean("publish.pub_effect_point_en",
-                                                 front.output_effective_points);
-  front.dense_cloud = reader.Boolean("publish.dense_map_en", front.dense_cloud);
-  output.directory = reader.String("output.directory", DefaultDirectory());
-  auto& calibration = front.calibration;
-  calibration.imu_from_lidar =
-      Transform(reader, "extrin_calib.extrinsic_R", "extrin_calib.extrinsic_T");
-  calibration.camera_from_lidar =
-      Transform(reader, "extrin_calib.Rcl", "extrin_calib.Pcl");
-  auto& camera = calibration.camera;
-  camera.model = reader.String("cam_model", camera.model);
-  camera.width = reader.Integer("cam_width", camera.width);
-  camera.height = reader.Integer("cam_height", camera.height);
-  camera.fx = reader.Number("cam_fx", std::numeric_limits<double>::quiet_NaN());
-  camera.fy = reader.Number("cam_fy", std::numeric_limits<double>::quiet_NaN());
-  camera.cx = reader.Number("cam_cx", std::numeric_limits<double>::quiet_NaN());
-  camera.cy = reader.Number("cam_cy", std::numeric_limits<double>::quiet_NaN());
-  camera.scale = reader.Number("scale", camera.scale);
-  for (int i = 0; i < 4; ++i) {
-    const std::string name = camera.model == "Pinhole"
-                                 ? "cam_d" + std::to_string(i)
-                                 : "k" + std::to_string(i + 1);
-    try {
-      camera.distortion[i] = reader.Number(name, camera.distortion[i]);
-    } catch (const std::invalid_argument& error) {
-      throw std::invalid_argument(std::string("camera distortion: ") +
-                                  error.what());
-    }
-  }
-  auto& voxel_options = front.voxel_map;
+  auto& voxel_options = options.frontend.voxel_map;
   voxel_options.is_pub_plane_map_ =
       reader.Boolean("publish.pub_plane_en", voxel_options.is_pub_plane_map_);
   voxel_options.max_layer_ =
@@ -407,30 +412,112 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
       reader.Integer("local_map.half_map_size", voxel_options.half_map_size);
   voxel_options.sliding_thresh =
       reader.Number("local_map.sliding_thresh", voxel_options.sliding_thresh);
-  if (config.lidar_topic.empty())
-    throw std::invalid_argument(reader.Name("common.lid_topic") +
-                                " must not be empty");
-  if (config.imu_topic.empty())
-    throw std::invalid_argument(reader.Name("common.imu_topic") +
-                                " must not be empty");
-  if (config.image_topic.empty())
-    throw std::invalid_argument(reader.Name("common.img_topic") +
-                                " must not be empty");
-  config.system = PrepareSystemOptions(std::move(config.system));
-  if (global.enabled &&
-      (!options.keyframes.enabled || !options.submaps.enabled ||
-       options.submap_mode != SubmapMode::kOnline))
+}
+
+void ReadFrontendOptions(ParameterReader& reader, SystemOptions& options) {
+  auto& front = options.frontend;
+  front.openmp_threads =
+      reader.Integer("frontend.openmp_threads", front.openmp_threads);
+  ReadImuOptions(reader, options);
+  ReadVisionOptions(reader, front.visual);
+  ReadLidarOptions(reader, options);
+  auto& colorizer = options.colorizer;
+  colorizer.minimum_color_distance = reader.Number(
+      "publish.blind_rgb_points", colorizer.minimum_color_distance);
+  colorizer.scan_interval =
+      reader.Integer("publish.pub_scan_num", colorizer.scan_interval);
+  front.output_effective_points = reader.Boolean("publish.pub_effect_point_en",
+                                                 front.output_effective_points);
+  front.dense_cloud = reader.Boolean("publish.dense_map_en", front.dense_cloud);
+}
+
+void ReadExportOptions(ParameterReader& reader, ExportOptions& output) {
+  output.sequence_name = reader.String("evo.seq_name", output.sequence_name);
+  output.trajectory = reader.Boolean("evo.pose_output_en", output.trajectory);
+  output.pcd_interval =
+      reader.Integer("pcd_save.interval", output.pcd_interval);
+  output.pcd = reader.Boolean("pcd_save.pcd_save_en", output.pcd);
+  output.pcd_type = reader.Integer("pcd_save.type", output.pcd_type);
+  output.images = reader.Boolean("image_save.img_save_en", output.images);
+  output.image_interval =
+      reader.Integer("image_save.interval", output.image_interval);
+  output.colmap = reader.Boolean("pcd_save.colmap_output_en", output.colmap);
+  output.voxel_size =
+      reader.Number("pcd_save.filter_size_pcd", output.voxel_size);
+  output.directory = reader.String("output.directory", DefaultDirectory());
+}
+
+void ReadCalibration(ParameterReader& reader, Calibration& calibration) {
+  calibration.imu_from_lidar = ReadTransform(reader, "extrin_calib.extrinsic_R",
+                                             "extrin_calib.extrinsic_T");
+  calibration.camera_from_lidar =
+      ReadTransform(reader, "extrin_calib.Rcl", "extrin_calib.Pcl");
+  auto& camera = calibration.camera;
+  camera.model = reader.String("cam_model", camera.model);
+  camera.width = reader.Integer("cam_width", camera.width);
+  camera.height = reader.Integer("cam_height", camera.height);
+  camera.fx = reader.Number("cam_fx", std::numeric_limits<double>::quiet_NaN());
+  camera.fy = reader.Number("cam_fy", std::numeric_limits<double>::quiet_NaN());
+  camera.cx = reader.Number("cam_cx", std::numeric_limits<double>::quiet_NaN());
+  camera.cy = reader.Number("cam_cy", std::numeric_limits<double>::quiet_NaN());
+  camera.scale = reader.Number("scale", camera.scale);
+  for (int i = 0; i < 4; ++i) {
+    const std::string name = camera.model == "Pinhole"
+                                 ? "cam_d" + std::to_string(i)
+                                 : "k" + std::to_string(i + 1);
+    try {
+      camera.distortion[i] = reader.Number(name, camera.distortion[i]);
+    } catch (const std::invalid_argument& error) {
+      throw std::invalid_argument(std::string("camera distortion: ") +
+                                  error.what());
+    }
+  }
+}
+
+void ValidateDependencies(const LivoConfig& config) {
+  const auto& options = config.system;
+  const auto& gaussian = config.gaussian;
+  const auto& preview = config.gaussian_render;
+  if (preview.enabled && (!gaussian.enabled || !gaussian.persist_submaps ||
+                          !gaussian.joint_render_enabled))
+    throw std::invalid_argument(
+        "Gaussian preview publication requires persistent joint rendering");
+  ValidateGaussianRenderOptions(preview, config.map_publication.map_frame);
+  const bool has_online_submaps = options.keyframes.enabled &&
+                                  options.submaps.enabled &&
+                                  options.submap_mode == SubmapMode::kOnline;
+  if (config.map_publication.enabled && !has_online_submaps)
     throw std::invalid_argument(
         "global_output.enabled requires keyframes and online submaps");
-  if (gaussian.enabled &&
-      (!options.keyframes.enabled || !options.submaps.enabled ||
-       options.submap_mode != SubmapMode::kOnline))
+  if (gaussian.enabled && !has_online_submaps)
     throw std::invalid_argument(
         "gaussian.enabled requires keyframes and online submaps");
-  if (geometry_output.enabled &&
+  if (config.map_publication.geometry.enabled &&
       options.submaps.max_keyframes > static_cast<int>(kMaxGeometryKeyframes))
     throw std::invalid_argument(
         "Geometry map output requires at most 64 members per submap");
+}
+
+}  // namespace
+
+LivoConfig LoadLivoConfig(ParameterReader& reader) {
+  LivoConfig config;
+  ReadExecutionOptions(reader, config);
+  ReadPoseGraphOptions(reader, config.system);
+  config.map_publication = ReadMapPublicationOptions(reader);
+  config.gaussian = ReadGaussianOptions(reader);
+  config.gaussian_render = ReadGaussianRenderOptions(reader, config.gaussian);
+  ReadSubmapOptions(reader, config.system);
+  ReadGeometryOptions(reader, config.map_publication.geometry.enabled,
+                      config.system.geometry);
+  ReadSensorOptions(reader, config);
+  ReadFrontendOptions(reader, config.system);
+  ReadExportOptions(reader, config.system.exporter);
+  ReadCalibration(reader, config.system.frontend.calibration);
+
+  config.system = PrepareSystemOptions(std::move(config.system));
+  ValidateDependencies(config);
   return config;
 }
+
 }  // namespace livo_atlas

@@ -106,17 +106,17 @@ geometry_msgs::msg::Pose Pose(
 
 LivoPublisher::LivoPublisher(rclcpp::Node& node, FrontendMode mode,
                              int image_queue_size,
-                             GlobalOutputOptions global_output,
+                             MapPublicationOptions map_publication,
                              bool stage_timing)
     : node_(node),
       mode_(mode),
       stage_timing_(stage_timing),
-      global_output_(std::move(global_output)),
+      map_publication_(std::move(map_publication)),
       broadcaster_(node) {
-  ValidateGlobalOutputOptions(global_output_);
+  ValidateMapPublicationOptions(map_publication_);
   if (image_queue_size <= 0)
     throw std::invalid_argument("Image queue size must be positive");
-  if (global_output_.enabled)
+  if (map_publication_.enabled)
     global_pose_ = node.create_publisher<geometry_msgs::msg::PoseStamped>(
         "/global_pose", rclcpp::QoS(1).reliable().durability_volatile());
   cloud_ = node.create_publisher<sensor_msgs::msg::PointCloud2>(
@@ -188,9 +188,9 @@ void LivoPublisher::Publish(const FrontendResult& result,
   const std::int64_t stamp_ns =
       rclcpp::Time(odometry.header.stamp).nanoseconds();
   // Preserve raw output during clock repeats/rollbacks; gate only new output.
-  const bool publish_global = global_output_.enabled && stamp_ns > 0 &&
+  const bool publish_global = map_publication_.enabled && stamp_ns > 0 &&
                               stamp_ns > last_global_stamp_ns_;
-  if (global_output_.enabled) {
+  if (map_publication_.enabled) {
     if (!correction)
       throw std::invalid_argument("Global output requires a map correction");
     // Compose the actual legacy quaternion, not a projection of filter
@@ -202,7 +202,7 @@ void LivoPublisher::Publish(const FrontendResult& result,
         result.estimate.pos_end};
     const auto map_from_body = ApplyMapCorrection(*correction, published);
     global_pose.header = odometry.header;
-    global_pose.header.frame_id = global_output_.map_frame;
+    global_pose.header.frame_id = map_publication_.map_frame;
     global_pose.pose.position.x = map_from_body.translation.x();
     global_pose.pose.position.y = map_from_body.translation.y();
     global_pose.pose.position.z = map_from_body.translation.z();
@@ -219,11 +219,11 @@ void LivoPublisher::Publish(const FrontendResult& result,
   transform.transform.translation.y = result.estimate.pos_end.y();
   transform.transform.translation.z = result.estimate.pos_end.z();
   transform.transform.rotation = orientation;
-  if (publish_global && global_output_.publish_tf) {
+  if (publish_global && map_publication_.publish_tf) {
     const auto& map_from_odom = correction->map_from_odom;
     geometry_msgs::msg::TransformStamped global_transform;
     global_transform.header = odometry.header;
-    global_transform.header.frame_id = global_output_.map_frame;
+    global_transform.header.frame_id = map_publication_.map_frame;
     global_transform.child_frame_id = "camera_init";
     global_transform.transform.translation.x = map_from_odom.translation.x();
     global_transform.transform.translation.y = map_from_odom.translation.y();

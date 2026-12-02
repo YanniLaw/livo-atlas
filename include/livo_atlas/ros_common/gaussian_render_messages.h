@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "livo_atlas/core/gaussian_render_output_options.h"
+#include "livo_atlas/core/gaussian_render_options.h"
 #include "livo_atlas/gaussian/gaussian_render_snapshot.h"
 #include "livo_atlas/mapping/pose_math.h"
 
@@ -21,10 +21,10 @@ template <typename Message, typename Stamp>
 Message MakeGaussianRenderMessage(const GaussianRenderSnapshot& source,
                                   const std::string& optical_frame,
                                   const std::string& map_frame, Stamp stamp) {
-  GaussianRenderOutputOptions options;
+  GaussianRenderOptions options;
   options.enabled = true;
   options.optical_frame = optical_frame;
-  ValidateGaussianRenderOutputOptions(options, map_frame);
+  ValidateGaussianRenderOptions(options, map_frame);
   if (source.producer_id.size() != 32 || source.session_id.size() != 32 ||
       source.reason.size() > 64)
     throw std::invalid_argument("Invalid Gaussian publication identity");

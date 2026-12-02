@@ -3,8 +3,8 @@
 
 #include <string>
 
-#include "livo_atlas/core/gaussian_render_output_options.h"
-#include "livo_atlas/core/global_output_options.h"
+#include "livo_atlas/core/gaussian_render_options.h"
+#include "livo_atlas/core/map_publication_options.h"
 #include "livo_atlas/core/online_gaussian_options.h"
 #include "livo_atlas/core/parameter_reader.h"
 #include "livo_atlas/core/system_options.h"
@@ -19,9 +19,9 @@ struct LivoConfig {
   int image_queue_size = 1;
   double image_time_offset = 0;
   double lidar_time_offset = 0;
-  GlobalOutputOptions global_output;
+  MapPublicationOptions map_publication;
   OnlineGaussianOptions gaussian;
-  GaussianRenderOutputOptions gaussian_output;
+  GaussianRenderOptions gaussian_render;
   int executor_threads = 4;
 };
 

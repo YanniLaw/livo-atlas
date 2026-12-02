@@ -74,7 +74,7 @@ void LivoNode::SubscribeSensors() {
   const auto& options = config_.system;
   context_ = node.get_node_base_interface()->get_context();
   publisher_.emplace(node, options.frontend_mode(), config_.image_queue_size,
-                     config_.global_output, options.stage_timing);
+                     config_.map_publication, options.stage_timing);
   // Preserve ordering within each subscription while conversions run in parallel.
   constexpr auto kExclusive = rclcpp::CallbackGroupType::MutuallyExclusive;
   if (options.lidar_enabled) {

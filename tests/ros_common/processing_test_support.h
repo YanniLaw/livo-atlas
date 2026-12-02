@@ -35,12 +35,12 @@ struct LivoNodeAccess {
   }
 };
 
-inline LivoSystem::ResultCallback PublishResults(app::LivoNode& node,
-                                                 bool global_output = false) {
-  return [&node, global_output](const auto& result, const auto& cloud,
-                                double elapsed) {
+inline LivoSystem::ResultCallback PublishResults(
+    app::LivoNode& node, bool publish_global_pose = false) {
+  return [&node, publish_global_pose](const auto& result, const auto& cloud,
+                                      double elapsed) {
     std::optional<MapCorrection> correction;
-    if (global_output && result.kind != UpdateKind::kVisual) {
+    if (publish_global_pose && result.kind != UpdateKind::kVisual) {
       correction = LivoNodeAccess::System(node).GetMapCorrection();
     }
     LivoNodeAccess::PublishResult(node, result, cloud, elapsed, correction);
@@ -51,12 +51,13 @@ inline LivoSystem::ResultCallback PublishResults(app::LivoNode& node,
 class ProcessingThread {
  public:
   ProcessingThread(app::LivoNode& node, bool use_steady_imu_clock,
-                   bool global_output = false,
+                   bool publish_global_pose = false,
                    std::function<void()> poll_outputs = {})
       : events_(LivoNodeAccess::Events(node)),
         thread_([&node, use_steady_imu_clock,
                  callbacks = ros_detail::ProcessingCallbacks{
-                     PublishResults(node, global_output), {},
+                     PublishResults(node, publish_global_pose),
+                     {},
                      std::move(poll_outputs)}] {
           try {
             ros_detail::RunProcessing(LivoNodeAccess::System(node),

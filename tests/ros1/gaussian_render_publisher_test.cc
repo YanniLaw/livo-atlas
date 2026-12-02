@@ -153,7 +153,7 @@ TEST(GaussianRenderPublisherTest, LiveContextReceivesJoinedStoppedFrame) {
   ros::NodeHandle node("/gaussian_stop");
   ros1::GaussianRenderPublisher publisher(node, "atlas/gaussian_optical",
                                           "map");
-  GaussianRenderOutputOptions options;
+  GaussianRenderOptions options;
   options.enabled = true;
   GaussianRenderOutput output(
       options, [&](const auto& source) { return publisher.Publish(source); });

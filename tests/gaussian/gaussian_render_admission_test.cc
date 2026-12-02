@@ -50,7 +50,7 @@ TEST(GaussianRenderAdmissionTest, SupersededValidationCannotStartACallback) {
       gate_entered = gate_released = false;
     }
     std::vector<GaussianRenderStatus> received;
-    GaussianRenderOutputOptions options;
+    GaussianRenderOptions options;
     options.enabled = true;
     GaussianRenderOutput output(options, [&](const auto& source) {
       received.push_back(source.status);

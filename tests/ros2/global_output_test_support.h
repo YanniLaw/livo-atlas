@@ -2,16 +2,16 @@
 #define LIVO_ATLAS_TESTS_ROS2_GLOBAL_OUTPUT_TEST_SUPPORT_H_
 
 #include <gtest/gtest.h>
-#include <tf2_msgs/msg/tf_message.hpp>
 
 #include <Eigen/Geometry>
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <tf2_msgs/msg/tf_message.hpp>
 #include <thread>
 #include <vector>
 
-#include "livo_atlas/core/global_output_options.h"
+#include "livo_atlas/core/map_publication_options.h"
 #include "livo_atlas/mapping/map_correction.h"
 #include "livo_atlas/ros2/livo_publisher.h"
 
@@ -87,7 +87,7 @@ class GlobalOutputTest : public ::testing::Test {
     }
   }
 
-  void Open(GlobalOutputOptions options = {true, true, "map"}) {
+  void Open(MapPublicationOptions options = {true, true, "map"}) {
     publisher_ = std::make_unique<LivoPublisher>(
         *node_, FrontendMode::kLidarInertialVisual, 1, options);
     ASSERT_TRUE(Wait([&] {

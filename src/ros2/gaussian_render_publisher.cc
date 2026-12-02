@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "livo_atlas/core/gaussian_render_output_options.h"
+#include "livo_atlas/core/gaussian_render_options.h"
 #include "livo_atlas/ros_common/gaussian_render_messages.h"
 
 namespace livo_atlas::ros2 {
@@ -17,10 +17,10 @@ GaussianRenderPublisher::GaussianRenderPublisher(rclcpp::Node& node,
     : optical_frame_(std::move(optical_frame)),
       map_frame_(std::move(map_frame)),
       context_(node.get_node_base_interface()->get_context()) {
-  GaussianRenderOutputOptions options;
+  GaussianRenderOptions options;
   options.enabled = true;
   options.optical_frame = optical_frame_;
-  ValidateGaussianRenderOutputOptions(options, map_frame_);
+  ValidateGaussianRenderOptions(options, map_frame_);
   const auto qos = rclcpp::QoS(1).reliable().transient_local();
   frame_ = node.create_publisher<livo_atlas::msg::GaussianRenderFrame>(
       "gaussian_render", qos);

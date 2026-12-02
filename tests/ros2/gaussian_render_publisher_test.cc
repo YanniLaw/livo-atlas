@@ -171,7 +171,7 @@ TEST(GaussianRenderPublisherTest, LiveContextReceivesJoinedStoppedFrame) {
   rclcpp::executors::SingleThreadedExecutor executor;
   executor.add_node(node);
   GaussianRenderPublisher publisher(*node, "atlas/gaussian_optical", "map");
-  GaussianRenderOutputOptions options;
+  GaussianRenderOptions options;
   options.enabled = true;
   GaussianRenderOutput output(
       options, [&](const auto& source) { return publisher.Publish(source); });

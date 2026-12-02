@@ -33,7 +33,7 @@ bool SameHeader(const GaussianRenderSnapshot& a,
 
 }  // namespace
 
-GaussianRenderOutput::GaussianRenderOutput(GaussianRenderOutputOptions options,
+GaussianRenderOutput::GaussianRenderOutput(GaussianRenderOptions options,
                                            Consumer consumer)
     : options_(std::move(options)),
       consumer_(std::move(consumer)),

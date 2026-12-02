@@ -4,17 +4,17 @@
 #include <tf2_ros/transform_broadcaster.h>
 
 #include <cstdint>
-#include <optional>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
+#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <visualization_msgs/msg/marker_array.hpp>
 
 #include "livo_atlas/common/filter_state.h"
-#include "livo_atlas/core/global_output_options.h"
+#include "livo_atlas/core/map_publication_options.h"
 #include "livo_atlas/frontend/frontend_result.h"
 #include "livo_atlas/frontend/synchronized_measurements.h"
 #include "livo_atlas/mapping/map_correction.h"
@@ -29,11 +29,11 @@ namespace livo_atlas::ros2 {
 class LivoPublisher {
  public:
   LivoPublisher(rclcpp::Node& node, FrontendMode mode, int image_queue_size = 1,
-                GlobalOutputOptions global_output = {},
+                MapPublicationOptions map_publication = {},
                 bool stage_timing = false);
   // Catch callers passing the former path limit in place of the timing flag.
-  LivoPublisher(rclcpp::Node&, FrontendMode, int, GlobalOutputOptions, int) =
-      delete;
+  LivoPublisher(rclcpp::Node&, FrontendMode, int, MapPublicationOptions,
+                int) = delete;
   ~LivoPublisher();
   LivoPublisher(const LivoPublisher&) = delete;
   LivoPublisher& operator=(const LivoPublisher&) = delete;
@@ -50,7 +50,7 @@ class LivoPublisher {
   rclcpp::Node& node_;
   FrontendMode mode_;
   bool stage_timing_;
-  GlobalOutputOptions global_output_;
+  MapPublicationOptions map_publication_;
   std::int64_t last_global_stamp_ns_ = 0;
   rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr global_pose_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_, effect_;

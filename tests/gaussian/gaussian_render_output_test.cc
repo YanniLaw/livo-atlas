@@ -27,8 +27,8 @@ bool Wait(const std::function<bool()>& predicate) {
   return predicate();
 }
 
-GaussianRenderOutputOptions Enabled() {
-  GaussianRenderOutputOptions result;
+GaussianRenderOptions Enabled() {
+  GaussianRenderOptions result;
   result.enabled = true;
   result.minimum_interval = 100ms;
   return result;

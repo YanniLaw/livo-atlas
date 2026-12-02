@@ -61,7 +61,7 @@ void LivoNode::SubscribeSensors() {
   const auto& options = config_.system;
   transport_.emplace(node);
   publisher_.emplace(options.frontend_mode(), config_.image_queue_size,
-                     config_.global_output, options.stage_timing);
+                     config_.map_publication, options.stage_timing);
   publisher_->Initialize(node, *transport_);
   if (options.lidar_enabled) {
     if (options.preprocess.lidar_type == kLivox) {

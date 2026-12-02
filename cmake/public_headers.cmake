@@ -11,12 +11,12 @@ set(livo_atlas_public_headers
   common/math_types.h
   common/so3_math.h
   common/terminal_colors.h
-  core/gaussian_render_output_options.h
+  core/gaussian_render_options.h
   core/geometry_map_output.h
   core/geometry_map_output_options.h
-  core/global_output_options.h
   core/livo_config.h
   core/livo_system.h
+  core/map_publication_options.h
   core/online_gaussian_options.h
   core/online_submap_update.h
   core/parameter_reader.h
