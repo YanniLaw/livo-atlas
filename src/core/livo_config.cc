@@ -446,6 +446,10 @@ void ReadExportOptions(ParameterReader& reader, ExportOptions& output) {
   output.voxel_size =
       reader.Number("pcd_save.filter_size_pcd", output.voxel_size);
   output.directory = reader.String("output.directory", DefaultDirectory());
+  output.async_products =
+      reader.Boolean("output.async_products", output.async_products);
+  output.max_pending_product_mib = reader.Integer(
+      "output.max_pending_product_mib", output.max_pending_product_mib);
 }
 
 void ReadCalibration(ParameterReader& reader, Calibration& calibration) {

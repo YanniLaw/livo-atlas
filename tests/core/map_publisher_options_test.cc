@@ -193,6 +193,19 @@ TEST_F(MapPublisherOptionsTest, InlineBackendAndTransportConfiguration) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
+TEST_F(MapPublisherOptionsTest, ReadsAndValidatesTheProductExportBudget) {
+  GlobalParameters parameters(directory_);
+  EXPECT_FALSE(LoadLivoConfig(parameters).system.exporter.async_products);
+  parameters.booleans_["output.async_products"] = true;
+  parameters.integers_["output.max_pending_product_mib"] = 12;
+  const auto config = LoadLivoConfig(parameters);
+  EXPECT_TRUE(config.system.exporter.async_products);
+  EXPECT_EQ(config.system.exporter.max_pending_product_mib, 12);
+  parameters.integers_["output.max_pending_product_mib"] = 0;
+  EXPECT_THROW(LoadLivoConfig(parameters), std::invalid_argument);
+  EXPECT_FALSE(fs::exists(directory_));
+}
+
 TEST_F(MapPublisherOptionsTest, ReadsLegacyLoopFileBeforeOpeningOutputs) {
   GlobalParameters parameters(directory_ / "output");
   parameters.EnableOnlineStorage();

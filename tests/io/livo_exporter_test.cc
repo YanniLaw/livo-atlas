@@ -1,6 +1,7 @@
 #include "livo_atlas/io/livo_exporter.h"
 
 #include <Eigen/Geometry>
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -14,7 +15,10 @@
 #include <vector>
 
 #ifdef __linux__
+#include <fcntl.h>
+#include <poll.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
@@ -23,6 +27,8 @@
 #include <pcl/io/pcd_io.h>
 
 #include <opencv2/imgcodecs.hpp>
+
+#include "livo_atlas/io/dataset_metadata.h"
 
 namespace livo_atlas {
 namespace {
@@ -41,6 +47,11 @@ std::vector<std::vector<double>> ReadRows(const fs::path& path) {
     if (!row.empty()) rows.push_back(row);
   }
   return rows;
+}
+
+std::string ReadFile(const fs::path& path) {
+  std::ifstream stream(path, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(stream), {});
 }
 
 class LivoExporterTest : public testing::Test {
@@ -340,6 +351,224 @@ TEST_F(LivoExporterTest, DebugImageEncodingFailureReportsThePath) {
   EXPECT_FALSE(fs::exists(path));
   EXPECT_THROW(writer.Write(result, Colors()), std::logic_error);
   EXPECT_THROW(writer.Finish(), std::runtime_error);
+}
+
+TEST_F(LivoExporterTest, AsyncProductsOwnSnapshotsAndMatchSynchronousFiles) {
+  options_.mode = FrontendMode::kLidarInertialVisual;
+  options_.trajectory = options_.pcd = options_.images = options_.colmap = true;
+  options_.image_interval = 2;
+  auto async_options = options_;
+  async_options.directory = root_ / "async";
+  async_options.async_products = true;
+  LivoExporter synchronous(options_);
+  LivoExporter asynchronous(async_options);
+  const auto colors = Colors();
+  for (int i = 0; i < 2; ++i) {
+    auto lidar = Result(UpdateKind::kLidarInertial);
+    lidar.timestamp += i;
+    synchronous.Write(lidar, colors);
+    asynchronous.Write(lidar, colors);
+    auto visual = Result(UpdateKind::kVisual);
+    visual.timestamp = lidar.timestamp + 0.125;
+    cv::Mat debug(6, 8, CV_8UC1, cv::Scalar(42 + i));
+    visual.debug_images.push_back(
+        {std::to_string(i) + ".png", debug(cv::Rect(1, 2, 4, 3))});
+    synchronous.Write(visual, colors);
+    asynchronous.Write(visual, colors);
+    visual.color_image.setTo(0);
+    debug.setTo(0);
+    colors->points[0].x += 2;
+  }
+  synchronous.Finish();
+  asynchronous.Finish();
+  int file_count = 0;
+  for (const auto& entry :
+       fs::recursive_directory_iterator(options_.directory)) {
+    if (!entry.is_regular_file()) continue;
+    ++file_count;
+    const auto relative = fs::relative(entry.path(), options_.directory);
+    const auto path = async_options.directory / relative;
+    ASSERT_TRUE(fs::is_regular_file(path)) << relative;
+    EXPECT_EQ(ReadFile(path), ReadFile(entry.path())) << relative;
+  }
+  const auto async_files = std::count_if(
+      fs::recursive_directory_iterator(async_options.directory),
+      fs::recursive_directory_iterator(),
+      [](const auto& entry) { return entry.is_regular_file(); });
+  EXPECT_EQ(async_files, file_count + 1);
+  const auto status = dataset_metadata::ReadYaml(async_options.directory /
+                                                 "product_export.yml");
+  EXPECT_EQ(dataset_metadata::String(status["status"]), "complete");
+  EXPECT_EQ(dataset_metadata::Id(status["submitted_jobs"]), 4u);
+  EXPECT_EQ(dataset_metadata::Id(status["written_jobs"]), 4u);
+}
+
+TEST_F(LivoExporterTest, AsyncWriteFailurePreservesFrontendDiagnostics) {
+  options_.async_products = options_.trajectory = true;
+  LivoExporter writer(options_);
+  auto result = Result();
+  result.debug_images.push_back(
+      {"unsupported.invalid", cv::Mat(2, 3, CV_8UC1, cv::Scalar(42))});
+  writer.Write(result, Colors());
+  result.timestamp += 1;
+  result.debug_images[0].name = "after_failure.png";
+  writer.Write(result, Colors());
+  writer.Finish();
+  EXPECT_FALSE(
+      fs::exists(options_.directory / "ref_cur_combine/after_failure.png"));
+  EXPECT_EQ(ReadRows(options_.directory / "result/01.txt").size(), 2u);
+  EXPECT_EQ(ReadRows(options_.directory / "mat_out.txt").size(), 2u);
+  const auto status =
+      dataset_metadata::ReadYaml(options_.directory / "product_export.yml");
+  EXPECT_EQ(dataset_metadata::String(status["status"]), "incomplete");
+  EXPECT_GE(dataset_metadata::Id(status["discarded_jobs"]), 1u);
+  EXPECT_NE(dataset_metadata::String(status["reason"])
+                .find("unsupported.invalid"),
+            std::string::npos);
+}
+
+TEST_F(LivoExporterTest, AsyncSetupFailurePreservesFrontendDiagnostics) {
+  options_.async_products = options_.images = true;
+  fs::create_directories(options_.directory);
+  std::ofstream(options_.directory / "image") << "blocking file";
+  LivoExporter writer(options_);
+  writer.Write(Result(), Colors());
+  writer.Finish();
+  EXPECT_EQ(ReadRows(options_.directory / "mat_out.txt").size(), 1u);
+  const auto status =
+      dataset_metadata::ReadYaml(options_.directory / "product_export.yml");
+  EXPECT_EQ(dataset_metadata::String(status["status"]), "incomplete");
+  EXPECT_NE(dataset_metadata::String(status["reason"]).find("image_poses.txt"),
+            std::string::npos);
+}
+
+TEST_F(LivoExporterTest, AsyncRejectsProductsLargerThanTheBudget) {
+  options_.async_products = options_.images = true;
+  options_.max_pending_product_mib = 1;
+  LivoExporter writer(options_);
+  auto result = Result(UpdateKind::kVisual);
+  result.color_image = cv::Mat(1024, 1024, CV_8UC3, cv::Scalar(1, 2, 3));
+  writer.Write(result, Colors());
+  writer.Finish();
+  EXPECT_FALSE(fs::exists(options_.directory / "image/100.250000.png"));
+  EXPECT_EQ(ReadRows(options_.directory / "mat_out.txt").size(), 1u);
+  const auto status =
+      dataset_metadata::ReadYaml(options_.directory / "product_export.yml");
+  EXPECT_EQ(dataset_metadata::String(status["status"]), "incomplete");
+  EXPECT_EQ(dataset_metadata::Id(status["submitted_jobs"]), 0u);
+  EXPECT_EQ(dataset_metadata::Id(status["peak_pending_bytes"]), 0u);
+}
+
+TEST_F(LivoExporterTest, AsyncPcdFinishFailureIsReportedAsIncomplete) {
+  options_.async_products = options_.pcd = true;
+  options_.colmap = true;
+  LivoExporter writer(options_);
+  writer.Write(Result(), Colors());
+  fs::create_directory(options_.directory / "pcd/all_raw_points.pcd");
+  writer.Finish();
+  EXPECT_EQ(ReadRows(options_.directory / "mat_out.txt").size(), 1u);
+  EXPECT_NE(ReadFile(options_.directory / "Colmap/sparse/0/images.txt")
+                .find("# Image list"),
+            std::string::npos);
+  const auto status =
+      dataset_metadata::ReadYaml(options_.directory / "product_export.yml");
+  EXPECT_EQ(dataset_metadata::String(status["status"]), "incomplete");
+  EXPECT_EQ(dataset_metadata::Id(status["written_jobs"]), 1u);
+  EXPECT_NE(dataset_metadata::String(status["reason"])
+                .find("all_raw_points.pcd"),
+            std::string::npos);
+}
+
+TEST_F(LivoExporterTest, AsyncBudgetIncludesTheJobBlockedOnDisk) {
+#ifdef __linux__
+  const auto check = [&] {
+    options_.async_products = options_.images = options_.pcd = true;
+    options_.mode = FrontendMode::kLidarInertialVisual;
+    options_.max_pending_product_mib = 2;
+    LivoExporter writer(options_);
+    auto result = Result(UpdateKind::kVisual);
+    result.color_image = cv::Mat(512, 512, CV_8UC3);
+    cv::RNG random(461);
+    random.fill(result.color_image, cv::RNG::UNIFORM, 0, 256);
+    std::vector<unsigned char> encoded;
+    ASSERT_TRUE(cv::imencode(".png", result.color_image, encoded));
+    const auto fifo = options_.directory / "image/100.250000.png";
+    ASSERT_EQ(mkfifo(fifo.c_str(), 0600), 0);
+    const int reader = open(fifo.c_str(), O_RDONLY | O_NONBLOCK);
+    ASSERT_GE(reader, 0);
+    ASSERT_EQ(fcntl(reader, F_SETPIPE_SZ, 4096), 4096);
+    ASSERT_GT(encoded.size(), 4096u);
+
+    // Observe the worker mid-write, while it is waiting for the reader.
+    const auto colors = Colors();
+    writer.Write(result, colors);
+    pollfd pipe{reader, POLLIN, 0};
+    EXPECT_EQ(poll(&pipe, 1, 5000), 1);
+    EXPECT_NE(pipe.revents & POLLIN, 0);
+    result.timestamp = 100.5;
+    cv::Mat debug(2, 3, CV_8UC1, cv::Scalar(42));
+    result.debug_images.push_back({"queued.png", debug});
+    writer.Write(result, colors);
+    const cv::Mat original = result.color_image.clone();
+    result.color_image.setTo(0);
+    debug.setTo(0);
+    colors->points[0].x = 7;
+    result.timestamp = 100.75;
+    writer.Write(result, colors);
+    EXPECT_EQ(fcntl(reader, F_SETFL, 0), 0);
+    std::vector<unsigned char> received(encoded.size());
+    std::size_t received_bytes = 0;
+    while (received_bytes < received.size()) {
+      const auto count = read(reader, received.data() + received_bytes,
+                              received.size() - received_bytes);
+      if (count <= 0) break;
+      received_bytes += count;
+    }
+    writer.Finish();
+    EXPECT_EQ(close(reader), 0);
+    EXPECT_EQ(received, encoded);
+
+    const auto image =
+        cv::imread((options_.directory / "image/100.500000.png").string());
+    ASSERT_FALSE(image.empty());
+    EXPECT_EQ(cv::norm(image, original, cv::NORM_INF), 0);
+    const auto saved_debug = cv::imread(
+        (options_.directory / "ref_cur_combine/queued.png").string(),
+        cv::IMREAD_GRAYSCALE);
+    ASSERT_FALSE(saved_debug.empty());
+    EXPECT_EQ(saved_debug.at<unsigned char>(0, 0), 42);
+    ColoredCloud saved_cloud;
+    const auto cloud_path = options_.directory / "pcd/all_raw_points.pcd";
+    ASSERT_EQ(pcl::io::loadPCDFile(cloud_path.string(), saved_cloud), 0);
+    ASSERT_EQ(saved_cloud.size(), 2u);
+    EXPECT_FLOAT_EQ(saved_cloud[0].x, 1);
+    EXPECT_FLOAT_EQ(saved_cloud[1].x, 1);
+    EXPECT_FALSE(fs::exists(options_.directory / "image/100.750000.png"));
+    const auto poses = ReadRows(options_.directory / "image/image_poses.txt");
+    EXPECT_EQ(poses.size(), 2u);
+    EXPECT_EQ(ReadRows(options_.directory / "mat_out.txt").size(), 3u);
+    const auto status =
+        dataset_metadata::ReadYaml(options_.directory / "product_export.yml");
+    EXPECT_EQ(dataset_metadata::String(status["status"]), "incomplete");
+    EXPECT_EQ(dataset_metadata::Id(status["submitted_jobs"]), 2u);
+    EXPECT_EQ(dataset_metadata::Id(status["written_jobs"]), 2u);
+    const auto peak = dataset_metadata::Id(status["peak_pending_bytes"]);
+    EXPECT_GE(peak, 2u * 512 * 512 * 3);
+    EXPECT_LE(peak, 2u * 1024 * 1024);
+  };
+  // Re-exec so the child starts with fresh OpenCV and C++ runtime locks.
+  testing::FLAGS_gtest_death_test_style = "threadsafe";
+  ASSERT_EXIT(
+      {
+        alarm(10);
+        check();
+        fs::remove_all(root_);
+        _exit(HasFailure() ? 1 : 0);
+      },
+      testing::ExitedWithCode(0), "");
+#else
+  GTEST_SKIP() << "Requires a Linux FIFO";
+#endif
 }
 
 TEST_F(LivoExporterTest, ReportsPngCloseFailureAndKeepsTheWriterFailed) {

@@ -141,6 +141,7 @@ SystemOptions PrepareSystemOptions(SystemOptions options) {
   ValidateCloudColorizerOptions(options.colorizer);
   options.exporter.mode = options.colorizer.mode = mode;
   options.exporter.calibration = front.calibration;
+  options.exporter.stage_timing = options.stage_timing;
   options.colorizer.camera = front.calibration.camera;
   ValidateExportOptions(options.exporter);
   return options;

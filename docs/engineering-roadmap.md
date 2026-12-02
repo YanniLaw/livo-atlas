@@ -256,7 +256,19 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 | `synchronization` | 准备本次就绪的测量。 |
 | `frontend_process` | 调用估计器处理测量。 |
 | `cloud_colorization` | 累积待着色点及将点投影到图像取色。 |
-| `frontend_export` | 本次同步导出，包括诊断、轨迹和已启用的图像或点云写入。 |
+| `frontend_export` | 前端提交导出的耗时，含诊断和轨迹写入。异步模式计入产品快照的复制与入队，同步模式计入产品写入。 |
+| `export_colmap`、`export_pcd`、`export_image`、`export_debug_images` | 各类产品的生成与写入耗时。异步模式在导出线程上采样。 |
+| `export_pcd_finish` | 退出时生成和写入累计点云的耗时。 |
 | `frontend_update_total` | 从开始同步到结果回调返回，含关键帧准备和入队。传感器入队等待和前置的位姿图交付各自有独立指标。 |
 
 [计时与预算实施记录](superpowers/plans/2026-12-03-frontend-output-budget.md)
+
+## 异步产品导出
+
+`config/backend.yaml` 默认启用 `output.async_products`。导出线程依次写入图像、PCD、COLMAP 和调试图像。估计日志和 TUM 轨迹在前端同步写入。直接构造 C++ `ExportOptions` 或使用省略该键的配置时，采用同步模式。
+
+`output.max_pending_product_mib` 默认是 64，含队列中和正在写入的任务。这个预算按快照的数据和元数据字节估算。PNG 编码的临时空间与 `pcd_save.interval: -1` 的累计点云单独占用内存。长时间采集时可用正数 `pcd_save.interval` 分段写入点云。
+
+异步导出的 `product_export.yml` 在启动时标记为 `running`，正常排空后标记为 `complete`。预算吃满时已接收的任务会继续写完，导出标记为 `incomplete`。产品写盘失败时停止产品写入，状态记录首个失败原因和任务统计。估计日志、轨迹及位姿图归档可继续完成。
+
+[异步导出实施与验证记录](superpowers/plans/2026-12-03-async-product-export.md)

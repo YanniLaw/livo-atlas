@@ -4,6 +4,12 @@ ros:
 diagnostics:
   stage_timing: false
 
+output:
+  # Export images, PCD and COLMAP on a dedicated writer.
+  async_products: true
+  # Includes the product being written. Excludes the accumulated PCD map.
+  max_pending_product_mib: 64
+
 sensor_buffer:
   # Apply each count limit separately at the ROS handoff and synchronization.
   max_lidar_scans: 64
