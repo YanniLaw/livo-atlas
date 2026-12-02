@@ -62,7 +62,7 @@
 |---|---|
 | `SessionOptions` / `runtime/options.h` | `SystemOptions` / `core/system_options.h` |
 | `MappingOptions` / `runtime/mapping_options.*` | `LivoConfig` / `core/livo_config.*`；完整应用配置，包含系统配置与接入设置 |
-| `NodeParameters` / `ros*/parameters.*` | `NodeOptions` / `ros*/node_options.*` |
+| `NodeParameters`、`NodeOptions` | `LivoConfig`，ROS 参数入口为 `ros1/livo_config.h` 和 `ros2/livo_config.h` |
 | `PreprocessOptions` | `LidarPreprocessorOptions` |
 | `ResultWriter` / `io/result_writer.*` | `LivoExporter` / `io/livo_exporter.*`；轨迹、记录、点云、图像与COLMAP文件导出 |
 | `OutputOptions` | `ExportOptions` |

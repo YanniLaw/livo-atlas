@@ -16,9 +16,10 @@
 
 #include "core/fixtures.h"
 #include "livo_atlas/app/livo_node.h"
+#include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/ros2/livo_config.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
-#include "livo_atlas/ros2/node_options.h"
 #include "livo_atlas/ros_common/input_diagnostics.h"
 #include "ros2/fixtures.h"
 #include "ros2/global_output_test_support.h"
@@ -32,10 +33,10 @@ TEST(Ros2NodeTest, ReportsStartupBufferOverflow) {
           .string());
   rclcpp::Node node("startup_report",
                     rclcpp::NodeOptions().parameter_overrides(params));
-  auto config = ReadNodeOptions(node);
-  config.livo.system.frontend.imu.enabled = true;
-  LivoSystem session(config.livo.system);
-  ros_detail::InputDiagnostics diagnostics(config.livo.system.stage_timing);
+  auto config = ReadLivoConfig(node);
+  config.system.frontend.imu.enabled = true;
+  LivoSystem session(config.system);
+  ros_detail::InputDiagnostics diagnostics(config.system.stage_timing);
   const cv::Mat image(1, 1, CV_8UC3, cv::Scalar(1, 2, 3));
   for (int i = 0; i < 2001; ++i)
     ASSERT_TRUE(session.AddImu(
@@ -63,8 +64,8 @@ TEST(Ros2NodeTest,
           .string());
   rclcpp::Node node("output_poll",
                     rclcpp::NodeOptions().parameter_overrides(params));
-  const auto config = ReadNodeOptions(node);
-  LivoSystem system(config.livo.system);
+  const auto config = ReadLivoConfig(node);
+  LivoSystem system(config.system);
   ros_detail::ProcessingEvents events;
   int calls = 0;
   ros_detail::ProcessingCallbacks callbacks;
@@ -85,8 +86,8 @@ TEST(Ros2NodeTest, BackgroundOutputFailureShutsDownItsContext) {
   context->init(0, nullptr, init_options);
   auto node = std::make_shared<rclcpp::Node>(
       "output_poll_failure", rclcpp::NodeOptions().context(context));
-  NodeOptions parameters;
-  parameters.livo.system = test::Options(FrontendMode::kLidarOnly);
+  LivoConfig parameters;
+  parameters.system = test::Options(FrontendMode::kLidarOnly);
   app::LivoNode adapter(node, parameters);
   auto& system = ros_test::LivoNodeAccess::System(adapter);
   int calls = 0;
@@ -124,12 +125,12 @@ TEST(Ros2NodeTest, UsesFixedSensorQosWithLegacyParameterOverrides) {
   params.emplace_back("publish.path.max_poses", 3);
   auto node = std::make_shared<rclcpp::Node>(
       "sensor_qos", rclcpp::NodeOptions().parameter_overrides(params));
-  const auto options = ReadNodeOptions(*node);
+  const auto options = ReadLivoConfig(*node);
   app::LivoNode mapper(node, options);
   const std::pair<std::string, std::size_t> expected_depths[] = {
-      {options.livo.lidar_topic, 100},
-      {options.livo.imu_topic, 2000},
-      {options.livo.image_topic, 20}};
+      {options.lidar_topic, 100},
+      {options.imu_topic, 2000},
+      {options.image_topic, 20}};
   for (const auto& expected : expected_depths) {
     const auto& topic = expected.first;
     SCOPED_TRACE(topic);
@@ -166,7 +167,7 @@ TEST(Ros2NodeTest, ActualDdsPublishesLidarPoseCloudAndTransform) {
   params.emplace_back("preprocess.point_filter_num", 1);
   auto node = std::make_shared<rclcpp::Node>(
       "laserMapping", rclcpp::NodeOptions().parameter_overrides(params));
-  const auto config = ReadNodeOptions(*node);
+  const auto config = ReadLivoConfig(*node);
   app::LivoNode mapper(node, config);
   auto& session = ros_test::LivoNodeAccess::System(mapper);
   ros_test::ProcessingThread owner(mapper, /*use_steady_imu_clock=*/true);
@@ -258,7 +259,7 @@ TEST(Ros2NodeTest, PublishesFromTheOwnedSystem) {
   params.emplace_back("preprocess.point_filter_num", 1);
   auto node = std::make_shared<rclcpp::Node>(
       "injected_runtime", rclcpp::NodeOptions().parameter_overrides(params));
-  const auto config = ReadNodeOptions(*node);
+  const auto config = ReadLivoConfig(*node);
   app::LivoNode adapter(node, config);
   auto& session = ros_test::LivoNodeAccess::System(adapter);
   auto peer = std::make_shared<rclcpp::Node>("injected_peer");
@@ -294,8 +295,8 @@ TEST(Ros2NodeTest, PublishesFromTheOwnedSystem) {
 
 TEST(Ros2NodeTest, DrainsAConversionThatStartedBeforeStop) {
   auto node = std::make_shared<rclcpp::Node>("conversion_at_stop");
-  NodeOptions parameters;
-  parameters.livo.system = test::Options(FrontendMode::kLidarOnly);
+  LivoConfig parameters;
+  parameters.system = test::Options(FrontendMode::kLidarOnly);
   app::LivoNode adapter(node, parameters);
   auto& system = ros_test::LivoNodeAccess::System(adapter);
   auto& diagnostics = ros_test::LivoNodeAccess::Diagnostics(adapter);
@@ -336,14 +337,14 @@ namespace {
 class GlobalNodeTest : public GlobalOutputTest {
  protected:
   void OpenNode() {
-    NodeOptions parameters;
+    LivoConfig parameters;
     auto options = ::livo_atlas::test::Options(FrontendMode::kLidarOnly);
     options.keyframes.enabled = options.submaps.enabled = true;
     options.keyframes.time_threshold = 0;
     options.submap_mode = SubmapMode::kOnline;
     directory_ = options.exporter.directory;
-    parameters.livo.system = PrepareSystemOptions(options);
-    parameters.livo.global_output = {true, true, "map"};
+    parameters.system = PrepareSystemOptions(options);
+    parameters.global_output = {true, true, "map"};
     mapper_ = std::make_unique<app::LivoNode>(node_, parameters);
     system_ = &ros_test::LivoNodeAccess::System(*mapper_);
     ASSERT_TRUE(Wait([&] {

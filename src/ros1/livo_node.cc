@@ -58,31 +58,30 @@ ros::Subscriber SubscribeSensor(ros::NodeHandle& node, const std::string& topic,
 
 void LivoNode::SubscribeSensors() {
   auto& node = *ros_node_;
-  const auto& config = options_.livo;
-  const auto& options = config.system;
+  const auto& options = config_.system;
   transport_.emplace(node);
-  publisher_.emplace(options.frontend_mode(), config.image_queue_size,
-                     config.global_output, options.stage_timing);
+  publisher_.emplace(options.frontend_mode(), config_.image_queue_size,
+                     config_.global_output, options.stage_timing);
   publisher_->Initialize(node, *transport_);
   if (options.lidar_enabled) {
     if (options.preprocess.lidar_type == kLivox) {
       lidar_ = SubscribeSensor<livox_ros_driver::CustomMsg, LidarScan>(
-          node, config.lidar_topic, ros_detail::kLidarQueueDepth, system_,
+          node, config_.lidar_topic, ros_detail::kLidarQueueDepth, system_,
           diagnostics_, Sensor::kLidar, ConvertLivox);
     } else {
       lidar_ = SubscribeSensor<sensor_msgs::PointCloud2, LidarScan>(
-          node, config.lidar_topic, ros_detail::kLidarQueueDepth, system_,
+          node, config_.lidar_topic, ros_detail::kLidarQueueDepth, system_,
           diagnostics_, Sensor::kLidar,
           [type = options.preprocess.lidar_type,
-           offset = config.lidar_time_offset](const auto& message,
-                                              LidarScan* scan) {
+           offset = config_.lidar_time_offset](const auto& message,
+                                               LidarScan* scan) {
             return ConvertPointCloud(message, type, offset, scan);
           });
     }
   }
   if (options.frontend.imu.enabled) {
     imu_ = SubscribeSensor<sensor_msgs::Imu, Imu>(
-        node, config.imu_topic, ros_detail::kImuQueueDepth, system_,
+        node, config_.imu_topic, ros_detail::kImuQueueDepth, system_,
         diagnostics_, Sensor::kImu, [](const auto& message, Imu* imu) {
           *imu = ConvertImu(message);
           return std::string{};
@@ -90,10 +89,10 @@ void LivoNode::SubscribeSensors() {
   }
   if (options.image_enabled) {
     image_ = SubscribeSensor<sensor_msgs::Image, TimedImage>(
-        node, config.image_topic, ros_detail::kImageQueueDepth, system_,
+        node, config_.image_topic, ros_detail::kImageQueueDepth, system_,
         diagnostics_, Sensor::kImage,
-        [offset = config.image_time_offset](const auto& message,
-                                            TimedImage* image) {
+        [offset = config_.image_time_offset](const auto& message,
+                                             TimedImage* image) {
           return ConvertImage(message, offset, image);
         });
   }

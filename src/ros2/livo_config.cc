@@ -1,4 +1,4 @@
-#include "livo_atlas/ros2/node_options.h"
+#include "livo_atlas/ros2/livo_config.h"
 
 #include <cmath>
 #include <cstdint>
@@ -89,14 +89,13 @@ class RosParameterReader final : public ParameterReader {
 };
 }  // namespace
 
-NodeOptions ReadNodeOptions(rclcpp::Node& node) {
+LivoConfig ReadLivoConfig(rclcpp::Node& node) {
   RosParameterReader reader(node);
-  NodeOptions result;
-  result.livo = LoadLivoConfig(reader);
-  for (const auto& topic : {result.livo.lidar_topic, result.livo.imu_topic,
-                            result.livo.image_topic})
+  auto config = LoadLivoConfig(reader);
+  for (const auto& topic :
+       {config.lidar_topic, config.imu_topic, config.image_topic})
     node.get_node_topics_interface()->resolve_topic_name(topic);
-  return result;
+  return config;
 }
 
 }  // namespace livo_atlas::ros2

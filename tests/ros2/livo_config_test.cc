@@ -1,4 +1,4 @@
-#include "livo_atlas/ros2/node_options.h"
+#include "livo_atlas/ros2/livo_config.h"
 
 #include <gtest/gtest.h>
 
@@ -23,7 +23,7 @@ void ConstructNode(const std::vector<rclcpp::Parameter>& parameters) {
   auto node = std::make_shared<rclcpp::Node>(
       "parameter_constructor",
       rclcpp::NodeOptions().parameter_overrides(parameters));
-  app::LivoNode adapter(node, ReadNodeOptions(*node));
+  app::LivoNode adapter(node, ReadLivoConfig(*node));
 }
 }  // namespace
 
@@ -49,7 +49,7 @@ TEST(Ros2ParametersTest, RejectsWrongScalarAndArrayTypesBeforeOpeningFiles) {
     params.push_back(invalid);
     rclcpp::Node node("wrong_types",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
     EXPECT_FALSE(std::filesystem::exists(directory));
   }
 }
@@ -62,21 +62,21 @@ TEST(Ros2ParametersTest, AcceptsMixedNumericCalibrationAndDeclaresReadOnly) {
   auto options = rclcpp::NodeOptions().parameter_overrides(params);
   options.arguments({"--ros-args", "-r", "/parameter_test/imu:=/review/imu"});
   rclcpp::Node node("parameter_test", options);
-  const auto config = ReadNodeOptions(node);
-  EXPECT_FALSE(config.livo.system.keyframes.enabled);
-  EXPECT_FALSE(config.livo.system.submaps.enabled);
-  EXPECT_EQ(config.livo.system.submaps.max_keyframes, 20);
-  EXPECT_EQ(config.livo.image_queue_size, 1);
-  EXPECT_EQ(config.livo.system.frontend.calibration.camera.model, "Pinhole");
-  EXPECT_TRUE(config.livo.system.frontend.imu.enabled);
-  const auto& imu = config.livo.system.frontend.imu;
+  const auto config = ReadLivoConfig(node);
+  EXPECT_FALSE(config.system.keyframes.enabled);
+  EXPECT_FALSE(config.system.submaps.enabled);
+  EXPECT_EQ(config.system.submaps.max_keyframes, 20);
+  EXPECT_EQ(config.image_queue_size, 1);
+  EXPECT_EQ(config.system.frontend.calibration.camera.model, "Pinhole");
+  EXPECT_TRUE(config.system.frontend.imu.enabled);
+  const auto& imu = config.system.frontend.imu;
   EXPECT_DOUBLE_EQ(imu.accelerometer_bias_covariance, 0.0001);
   EXPECT_DOUBLE_EQ(imu.gyroscope_bias_covariance, 0.0001);
-  EXPECT_FALSE(config.livo.system.stage_timing);
-  EXPECT_EQ(node.get_node_topics_interface()->resolve_topic_name(
-                config.livo.imu_topic),
-            "/review/imu");
-  EXPECT_DOUBLE_EQ(config.livo.system.frontend.calibration.camera.fx, 200);
+  EXPECT_FALSE(config.system.stage_timing);
+  EXPECT_EQ(
+      node.get_node_topics_interface()->resolve_topic_name(config.imu_topic),
+      "/review/imu");
+  EXPECT_DOUBLE_EQ(config.system.frontend.calibration.camera.fx, 200);
   ASSERT_TRUE(node.has_parameter("cam_fx"));
   EXPECT_TRUE(node.describe_parameter("cam_fx").read_only);
   EXPECT_FALSE(
@@ -89,11 +89,11 @@ TEST(Ros2ParametersTest, StartupBufferParameterCanRestoreLegacyBehavior) {
           .string());
   rclcpp::Node defaults("startup_defaults",
                         rclcpp::NodeOptions().parameter_overrides(params));
-  EXPECT_TRUE(ReadNodeOptions(defaults).livo.system.buffer_before_first_lidar);
+  EXPECT_TRUE(ReadLivoConfig(defaults).system.buffer_before_first_lidar);
   params.emplace_back("common.buffer_before_first_lidar", false);
   rclcpp::Node legacy("startup_legacy",
                       rclcpp::NodeOptions().parameter_overrides(params));
-  EXPECT_FALSE(ReadNodeOptions(legacy).livo.system.buffer_before_first_lidar);
+  EXPECT_FALSE(ReadLivoConfig(legacy).system.buffer_before_first_lidar);
   EXPECT_TRUE(
       legacy.describe_parameter("common.buffer_before_first_lidar").read_only);
 }
@@ -108,7 +108,7 @@ TEST(Ros2ParametersTest, RejectsUnsupportedSensorModes) {
     params.push_back(parameter);
     rclcpp::Node node("unsupported_sensor_mode",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
     EXPECT_FALSE(std::filesystem::exists(directory));
   }
 }
@@ -163,17 +163,16 @@ TEST(Ros2ParametersTest, ReadsFrontendOpenmpBudget) {
   rclcpp::Node defaults("default_frontend_budget",
                         rclcpp::NodeOptions().parameter_overrides(
                             test::Parameters(directory.string())));
-  EXPECT_EQ(ReadNodeOptions(defaults).livo.system.frontend.openmp_threads, 2);
+  EXPECT_EQ(ReadLivoConfig(defaults).system.frontend.openmp_threads, 2);
   for (const int threads : {1, 2, 4, 0, -1}) {
     auto parameters = test::Parameters(directory.string());
     parameters.emplace_back("frontend.openmp_threads", threads);
     rclcpp::Node node("frontend_budget",
                       rclcpp::NodeOptions().parameter_overrides(parameters));
     if (threads <= 0) {
-      EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+      EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
     } else {
-      EXPECT_EQ(ReadNodeOptions(node).livo.system.frontend.openmp_threads,
-                threads);
+      EXPECT_EQ(ReadLivoConfig(node).system.frontend.openmp_threads, threads);
     }
     EXPECT_FALSE(std::filesystem::exists(directory));
   }
@@ -187,17 +186,16 @@ TEST(Ros2ParametersTest, ReadsBackgroundThreadBudgetWithoutLoopClosure) {
   rclcpp::Node defaults("default_thread_budget",
                         rclcpp::NodeOptions().parameter_overrides(
                             test::Parameters(directory.string())));
-  EXPECT_EQ(ReadNodeOptions(defaults).livo.system.num_background_threads, 4);
+  EXPECT_EQ(ReadLivoConfig(defaults).system.num_background_threads, 4);
   for (const int threads : {1, 4, 6, 0, -1}) {
     auto parameters = test::Parameters(directory.string());
     parameters.emplace_back("pose_graph.num_background_threads", threads);
     rclcpp::Node node("thread_budget",
                       rclcpp::NodeOptions().parameter_overrides(parameters));
     if (threads <= 0) {
-      EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+      EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
     } else {
-      EXPECT_EQ(ReadNodeOptions(node).livo.system.num_background_threads,
-                threads);
+      EXPECT_EQ(ReadLivoConfig(node).system.num_background_threads, threads);
     }
     EXPECT_FALSE(std::filesystem::exists(directory));
   }
@@ -230,9 +228,9 @@ TEST(Ros2ParametersTest, ReadsLoopOptionsAndChecksRequiredOnlineStorage) {
     rclcpp::Node node("c2b_loop_parameters",
                       rclcpp::NodeOptions().parameter_overrides(params));
     if (variant == 1 || variant >= 3) {
-      EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+      EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
     } else {
-      const auto config = ReadNodeOptions(node).livo;
+      const auto config = ReadLivoConfig(node);
       EXPECT_EQ(config.system.loop_closure.has_value(), variant == 2);
       EXPECT_EQ(config.system.max_pending_keyframes, 4u);
       if (config.system.loop_closure) {
@@ -345,18 +343,18 @@ TEST(Ros2ParametersTest, SharedSchemaAppliesDefaultsAndOrdinaryOverrides) {
   params.emplace_back("scale", .5);
   rclcpp::Node node("shared_parameters_test",
                     rclcpp::NodeOptions().parameter_overrides(params));
-  const auto config = ReadNodeOptions(node);
-  const auto& options = config.livo.system;
+  const auto config = ReadLivoConfig(node);
+  const auto& options = config.system;
   EXPECT_EQ(options.exporter.mode, FrontendMode::kLidarInertial);
   EXPECT_DOUBLE_EQ(options.frontend.imu.accelerometer_covariance, .25);
   EXPECT_DOUBLE_EQ(options.frontend.imu.accelerometer_bias_covariance, 0.0);
   EXPECT_DOUBLE_EQ(options.frontend.imu.gyroscope_bias_covariance, 0.002);
   EXPECT_DOUBLE_EQ(options.imu_time_offset, .03);
-  EXPECT_DOUBLE_EQ(config.livo.image_time_offset, -.01);
+  EXPECT_DOUBLE_EQ(config.image_time_offset, -.01);
   EXPECT_EQ(options.frontend.voxel_map.layer_init_num_,
             (std::vector<int>{3, 6, 9}));
   EXPECT_EQ(options.colorizer.scan_interval, 3);
-  EXPECT_EQ(config.livo.image_queue_size, 32);
+  EXPECT_EQ(config.image_queue_size, 32);
   EXPECT_EQ(options.sensor_buffer.max_lidar_scans, 4);
   EXPECT_EQ(options.sensor_buffer.max_imu_samples, 40);
   EXPECT_EQ(options.sensor_buffer.max_images, 3);
@@ -385,19 +383,18 @@ TEST(Ros2ParametersTest, ReadsOnlineSubmapModeAndValidatesBounds) {
     rclcpp::Node node("online_parameters",
                       rclcpp::NodeOptions().parameter_overrides(params));
     if (std::string(mode) == "keyframe_groups")
-      EXPECT_NO_THROW(ReadNodeOptions(node));
+      EXPECT_NO_THROW(ReadLivoConfig(node));
     else
-      EXPECT_THROW(ReadNodeOptions(node), std::exception);
+      EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   auto params = test::Parameters("/tmp/livo_atlas_online_parameters");
   params.emplace_back("submaps.mode", "online");
   params.emplace_back("submaps.online.translation_threshold", 3.0);
   rclcpp::Node node("online_valid_parameters",
                     rclcpp::NodeOptions().parameter_overrides(params));
-  const auto config = ReadNodeOptions(node);
-  EXPECT_EQ(config.livo.system.submap_mode, SubmapMode::kOnline);
-  EXPECT_DOUBLE_EQ(config.livo.system.online_submaps.translation_threshold,
-                   3.0);
+  const auto config = ReadLivoConfig(node);
+  EXPECT_EQ(config.system.submap_mode, SubmapMode::kOnline);
+  EXPECT_DOUBLE_EQ(config.system.online_submaps.translation_threshold, 3.0);
 }
 
 TEST(Ros2ParametersTest, ReadsGeometryOptionsAndRejectsInvalidBounds) {
@@ -415,7 +412,7 @@ TEST(Ros2ParametersTest, ReadsGeometryOptionsAndRejectsInvalidBounds) {
   params.emplace_back("submaps.geometry.max_resident_submaps", 4);
   rclcpp::Node valid("geometry_valid",
                      rclcpp::NodeOptions().parameter_overrides(params));
-  const auto options = ReadNodeOptions(valid).livo.system.geometry;
+  const auto options = ReadLivoConfig(valid).system.geometry;
   EXPECT_TRUE(options.enabled);
   EXPECT_DOUBLE_EQ(options.voxel_size, 0.3);
   EXPECT_EQ(options.min_points_per_voxel, 8);
@@ -427,7 +424,7 @@ TEST(Ros2ParametersTest, ReadsGeometryOptionsAndRejectsInvalidBounds) {
   params.back() = rclcpp::Parameter("submaps.geometry.max_resident_submaps", 1);
   rclcpp::Node invalid("geometry_invalid",
                        rclcpp::NodeOptions().parameter_overrides(params));
-  EXPECT_THROW(ReadNodeOptions(invalid), std::exception);
+  EXPECT_THROW(ReadLivoConfig(invalid), std::exception);
   for (auto& parameter : params) {
     if (parameter.get_name() == "submaps.geometry.enabled") {
       parameter = rclcpp::Parameter("submaps.geometry.enabled", false);
@@ -435,7 +432,7 @@ TEST(Ros2ParametersTest, ReadsGeometryOptionsAndRejectsInvalidBounds) {
   }
   rclcpp::Node disabled("geometry_disabled",
                         rclcpp::NodeOptions().parameter_overrides(params));
-  EXPECT_NO_THROW(ReadNodeOptions(disabled));
+  EXPECT_NO_THROW(ReadLivoConfig(disabled));
 }
 }  // namespace livo_atlas::ros2
 
@@ -450,13 +447,13 @@ TEST(Ros2ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
   {
     rclcpp::Node node("global_defaults",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_FALSE(ReadNodeOptions(node).livo.global_output.enabled);
+    EXPECT_FALSE(ReadLivoConfig(node).global_output.enabled);
   }
   params.emplace_back("global_output.enabled", true);
   {
     rclcpp::Node node("global_missing_storage",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
     EXPECT_FALSE(std::filesystem::exists(directory));
   }
   std::filesystem::create_directories(directory);
@@ -471,7 +468,7 @@ TEST(Ros2ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
   {
     rclcpp::Node node("global_config",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    const auto config = ReadNodeOptions(node).livo;
+    const auto config = ReadLivoConfig(node);
     EXPECT_TRUE(config.global_output.enabled);
     EXPECT_FALSE(config.global_output.publish_tf);
     EXPECT_EQ(config.global_output.map_frame, "atlas/map_2");
@@ -488,7 +485,7 @@ TEST(Ros2ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
       if (p.get_name() == invalid.get_name()) p = invalid;
     rclcpp::Node node("global_invalid",
                       rclcpp::NodeOptions().parameter_overrides(bad));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
     std::ifstream input(sentinel);
     EXPECT_EQ(std::string(std::istreambuf_iterator<char>(input), {}),
               "keep global output");
@@ -507,13 +504,13 @@ TEST(Ros2ParametersTest, GaussianPublicationUsesStrictSharedSchema) {
   {
     rclcpp::Node node("publication_boolean",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() = rclcpp::Parameter("gaussian.publish_preview", true);
   {
     rclcpp::Node node("publication_dependency",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.enabled", true);
   params.emplace_back("gaussian.socket_path", "/tmp/gaussian-publication.sock");
@@ -528,17 +525,16 @@ TEST(Ros2ParametersTest, GaussianPublicationUsesStrictSharedSchema) {
   {
     rclcpp::Node node("publication_frame_type",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() =
       rclcpp::Parameter("gaussian.preview_frame_id", "atlas/gaussian_optical");
   rclcpp::Node node("publication_valid",
                     rclcpp::NodeOptions().parameter_overrides(params));
-  const auto config = ReadNodeOptions(node);
-  EXPECT_TRUE(config.livo.gaussian_output.enabled);
-  EXPECT_EQ(config.livo.gaussian_output.optical_frame,
-            "atlas/gaussian_optical");
-  EXPECT_EQ(config.livo.gaussian_output.minimum_interval.count(), 321);
+  const auto config = ReadLivoConfig(node);
+  EXPECT_TRUE(config.gaussian_output.enabled);
+  EXPECT_EQ(config.gaussian_output.optical_frame, "atlas/gaussian_optical");
+  EXPECT_EQ(config.gaussian_output.minimum_interval.count(), 321);
   EXPECT_FALSE(std::filesystem::exists(directory));
 }
 
@@ -553,13 +549,13 @@ TEST(Ros2ParametersTest, HoldoutSplitUsesSharedYamlParameters) {
   {
     rclcpp::Node node("holdout_type",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() = rclcpp::Parameter("gaussian.evaluation.enabled", true);
   {
     rclcpp::Node node("holdout_requires_persistence",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.enabled", true);
   params.emplace_back("gaussian.persist_submaps", true);
@@ -574,14 +570,14 @@ TEST(Ros2ParametersTest, HoldoutSplitUsesSharedYamlParameters) {
   {
     rclcpp::Node missing("holdout_requires_render",
                          rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(missing), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(missing), std::invalid_argument);
   }
   params.emplace_back("gaussian.joint_render_enabled", true);
   params.emplace_back("gaussian.evaluation.max_output_mib", 128);
   params.emplace_back("gaussian.evaluation.min_free_disk_mib", 64);
   rclcpp::Node node("holdout_shared",
                     rclcpp::NodeOptions().parameter_overrides(params));
-  const auto config = ReadNodeOptions(node).livo.gaussian;
+  const auto config = ReadLivoConfig(node).gaussian;
   EXPECT_TRUE(config.evaluation_enabled);
   EXPECT_TRUE(config.online_evaluation_enabled);
   EXPECT_EQ(config.evaluation_max_output_mib, 128);
@@ -601,13 +597,13 @@ TEST(Ros2ParametersTest, GaussianJointRenderUsesStrictSharedSchema) {
   {
     rclcpp::Node node("final_boolean",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() = rclcpp::Parameter("gaussian.joint_render_enabled", true);
   {
     rclcpp::Node node("final_disabled",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.enabled", true);
   params.emplace_back("gaussian.socket_path", "/tmp/gaussian-test.sock");
@@ -618,13 +614,13 @@ TEST(Ros2ParametersTest, GaussianJointRenderUsesStrictSharedSchema) {
   {
     rclcpp::Node node("final_persistence",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.persist_submaps", true);
   {
     rclcpp::Node node("final_default",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_EQ(ReadNodeOptions(node).livo.gaussian.joint_render_interval.count(),
+    EXPECT_EQ(ReadLivoConfig(node).gaussian.joint_render_interval.count(),
               1000);
   }
   params.emplace_back("gaussian.joint_render_interval_ms", 0);
@@ -633,7 +629,7 @@ TEST(Ros2ParametersTest, GaussianJointRenderUsesStrictSharedSchema) {
         rclcpp::Parameter("gaussian.joint_render_interval_ms", invalid);
     rclcpp::Node node("final_budget",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   for (const auto& invalid :
        {rclcpp::Parameter("gaussian.joint_render_interval_ms", 1.5),
@@ -641,14 +637,14 @@ TEST(Ros2ParametersTest, GaussianJointRenderUsesStrictSharedSchema) {
     params.back() = invalid;
     rclcpp::Node node("final_type",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   for (const auto valid : {100, 1000, 60000}) {
     params.back() =
         rclcpp::Parameter("gaussian.joint_render_interval_ms", valid);
     rclcpp::Node node("final_valid",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    const auto options = ReadNodeOptions(node).livo.gaussian;
+    const auto options = ReadLivoConfig(node).gaussian;
     EXPECT_TRUE(options.joint_render_enabled);
     EXPECT_EQ(options.joint_render_interval.count(), valid);
   }
@@ -666,13 +662,13 @@ TEST(Ros2ParametersTest, GaussianSpatialPolicyUsesStrictSharedSchema) {
   {
     rclcpp::Node node("spatial_type",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() = rclcpp::Parameter("gaussian.joint_render_policy", "spatial");
   {
     rclcpp::Node node("spatial_dependencies",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.enabled", true);
   params.emplace_back("gaussian.socket_path", "/tmp/spatial-test.sock");
@@ -685,7 +681,7 @@ TEST(Ros2ParametersTest, GaussianSpatialPolicyUsesStrictSharedSchema) {
   {
     rclcpp::Node node("spatial_valid",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_EQ(ReadNodeOptions(node).livo.gaussian.joint_render_policy,
+    EXPECT_EQ(ReadLivoConfig(node).gaussian.joint_render_policy,
               GaussianRenderPolicy::kSpatial);
   }
   for (auto& parameter : params)
@@ -694,7 +690,7 @@ TEST(Ros2ParametersTest, GaussianSpatialPolicyUsesStrictSharedSchema) {
   {
     rclcpp::Node node("spatial_unknown",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   EXPECT_FALSE(std::filesystem::exists(directory));
 }
@@ -710,13 +706,13 @@ TEST(Ros2ParametersTest, GaussianFinalizationUsesStrictSharedSchema) {
   {
     rclcpp::Node node("final_boolean",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() = rclcpp::Parameter("gaussian.finalize_on_shutdown", true);
   {
     rclcpp::Node node("final_disabled",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.enabled", true);
   params.emplace_back("gaussian.socket_path", "/tmp/gaussian-test.sock");
@@ -727,21 +723,20 @@ TEST(Ros2ParametersTest, GaussianFinalizationUsesStrictSharedSchema) {
   {
     rclcpp::Node node("final_persistence",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.persist_submaps", true);
   {
     rclcpp::Node node("final_default",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_EQ(ReadNodeOptions(node).livo.gaussian.finalize_timeout.count(),
-              60000);
+    EXPECT_EQ(ReadLivoConfig(node).gaussian.finalize_timeout.count(), 60000);
   }
   params.emplace_back("gaussian.finalize_timeout_ms", 0);
   for (const auto invalid : {0, -1, 600001}) {
     params.back() = rclcpp::Parameter("gaussian.finalize_timeout_ms", invalid);
     rclcpp::Node node("final_budget",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   for (const auto& invalid :
        {rclcpp::Parameter("gaussian.finalize_timeout_ms", 1.5),
@@ -749,13 +744,13 @@ TEST(Ros2ParametersTest, GaussianFinalizationUsesStrictSharedSchema) {
     params.back() = invalid;
     rclcpp::Node node("final_type",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   for (const auto valid : {1, 60000, 600000}) {
     params.back() = rclcpp::Parameter("gaussian.finalize_timeout_ms", valid);
     rclcpp::Node node("final_valid",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    const auto options = ReadNodeOptions(node).livo.gaussian;
+    const auto options = ReadLivoConfig(node).gaussian;
     EXPECT_TRUE(options.finalize_on_shutdown);
     EXPECT_EQ(options.finalize_timeout.count(), valid);
   }
@@ -773,13 +768,13 @@ TEST(Ros2ParametersTest, GaussianPersistenceAndTimeoutUseStrictSharedSchema) {
   {
     rclcpp::Node node("gaussian_boolean",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() = rclcpp::Parameter("gaussian.persist_submaps", true);
   {
     rclcpp::Node node("gaussian_dependency",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("gaussian.enabled", true);
   params.emplace_back("gaussian.socket_path", "/tmp/gaussian-test.sock");
@@ -791,19 +786,19 @@ TEST(Ros2ParametersTest, GaussianPersistenceAndTimeoutUseStrictSharedSchema) {
   {
     rclcpp::Node node("gaussian_integer",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   params.back() = rclcpp::Parameter("gaussian.shutdown_timeout_ms", 0);
   {
     rclcpp::Node node("gaussian_positive",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.back() = rclcpp::Parameter("gaussian.shutdown_timeout_ms", 30000);
   {
     rclcpp::Node node("gaussian_persist",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    const auto config = ReadNodeOptions(node).livo.gaussian;
+    const auto config = ReadLivoConfig(node).gaussian;
     EXPECT_TRUE(config.persist_submaps);
     EXPECT_EQ(config.shutdown_timeout.count(), 30000);
   }
@@ -822,13 +817,13 @@ TEST(Ros2ParametersTest, GaussianSchemaValidatesBeforeOpeningOutput) {
   {
     rclcpp::Node node("gaussian_disabled",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_FALSE(ReadNodeOptions(node).livo.gaussian.enabled);
+    EXPECT_FALSE(ReadLivoConfig(node).gaussian.enabled);
   }
   params.emplace_back("gaussian.enabled", true);
   {
     rclcpp::Node node("gaussian_bad_types",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::exception);
+    EXPECT_THROW(ReadLivoConfig(node), std::exception);
   }
   for (auto& parameter : params) {
     if (parameter.get_name() == "gaussian.socket_path")
@@ -841,7 +836,7 @@ TEST(Ros2ParametersTest, GaussianSchemaValidatesBeforeOpeningOutput) {
   {
     rclcpp::Node node("gaussian_missing_storage",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_THROW(ReadNodeOptions(node), std::invalid_argument);
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
   }
   params.emplace_back("keyframes.enabled", true);
   params.emplace_back("submaps.enabled", true);
@@ -849,7 +844,7 @@ TEST(Ros2ParametersTest, GaussianSchemaValidatesBeforeOpeningOutput) {
   {
     rclcpp::Node node("gaussian_valid",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    const auto config = ReadNodeOptions(node).livo;
+    const auto config = ReadLivoConfig(node);
     EXPECT_TRUE(config.gaussian.enabled);
     EXPECT_EQ(config.gaussian.socket_path, "/tmp/gaussian-test.sock");
   }

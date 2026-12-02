@@ -10,12 +10,12 @@
 #include <ros/init.h>
 #include <ros/node_handle.h>
 
-#include "livo_atlas/ros1/node_options.h"
+#include "livo_atlas/ros1/livo_config.h"
 #else
 #include <rclcpp/node.hpp>
 #include <rclcpp/utilities.hpp>
 
-#include "livo_atlas/ros2/node_options.h"
+#include "livo_atlas/ros2/livo_config.h"
 #endif
 
 namespace app = livo_atlas::app;
@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
     const auto ros_node = std::make_shared<rclcpp::Node>("laserMapping");
 #endif
     app::LivoNode node(ros_node,
-                       app::ros_integration::ReadNodeOptions(*ros_node));
+                       app::ros_integration::ReadLivoConfig(*ros_node));
     node.Spin(*shutdown_signal);
     exit_code = node.Finish() ? 0 : 1;
   } catch (const std::exception& error) {

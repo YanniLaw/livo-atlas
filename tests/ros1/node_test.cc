@@ -17,6 +17,7 @@
 #include "core/fixtures.h"
 #include "livo_atlas/app/livo_node.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
 #include "ros1/global_output_test_support.h"
 #include "ros_common/processing_test_support.h"
@@ -42,16 +43,15 @@ void PumpCallbacks() {
   }
 }
 
-NodeOptions Options(int lidar_type) {
-  NodeOptions params;
-  params.livo.system =
-      PrepareSystemOptions(test::Options(FrontendMode::kLidarOnly));
-  params.livo.system.preprocess.lidar_type = lidar_type;
+LivoConfig Options(int lidar_type) {
+  LivoConfig params;
+  params.system = PrepareSystemOptions(test::Options(FrontendMode::kLidarOnly));
+  params.system.preprocess.lidar_type = lidar_type;
   const auto name =
       "/convergence_adapter_" + std::to_string(ros::WallTime::now().toNSec());
-  params.livo.lidar_topic = name + "/lidar";
-  params.livo.imu_topic = name + "/imu";
-  params.livo.image_topic = name + "/image";
+  params.lidar_topic = name + "/lidar";
+  params.imu_topic = name + "/imu";
+  params.image_topic = name + "/image";
   return params;
 }
 
@@ -75,9 +75,9 @@ void VerifyRollbackPipeline(int lidar_type) {
       });
   ros::Publisher publisher = lidar_type == kLivox
                                  ? node.advertise<livox_ros_driver::CustomMsg>(
-                                       parameters.livo.lidar_topic, 10)
+                                       parameters.lidar_topic, 10)
                                  : node.advertise<sensor_msgs::PointCloud2>(
-                                       parameters.livo.lidar_topic, 10);
+                                       parameters.lidar_topic, 10);
   ASSERT_TRUE(WaitFor([&] {
     return publisher.getNumSubscribers() == 1 && odom.getNumPublishers() &&
            cloud.getNumPublishers();
@@ -185,12 +185,11 @@ TEST(Ros1NodeTest, ReportsStartupBufferOverflow) {
 TEST(Ros1NodeTest, SubscriptionHandsOffImuToSystemOwner) {
   ros::NodeHandle node;
   auto parameters = Options(kLivox);
-  auto& options = parameters.livo.system;
+  auto& options = parameters.system;
   options.frontend.imu.enabled = true;
   app::LivoNode adapter(std::make_shared<ros::NodeHandle>(node), parameters);
   auto& system = ros_test::LivoNodeAccess::System(adapter);
-  auto publisher =
-      node.advertise<sensor_msgs::Imu>(parameters.livo.imu_topic, 10);
+  auto publisher = node.advertise<sensor_msgs::Imu>(parameters.imu_topic, 10);
   ASSERT_TRUE(WaitFor([&] { return publisher.getNumSubscribers() == 1; }));
   sensor_msgs::Imu message;
   message.header.stamp.fromSec(100);
@@ -214,13 +213,12 @@ TEST(Ros1NodeTest, SubscriptionHandsOffImuToSystemOwner) {
 TEST(Ros1NodeTest, IngressOverflowFailsTheSession) {
   ros::NodeHandle node;
   auto parameters = Options(kLivox);
-  auto& options = parameters.livo.system;
+  auto& options = parameters.system;
   options.frontend.imu.enabled = true;
   options.sensor_buffer.max_imu_samples = 1;
   app::LivoNode adapter(std::make_shared<ros::NodeHandle>(node), parameters);
   auto& system = ros_test::LivoNodeAccess::System(adapter);
-  auto publisher =
-      node.advertise<sensor_msgs::Imu>(parameters.livo.imu_topic, 10);
+  auto publisher = node.advertise<sensor_msgs::Imu>(parameters.imu_topic, 10);
   ASSERT_TRUE(WaitFor([&] { return publisher.getNumSubscribers() == 1; }));
   sensor_msgs::Imu message;
   message.header.stamp.fromSec(100);
@@ -263,7 +261,7 @@ TEST(Ros1NodeTest, PublishesFromTheOwnedSystem) {
 TEST(Ros1NodeTest,
      PollsBackgroundOutputsWhileWaitingAndPropagatesErrors) {
   const auto parameters = Options(kLivox);
-  LivoSystem system(parameters.livo.system);
+  LivoSystem system(parameters.system);
   ros_detail::ProcessingEvents events;
   int calls = 0;
   ros_detail::ProcessingCallbacks callbacks;
@@ -285,14 +283,14 @@ namespace {
 class GlobalNodeTest : public GlobalOutputTest {
  protected:
   void OpenNode() {
-    NodeOptions parameters;
+    LivoConfig parameters;
     auto options = ::livo_atlas::test::Options(FrontendMode::kLidarOnly);
     options.keyframes.enabled = options.submaps.enabled = true;
     options.keyframes.time_threshold = 0;
     options.submap_mode = SubmapMode::kOnline;
     directory_ = options.exporter.directory;
-    parameters.livo.system = PrepareSystemOptions(options);
-    parameters.livo.global_output = {true, true, "map"};
+    parameters.system = PrepareSystemOptions(options);
+    parameters.global_output = {true, true, "map"};
     mapper_ = std::make_unique<app::LivoNode>(
         std::make_shared<ros::NodeHandle>(node_), parameters);
     system_ = &ros_test::LivoNodeAccess::System(*mapper_);

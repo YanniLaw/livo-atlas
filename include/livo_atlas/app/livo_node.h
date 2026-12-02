@@ -8,6 +8,7 @@
 
 #include "livo_atlas/app/gaussian_mapping.h"
 #include "livo_atlas/core/geometry_map_output.h"
+#include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/trajectory_output.h"
 #include "livo_atlas/ros_common/input_diagnostics.h"
@@ -20,7 +21,6 @@
 #include "livo_atlas/ros1/geometry_map_publisher.h"
 #include "livo_atlas/ros1/keyframe_trajectory_publisher.h"
 #include "livo_atlas/ros1/livo_publisher.h"
-#include "livo_atlas/ros1/node_options.h"
 #elif LIVO_ATLAS_ROS_VERSION == 2
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -31,7 +31,6 @@
 #include "livo_atlas/ros2/geometry_map_publisher.h"
 #include "livo_atlas/ros2/keyframe_trajectory_publisher.h"
 #include "livo_atlas/ros2/livo_publisher.h"
-#include "livo_atlas/ros2/node_options.h"
 #else
 #error "The mapping node requires ROS1 or ROS2"
 #endif
@@ -48,14 +47,12 @@ namespace ros_integration = ros1;
 namespace ros_integration = ros2;
 #endif
 
-using RosNodeOptions = ros_integration::NodeOptions;
-
 class ShutdownSignal;
 
 // Owns one online SLAM run on the supplied ROS node.
 class LivoNode {
  public:
-  LivoNode(std::shared_ptr<RosNode> ros_node, RosNodeOptions options);
+  LivoNode(std::shared_ptr<RosNode> ros_node, LivoConfig config);
   LivoNode(const LivoNode&) = delete;
   LivoNode& operator=(const LivoNode&) = delete;
 
@@ -80,7 +77,7 @@ class LivoNode {
   void LogSensorStats() const;
 
   const std::shared_ptr<RosNode> ros_node_;
-  const RosNodeOptions options_;
+  const LivoConfig config_;
   // The event state outlives the pose graph's readiness callback.
   ros_detail::ProcessingEvents events_;
   LivoSystem system_;

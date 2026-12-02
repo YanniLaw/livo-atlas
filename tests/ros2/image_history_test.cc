@@ -13,7 +13,7 @@
 #include <rclcpp/rclcpp.hpp>
 
 #include "livo_atlas/app/livo_node.h"
-#include "livo_atlas/ros2/node_options.h"
+#include "livo_atlas/ros2/livo_config.h"
 #include "ros2/fixtures.h"
 
 #if defined(__linux__)
@@ -56,7 +56,7 @@ TEST(Ros2NodeTest, ConfiguresTheActualImagePublisherHistory) {
       const auto name = "image_history_test_" + std::to_string(depth);
       auto node = std::make_shared<rclcpp::Node>(
           name, rclcpp::NodeOptions().parameter_overrides(parameters));
-      const auto options = ReadNodeOptions(*node);
+      const auto options = ReadLivoConfig(*node);
       image_history = 0;
       app::LivoNode mapper(node, options);
       EXPECT_EQ(image_history.load(), static_cast<std::size_t>(depth));

@@ -71,26 +71,25 @@ typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
 
 void LivoNode::SubscribeSensors() {
   auto& node = *ros_node_;
-  const auto& config = options_.livo;
-  const auto& options = config.system;
+  const auto& options = config_.system;
   context_ = node.get_node_base_interface()->get_context();
-  publisher_.emplace(node, options.frontend_mode(), config.image_queue_size,
-                     config.global_output, options.stage_timing);
+  publisher_.emplace(node, options.frontend_mode(), config_.image_queue_size,
+                     config_.global_output, options.stage_timing);
   // Preserve ordering within each subscription while conversions run in parallel.
   constexpr auto kExclusive = rclcpp::CallbackGroupType::MutuallyExclusive;
   if (options.lidar_enabled) {
     lidar_group_ = node.create_callback_group(kExclusive);
     if (options.preprocess.lidar_type == kLivox) {
       livox_ = SubscribeSensor<livox_ros_driver2::msg::CustomMsg, LidarScan>(
-          node, config.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,
+          node, config_.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,
           system_, diagnostics_, Sensor::kLidar, ConvertLivox);
     } else {
       cloud_ = SubscribeSensor<sensor_msgs::msg::PointCloud2, LidarScan>(
-          node, config.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,
+          node, config_.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,
           system_, diagnostics_, Sensor::kLidar,
           [type = options.preprocess.lidar_type,
-           offset = config.lidar_time_offset](const auto& message,
-                                              LidarScan* scan) {
+           offset = config_.lidar_time_offset](const auto& message,
+                                               LidarScan* scan) {
             return ConvertPointCloud(message, type, offset, scan);
           });
     }
@@ -98,7 +97,7 @@ void LivoNode::SubscribeSensors() {
   if (options.frontend.imu.enabled) {
     imu_group_ = node.create_callback_group(kExclusive);
     imu_ = SubscribeSensor<sensor_msgs::msg::Imu, Imu>(
-        node, config.imu_topic, ros_detail::kImuQueueDepth, imu_group_,
+        node, config_.imu_topic, ros_detail::kImuQueueDepth, imu_group_,
         system_, diagnostics_, Sensor::kImu, [](const auto& message, Imu* imu) {
           *imu = ConvertImu(message);
           return std::string{};
@@ -107,10 +106,10 @@ void LivoNode::SubscribeSensors() {
   if (options.image_enabled) {
     image_group_ = node.create_callback_group(kExclusive);
     image_ = SubscribeSensor<sensor_msgs::msg::Image, TimedImage>(
-        node, config.image_topic, ros_detail::kImageQueueDepth, image_group_,
+        node, config_.image_topic, ros_detail::kImageQueueDepth, image_group_,
         system_, diagnostics_, Sensor::kImage,
-        [offset = config.image_time_offset](const auto& message,
-                                            TimedImage* image) {
+        [offset = config_.image_time_offset](const auto& message,
+                                             TimedImage* image) {
           return ConvertImage(message, offset, image);
         });
   }

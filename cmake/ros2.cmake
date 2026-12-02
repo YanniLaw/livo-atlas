@@ -28,7 +28,7 @@ add_library(livo_atlas_ros2_conversions src/ros2/measurement_conversions.cc)
 target_link_libraries(livo_atlas_ros2_conversions livo_atlas::core)
 ament_target_dependencies(livo_atlas_ros2_conversions
   sensor_msgs cv_bridge pcl_conversions livox_ros_driver2)
-add_library(livo_atlas_ros2_node src/ros2/node_options.cc src/ros2/livo_node.cc
+add_library(livo_atlas_ros2_node src/ros2/livo_config.cc src/ros2/livo_node.cc
   src/ros_common/processing.cc
   src/ros2/livo_publisher.cc src/ros2/keyframe_trajectory_publisher.cc
   src/ros2/geometry_map_publisher.cc)

@@ -28,10 +28,10 @@ using ros_detail::RunProcessing;
 constexpr auto kStopCheckInterval = std::chrono::milliseconds(5);
 constexpr bool kUseSteadyImuClock = LIVO_ATLAS_ROS_VERSION == 2;
 
-RosNodeOptions ValidateNodeOptions(RosNodeOptions options) {
+LivoConfig ValidateConfig(LivoConfig config) {
   // Reject invalid Gaussian paths before the system creates its archive.
-  GaussianMapping::ValidateConfig(options.livo);
-  return options;
+  GaussianMapping::ValidateConfig(config);
+  return config;
 }
 
 void LogLoopStats(const LivoSystem& system, const LivoConfig& config) {
@@ -105,37 +105,36 @@ void FinishGeometry(GeometryMapOutput& geometry) {
 
 }  // namespace
 
-LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, RosNodeOptions options)
+LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, LivoConfig config)
     : ros_node_(std::move(ros_node)),
-      options_(ValidateNodeOptions(std::move(options))),
+      config_(ValidateConfig(std::move(config))),
       system_(
-          options_.livo.system,
+          config_.system,
           [this] { events_.Notify(ProcessingEvent::kBackendReady); },
           [this] { events_.Notify(ProcessingEvent::kSensorReady); }),
-      diagnostics_(options_.livo.system.stage_timing),
-      gaussian_(*ros_node_, system_, options_.livo) {
-  const auto& config = options_.livo;
-  if (config.global_output.trajectory.enabled) {
+      diagnostics_(config_.system.stage_timing),
+      gaussian_(*ros_node_, system_, config_) {
+  if (config_.global_output.trajectory.enabled) {
     trajectory_publisher_ =
         std::make_unique<ros_integration::KeyframeTrajectoryPublisher>(
-            *ros_node_, config.global_output.map_frame);
+            *ros_node_, config_.global_output.map_frame);
     trajectory_ = std::make_unique<TrajectoryOutput>(
-        system_, config.global_output.trajectory,
+        system_, config_.global_output.trajectory,
         [publisher = trajectory_publisher_.get()](const auto& snapshot) {
           publisher->Publish(snapshot);
         });
   }
-  if (config.global_output.geometry.enabled) {
+  if (config_.global_output.geometry.enabled) {
     geometry_publisher_ =
         std::make_unique<ros_integration::GeometryMapPublisher>(
-            *ros_node_, config.global_output.map_frame);
+            *ros_node_, config_.global_output.map_frame);
     geometry_ = std::make_unique<GeometryMapOutput>(
-        system_, config.global_output.geometry, config.system.geometry,
+        system_, config_.global_output.geometry, config_.system.geometry,
         [publisher = geometry_publisher_.get()](const auto& snapshot) {
           publisher->Publish(snapshot);
         });
   }
-  if (trajectory_ || geometry_ || config.gaussian.enabled) {
+  if (trajectory_ || geometry_ || config_.gaussian.enabled) {
     system_.SetOnlineSubmapDeltaCallback(
         [this](const auto& update) { ObserveSubmapDelta(update); });
   }
@@ -170,15 +169,14 @@ bool LivoNode::Finish() {
   }
   LogSensorStats();
   system_.Finish();
-  LogLoopStats(system_, options_.livo);
-  const bool succeeded = gaussian_.Finish(options_.livo.gaussian);
+  LogLoopStats(system_, config_);
+  const bool succeeded = gaussian_.Finish(config_.gaussian);
   if (trajectory_) FinishTrajectory(*trajectory_);
   if (geometry_) FinishGeometry(*geometry_);
   return succeeded;
 }
 
 void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
-  const auto& config = options_.livo;
 #if LIVO_ATLAS_ROS_VERSION == 1
   const auto middleware_ok = [] { return ros::ok(); };
 #else
@@ -199,36 +197,36 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
                                      const ColoredCloud::ConstPtr& cloud,
                                      double elapsed) {
     std::optional<MapCorrection> correction;
-    if (config.global_output.enabled && result.kind != UpdateKind::kVisual &&
+    if (config_.global_output.enabled && result.kind != UpdateKind::kVisual &&
         middleware_ok()) {
       correction = system_.GetMapCorrection();
     }
     PublishResult(result, cloud, elapsed, correction);
   };
-  if (config.system.propagate_imu) {
+  if (config_.system.propagate_imu) {
     callbacks.on_imu_propagation = [this](const PropagationResult& result) {
       PublishImu(result);
     };
   }
-  if (trajectory_ || geometry_ || config.gaussian.enabled) {
+  if (trajectory_ || geometry_ || config_.gaussian.enabled) {
     // Outputs may have work while sensor synchronization is waiting.
     callbacks.poll_outputs = [this] { PollOutputs(); };
   }
 
 #if LIVO_ATLAS_ROS_VERSION == 1
   ros::Timer imu_propagation_timer;
-  if (config.system.propagate_imu) {
+  if (config_.system.propagate_imu) {
     imu_propagation_timer = ros_node_->createTimer(
         ros::Duration(0.004), [this](const ros::TimerEvent&) {
           events_.Notify(ProcessingEvent::kImuPropagationDue);
         });
   }
-  ros::AsyncSpinner executor(config.executor_threads);
+  ros::AsyncSpinner executor(config_.executor_threads);
 #else
   rclcpp::ExecutorOptions executor_options;
   executor_options.context = context_;
-  rclcpp::executors::MultiThreadedExecutor executor(
-      executor_options, config.executor_threads);
+  rclcpp::executors::MultiThreadedExecutor executor(executor_options,
+                                                    config_.executor_threads);
   executor.add_node(ros_node_);
   // Check again after spin starts in case stop was requested as it began.
   auto stop_timer = ros_node_->create_wall_timer(kStopCheckInterval, [&] {

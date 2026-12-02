@@ -9,6 +9,7 @@
 #include "geometry_map_fixture.h"
 #include "livo_atlas/app/livo_node.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/ros1/geometry_map_publisher.h"
 #include "livo_atlas/ros1/keyframe_trajectory_publisher.h"
 #include "ros1/global_output_test_support.h"
@@ -143,12 +144,12 @@ TEST_F(GlobalClockTest, VisualWaitingAndPropagationDoNotAdvanceGlobalOutput) {
 }
 
 TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
-  NodeOptions parameters;
+  LivoConfig parameters;
   auto options = ::livo_atlas::test::Options(FrontendMode::kLidarOnly);
   options.keyframes.enabled = options.submaps.enabled = true;
   options.submap_mode = SubmapMode::kOnline;
-  parameters.livo.system = PrepareSystemOptions(options);
-  parameters.livo.global_output.enabled = true;
+  parameters.system = PrepareSystemOptions(options);
+  parameters.global_output.enabled = true;
   {
     app::LivoNode mapper(std::make_shared<ros::NodeHandle>(node_), parameters);
     auto& system = ros_test::LivoNodeAccess::System(mapper);

@@ -195,11 +195,13 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 
 `LivoSystem` 持有的异步位姿图定义在 `include/livo_atlas/pose_graph/pose_graph.h`。系统从前端估计结果中选出关键帧后调用 `PoseGraph::AddKeyframe()`。图从 `DispatchLoopQuery()` 调度工作，通过串行队列提交优化结果，再通知系统处理线程。SDK 同步执行一项回环任务时可直接使用 `LoopClosure::Run()`。[异步后端设计](superpowers/specs/2026-12-02-pose-graph-backend-design.md)
 
-共用应用入口读取 `ReadNodeOptions(node)`，创建内部 `app::LivoNode`，并调用它的
+共用应用入口把 `ReadLivoConfig(node)` 返回的 `LivoConfig` 传给 `app::LivoNode`，并调用它的
 `Spin()` 和 `Finish()`。应用节点直接持有订阅和发布器，并把转换后的测量交给
 `LivoSystem::Enqueue()`。系统内部的 `SensorDispatcher` 按入队顺序派发。
 处理线程调用 `ProcessSensors()` 推进分发和同步，通过 `HandleBackendReady()` 交付位姿图提交。
 退出时应用节点等待 ROS 回调和处理线程结束，排空可同步的输入，最后收尾系统和输出。
+
+从旧的 ROS 参数读取接口迁移时，把 `livo_atlas/ros1/node_options.h` 或 `livo_atlas/ros2/node_options.h` 的文件名改为 `livo_config.h`。在对应的 `livo_atlas::ros1` 或 `livo_atlas::ros2` 命名空间中用 `ReadLivoConfig(node)` 替代 `ReadNodeOptions(node).livo`。例如可以直接读取 `config.imu_topic` 和 `config.system`。外部工程链接相应的 `livo_atlas_ros1_node` 或 `livo_atlas_ros2_node` 库后重新编译。已有 YAML 可继续使用。[Noetic 接口](../include/livo_atlas/ros1/livo_config.h) · [Humble 接口](../include/livo_atlas/ros2/livo_config.h)
 
 旧的 `ros1::LivoNode` 和 `ros2::LivoNode` C++ 构造入口并入共用应用节点。
 自定义 ROS 接入可使用已有消息转换、`LivoPublisher` 与独立的 `LivoSystem`。

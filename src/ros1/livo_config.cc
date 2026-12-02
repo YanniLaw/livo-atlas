@@ -1,4 +1,4 @@
-#include "livo_atlas/ros1/node_options.h"
+#include "livo_atlas/ros1/livo_config.h"
 
 #include <XmlRpcValue.h>
 
@@ -119,14 +119,15 @@ class RosParameterReader final : public ParameterReader {
   ros::NodeHandle camera_;
 };
 }  // namespace
-NodeOptions ReadNodeOptions(ros::NodeHandle& node) {
+
+LivoConfig ReadLivoConfig(ros::NodeHandle& node) {
   RosParameterReader reader(node);
-  NodeOptions result;
-  result.livo = LoadLivoConfig(reader);
-  result.livo.system.imu_time_range = {0, 4294967296.0};
-  for (const auto& topic : {result.livo.lidar_topic, result.livo.imu_topic,
-                            result.livo.image_topic})
+  auto config = LoadLivoConfig(reader);
+  config.system.imu_time_range = {0, 4294967296.0};
+  for (const auto& topic :
+       {config.lidar_topic, config.imu_topic, config.image_topic})
     node.resolveName(topic);
-  return result;
+  return config;
 }
+
 }  // namespace livo_atlas::ros1
