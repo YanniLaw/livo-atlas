@@ -244,3 +244,19 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 
 建议先收敛编译能力和运行参数，再验证有界的候选并行。两步各用现有 SDK 消费者、双 ROS
 启动检查和 Retail_Street 回放验证。
+
+## 前端输出预算与计时
+
+传感器配置中的 `publish.max_pending_color_points` 限制等待着色的点数，缺省为 2,000,000。相机持续看不到点时，缓存优先保留最近进入的点。启用 `diagnostics.stage_timing` 时，退出日志中的 `colorizer_buffer` 汇报上限、退出时的待处理点数、历史峰值和累计淘汰数。发生淘汰时也会记录这行摘要。
+
+设置 `diagnostics.stage_timing: true` 后，glog 以秒输出以下阶段。回放工具的 `--stage-timing` 会启用该设置，并在 `summary.json` 的 `stage_timing_seconds` 记录统计。
+
+| 阶段 | 计时范围 |
+| --- | --- |
+| `synchronization` | 准备本次就绪的测量。 |
+| `frontend_process` | 调用估计器处理测量。 |
+| `cloud_colorization` | 累积待着色点及将点投影到图像取色。 |
+| `frontend_export` | 本次同步导出，包括诊断、轨迹和已启用的图像或点云写入。 |
+| `frontend_update_total` | 从开始同步到结果回调返回，含关键帧准备和入队。传感器入队等待和前置的位姿图交付各自有独立指标。 |
+
+[计时与预算实施记录](superpowers/plans/2026-12-03-frontend-output-budget.md)

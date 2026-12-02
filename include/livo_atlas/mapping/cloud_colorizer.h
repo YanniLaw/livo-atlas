@@ -1,6 +1,8 @@
 #ifndef LIVO_ATLAS_MAPPING_CLOUD_COLORIZER_H_
 #define LIVO_ATLAS_MAPPING_CLOUD_COLORIZER_H_
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 
 #include "livo_atlas/camera/camera_config.h"
@@ -17,6 +19,15 @@ struct CloudColorizerOptions {
   FrontendMode mode = FrontendMode::kLidarInertialVisual;
   int scan_interval = 1;
   double minimum_color_distance = 0.01;
+  int max_pending_points = 2000000;
+};
+
+void ValidateCloudColorizerOptions(const CloudColorizerOptions& options);
+
+struct CloudColorizerStats {
+  std::size_t pending_points = 0;
+  std::size_t peak_pending_points = 0;
+  std::uint64_t dropped_points = 0;
 };
 
 class CloudColorizer {
@@ -30,12 +41,18 @@ class CloudColorizer {
   // the publication cadence while color observations accumulate.
   ColoredCloud::ConstPtr Process(const FrontendResult& result);
 
+  CloudColorizerStats GetStats() const;
+
  private:
+  void AppendPending(const PointCloud& cloud);
   void Colorize(const FrontendResult& result, ColoredCloud* colored);
 
-  CloudColorizerOptions options_;
+  const CloudColorizerOptions options_;
   std::unique_ptr<Camera> camera_;
-  PointCloud pending_;
+  PointCloud::VectorType pending_;
+  std::size_t oldest_pending_point_ = 0;
+  std::size_t peak_pending_points_ = 0;
+  std::uint64_t dropped_points_ = 0;
   int scan_count_ = 1;
 };
 

@@ -11,6 +11,7 @@ set(livo_atlas_public_headers
   common/math_types.h
   common/so3_math.h
   common/terminal_colors.h
+  common/tic_toc.h
   core/gaussian_render_options.h
   core/geometry_map_worker.h
   core/geometry_map_worker_options.h

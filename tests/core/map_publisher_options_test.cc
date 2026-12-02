@@ -394,6 +394,23 @@ TEST_F(MapPublisherOptionsTest, StartupBufferDefaultsOnAndCanBeDisabled) {
   EXPECT_FALSE(LoadLivoConfig(parameters).system.buffer_before_first_lidar);
 }
 
+TEST_F(MapPublisherOptionsTest, LoadsPositiveColorizerPointBudget) {
+  GlobalParameters parameters(directory_);
+  EXPECT_EQ(LoadLivoConfig(parameters).system.colorizer.max_pending_points,
+            CloudColorizerOptions{}.max_pending_points);
+
+  auto& budget = parameters.integers_["publish.max_pending_color_points"];
+  budget = 50000;
+  EXPECT_EQ(LoadLivoConfig(parameters).system.colorizer.max_pending_points,
+            budget);
+
+  for (const int invalid_budget : {0, -1}) {
+    budget = invalid_budget;
+    EXPECT_THROW(LoadLivoConfig(parameters), std::invalid_argument);
+  }
+  EXPECT_FALSE(fs::exists(directory_));
+}
+
 TEST_F(MapPublisherOptionsTest, ValidFrameNamesAndIndependentControls) {
   MapPublisherOptions options;
   options.enabled = true;

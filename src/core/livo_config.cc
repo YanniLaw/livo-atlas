@@ -425,6 +425,8 @@ void ReadFrontendOptions(ParameterReader& reader, SystemOptions& options) {
       "publish.blind_rgb_points", colorizer.minimum_color_distance);
   colorizer.scan_interval =
       reader.Integer("publish.pub_scan_num", colorizer.scan_interval);
+  colorizer.max_pending_points = reader.Integer(
+      "publish.max_pending_color_points", colorizer.max_pending_points);
   front.output_effective_points = reader.Boolean("publish.pub_effect_point_en",
                                                  front.output_effective_points);
   front.dense_cloud = reader.Boolean("publish.dense_map_en", front.dense_cloud);

@@ -138,9 +138,7 @@ SystemOptions PrepareSystemOptions(SystemOptions options) {
       std::floor(range.maximum) != range.maximum) {
     throw std::invalid_argument("invalid IMU timestamp range");
   }
-  if (options.colorizer.scan_interval <= 0) {
-    throw std::invalid_argument("publish/pub_scan_num must be positive");
-  }
+  ValidateCloudColorizerOptions(options.colorizer);
   options.exporter.mode = options.colorizer.mode = mode;
   options.exporter.calibration = front.calibration;
   options.colorizer.camera = front.calibration.camera;

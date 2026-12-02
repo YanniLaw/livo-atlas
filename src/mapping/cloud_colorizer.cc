@@ -1,5 +1,6 @@
 #include "livo_atlas/mapping/cloud_colorizer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -36,11 +37,18 @@ Eigen::Vector3f SampleColor(const cv::Mat& image,
 
 }  // namespace
 
-CloudColorizer::CloudColorizer(const CloudColorizerOptions& options)
-    : options_(options) {
-  if (options_.scan_interval <= 0) {
+void ValidateCloudColorizerOptions(const CloudColorizerOptions& options) {
+  if (options.scan_interval <= 0) {
     throw std::invalid_argument("publish/pub_scan_num must be positive");
   }
+  if (options.max_pending_points <= 0) {
+    throw std::invalid_argument("publish/max_pending_color_points must be positive");
+  }
+}
+
+CloudColorizer::CloudColorizer(const CloudColorizerOptions& options)
+    : options_(options) {
+  ValidateCloudColorizerOptions(options_);
   if (options_.mode == FrontendMode::kLidarInertialVisual) {
     camera_ = CreateCamera(options_.camera);
     if (!camera_) throw std::invalid_argument("Invalid output camera");
@@ -59,20 +67,56 @@ ColoredCloud::ConstPtr CloudColorizer::Process(const FrontendResult& result) {
         result.color_image.rows != camera_->height()) {
       throw std::invalid_argument("Output image must match the BGR camera");
     }
-    pending_ += *result.world_cloud;
+    AppendPending(*result.world_cloud);
     if (scan_count_ >= options_.scan_interval) {
       scan_count_ = 1;
       Colorize(result, colored.get());
     }
   }
-  if (!colored->empty()) PointCloud().swap(pending_);
+  if (!colored->empty()) {
+    PointCloud::VectorType().swap(pending_);
+    oldest_pending_point_ = 0;
+  }
   return colored;
+}
+
+CloudColorizerStats CloudColorizer::GetStats() const {
+  return {pending_.size(), peak_pending_points_, dropped_points_};
+}
+
+void CloudColorizer::AppendPending(const PointCloud& cloud) {
+  const auto limit = static_cast<std::size_t>(options_.max_pending_points);
+  const auto incoming_count = std::min(cloud.size(), limit);
+  const auto append_count = std::min(incoming_count, limit - pending_.size());
+  const auto new_size = pending_.size() + append_count;
+  if (new_size > pending_.capacity()) {
+    pending_.reserve(std::min(limit, std::max(new_size, 2 * pending_.capacity())));
+  }
+  const auto first = cloud.points.end() - incoming_count;
+  pending_.insert(pending_.end(), first, first + append_count);
+
+  // Reuse the oldest slots once the buffer reaches its limit.
+  const auto overwrite_count = incoming_count - append_count;
+  if (overwrite_count != 0) {
+    const auto tail_count =
+        std::min(overwrite_count, limit - oldest_pending_point_);
+    const auto remaining = first + append_count;
+    std::copy_n(remaining, tail_count, pending_.begin() + oldest_pending_point_);
+    std::copy_n(remaining + tail_count, overwrite_count - tail_count,
+                pending_.begin());
+    oldest_pending_point_ = (oldest_pending_point_ + overwrite_count) % limit;
+  }
+  dropped_points_ += (cloud.size() - incoming_count) + overwrite_count;
+  peak_pending_points_ = std::max(peak_pending_points_, pending_.size());
 }
 
 void CloudColorizer::Colorize(const FrontendResult& result,
                               ColoredCloud* colored) {
   colored->reserve(pending_.size());
-  for (const auto& point : pending_.points) {
+  std::size_t pending_index = oldest_pending_point_;
+  for (std::size_t i = 0; i < pending_.size(); ++i) {
+    const auto& point = pending_[pending_index];
+    if (++pending_index == pending_.size()) pending_index = 0;
     const Eigen::Vector3d world(point.x, point.y, point.z);
     const Eigen::Vector3d local = result.camera_from_world_rotation * world +
                                   result.camera_from_world_translation;

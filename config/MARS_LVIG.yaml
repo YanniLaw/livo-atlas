@@ -102,6 +102,7 @@ publish:
   pub_effect_point_en: false 
   pub_plane_en: false
   pub_scan_num: 1
+  max_pending_color_points: 2000000
   blind_rgb_points: 0.0
 
 evo:

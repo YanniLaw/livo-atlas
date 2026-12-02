@@ -1,11 +1,13 @@
 #include "livo_atlas/mapping/cloud_colorizer.h"
 
-#include <gtest/gtest.h>
-
-#include <Eigen/Geometry>
-#include <opencv2/core.hpp>
+#include <algorithm>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
+
+#include <Eigen/Geometry>
+#include <gtest/gtest.h>
+#include <opencv2/core.hpp>
 
 namespace livo_atlas {
 namespace {
@@ -62,6 +64,7 @@ TEST(CloudColorizerTest, RejectsBehindBorderAndNearPoints) {
   ASSERT_TRUE(output);
   ASSERT_EQ(output->size(), 1);
   EXPECT_FLOAT_EQ(output->front().z, 1);
+  EXPECT_EQ(processor.GetStats().dropped_points, 0);
 }
 
 TEST(CloudColorizerTest, ProjectionUsesCameraPoseAndRetainsWorldCoordinates) {
@@ -137,6 +140,70 @@ TEST(CloudColorizerTest, SkipsFailedAndEmptyFrames) {
 TEST(CloudColorizerTest, RejectsNonpositiveCadence) {
   auto options = Options();
   options.scan_interval = 0;
+  EXPECT_THROW(CloudColorizer processor(options), std::invalid_argument);
+}
+
+TEST(CloudColorizerTest, OversizedFrameKeepsOnlyTheNewestPoints) {
+  auto options = Options();
+  options.max_pending_points = 3;
+  CloudColorizer processor(options);
+  const auto output = processor.Process(
+      Frame({{0, 0, 1}, {0, 0, 2}, {0, 0, 3}, {0, 0, 4}, {0, 0, 5}}));
+  ASSERT_TRUE(output);
+  ASSERT_EQ(output->size(), 3);
+  EXPECT_FLOAT_EQ(output->points[0].z, 3);
+  EXPECT_FLOAT_EQ(output->points[1].z, 4);
+  EXPECT_FLOAT_EQ(output->points[2].z, 5);
+  const auto stats = processor.GetStats();
+  EXPECT_EQ(stats.pending_points, 0);
+  EXPECT_EQ(stats.peak_pending_points, 3);
+  EXPECT_EQ(stats.dropped_points, 2);
+}
+
+TEST(CloudColorizerTest, EmptyProjectionsRetainABoundedOrderedTail) {
+  constexpr std::size_t kBudget = 5;
+  constexpr std::size_t kEmptyFrames = 16;
+  auto options = Options();
+  options.max_pending_points = kBudget;
+  CloudColorizer processor(options);
+
+  for (std::size_t i = 0; i < kEmptyFrames; ++i) {
+    const double depth = -2.0 * i - 1.0;
+    const auto output =
+        processor.Process(Frame({{0, 0, depth}, {0, 0, depth - 1}}));
+    ASSERT_TRUE(output);
+    EXPECT_TRUE(output->empty());
+    const std::size_t total = 2 * (i + 1);
+    const std::size_t retained = std::min(total, kBudget);
+    const auto stats = processor.GetStats();
+    EXPECT_EQ(stats.pending_points, retained);
+    EXPECT_EQ(stats.peak_pending_points, retained);
+    EXPECT_EQ(stats.dropped_points, total - retained);
+  }
+
+  auto result = Frame({{0, 0, -33}});
+  result.camera_from_world_rotation = Eigen::Quaterniond(0, 0, 1, 0);
+  const auto recovered = processor.Process(result);
+  ASSERT_TRUE(recovered);
+  ASSERT_EQ(recovered->size(), kBudget);
+  for (std::size_t i = 0; i < kBudget; ++i) {
+    EXPECT_FLOAT_EQ(recovered->points[i].z, -29.0f - static_cast<float>(i));
+  }
+  const auto next = processor.Process(Frame({{0, 0, 1}}));
+  ASSERT_TRUE(next);
+  ASSERT_EQ(next->size(), 1);
+  EXPECT_FLOAT_EQ(next->front().z, 1);
+  const auto stats = processor.GetStats();
+  EXPECT_EQ(stats.pending_points, 0);
+  EXPECT_EQ(stats.peak_pending_points, kBudget);
+  EXPECT_EQ(stats.dropped_points, 2 * kEmptyFrames + 1 - kBudget);
+}
+
+TEST(CloudColorizerTest, RejectsNonpositivePointBudget) {
+  auto options = Options();
+  options.max_pending_points = 0;
+  EXPECT_THROW(CloudColorizer processor(options), std::invalid_argument);
+  options.max_pending_points = -1;
   EXPECT_THROW(CloudColorizer processor(options), std::invalid_argument);
 }
 

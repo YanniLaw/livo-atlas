@@ -15,6 +15,7 @@
 #include <variant>
 
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/tic_toc.h"
 #include "livo_atlas/common/timing.h"
 #include "livo_atlas/frontend/imu/imu_propagation.h"
 #include "livo_atlas/frontend/vision/image_options.h"
@@ -556,23 +557,26 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
   RethrowInputFailure();
   HandleBackendReady();
   CheckInputOpen();
-  const auto sync_start = StartTiming(options_.stage_timing);
+  const bool stage_timing = options_.stage_timing;
+  TicToc update_timer(stage_timing);
   const auto status = synchronizer_.TrySynchronize(&buffers_, &measurements_);
   if (status != SyncStatus::kReady) return status;
-  LogStageTiming("synchronization", sync_start);
-  const auto start = std::chrono::steady_clock::now();
+  const double synchronization_seconds = update_timer.Toc() / 1000.0;
+
+  TicToc estimator_timer;
   const auto result = frontend_.Process(&measurements_);
-  const double frontend_seconds =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-          .count();
-  if (options_.stage_timing) LogStageSeconds("frontend_process", frontend_seconds);
+  const double frontend_seconds = estimator_timer.Toc() / 1000.0;
   if (result.updated && options_.propagate_imu) {
     latest_estimate_ = result.estimate;
     latest_estimate_time_ = result.timestamp;
     estimate_needs_replay_ = has_estimate_ = true;
   }
+  TicToc output_timer(stage_timing);
   const auto colored_cloud = colorizer_.Process(result);
+  const double colorization_seconds = output_timer.Toc() / 1000.0;
+  if (stage_timing) output_timer.Tic();
   writer_.Write(result, colored_cloud);
+  const double export_seconds = output_timer.Toc() / 1000.0;
   if (pose_graph_ && keyframe_selector_.Select(result)) {
     try {
       AppendKeyframe(std::make_shared<const Keyframe>(
@@ -582,7 +586,17 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
       throw;
     }
   }
-  if (result.updated && callback) callback(result, colored_cloud, frontend_seconds);
+  if (result.updated && callback) {
+    callback(result, colored_cloud, frontend_seconds);
+  }
+  if (stage_timing) {
+    const double update_seconds = update_timer.Toc() / 1000.0;
+    LogStageSeconds("synchronization", synchronization_seconds);
+    LogStageSeconds("frontend_process", frontend_seconds);
+    LogStageSeconds("cloud_colorization", colorization_seconds);
+    LogStageSeconds("frontend_export", export_seconds);
+    LogStageSeconds("frontend_update_total", update_seconds);
+  }
   return status;
 }
 
@@ -656,6 +670,16 @@ void LivoSystem::Finish() {
       pose_graph_->Stop();
     }
     ReportBufferPeaks();
+    const auto colorizer_stats = colorizer_.GetStats();
+    if (options_.stage_timing || colorizer_stats.dropped_points != 0) {
+      LOG(INFO) << "livo_atlas colorizer_buffer"
+                << " max_pending_points="
+                << options_.colorizer.max_pending_points
+                << " pending_points=" << colorizer_stats.pending_points
+                << " peak_pending_points="
+                << colorizer_stats.peak_pending_points
+                << " dropped_points=" << colorizer_stats.dropped_points;
+    }
     finished_ = true;
   } catch (...) {
     RecordFailure(std::current_exception());
