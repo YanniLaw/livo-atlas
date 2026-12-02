@@ -14,7 +14,8 @@ class PinholeCamera final : public Camera {
   explicit PinholeCamera(const CameraConfig& config);
   using Camera::Project;
   using Camera::Unproject;
-  Eigen::Vector2d Project(const Eigen::Vector2d& point) const override;
+  Eigen::Vector2d Project(
+      const Eigen::Vector2d& normalized_point) const override;
   Eigen::Vector3d Unproject(const Eigen::Vector2d& pixel) const override;
   void UndistortImage(const cv::Mat& raw, cv::Mat* output) const;
 

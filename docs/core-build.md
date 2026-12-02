@@ -212,6 +212,16 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 
 预览的最短发布间隔来自 `gaussian.joint_render_interval_ms`。建图和渲染工作进程的配置位于 `config.gaussian`。[地图发布声明](../include/livo_atlas/core/map_publisher_options.h) · [预览声明](../include/livo_atlas/core/gaussian_render_options.h)
 
+后台构建和分发的旧 C++ 调用方按下表迁移并重新编译。调用地图和轨迹工作线程时，用 `SchedulePendingBuild()` 代替 `Poll()`，回调类型改为 `SnapshotCallback`。高斯分发回调类型为 `PublishCallback`。
+
+| 旧 C++ 类型 | 当前 C++ 类型和头文件 |
+| --- | --- |
+| `GeometryMapOutput`、`GeometryMapOutputOptions` | `GeometryMapWorker`、`GeometryMapWorkerOptions`。[头文件](../include/livo_atlas/core/geometry_map_worker.h) |
+| `TrajectoryOutput`、`TrajectoryOutputOptions` | `KeyframeTrajectoryWorker`、`KeyframeTrajectoryWorkerOptions`。[头文件](../include/livo_atlas/core/keyframe_trajectory_worker.h) |
+| `GaussianRenderOutput` | `GaussianRenderDispatcher`。[头文件](../include/livo_atlas/gaussian/gaussian_render_dispatcher.h) |
+
+前端的 C++ 配置字段 `initialization_samples`、`half_map_size_voxels` 和 `slide_distance_m` 分别沿用 YAML 键 `imu.imu_int_frame`、`local_map.half_map_size` 和 `local_map.sliding_thresh`。回环输入字段 `query_submap_id` 对应归档中的 `query_id`，白化残差阈值字段 `max_whitened_residual_norm` 沿用原 `max_factor_residual` 配置键。
+
 旧的 `ros1::LivoNode` 和 `ros2::LivoNode` C++ 构造入口并入共用应用节点。
 自定义 ROS 接入可使用已有消息转换、`LivoPublisher` 与独立的 `LivoSystem`。
 同步 SDK 调用方按原方式使用 `AddLidar()`、`AddImu()`、`AddImage()` 和 `Update()`。

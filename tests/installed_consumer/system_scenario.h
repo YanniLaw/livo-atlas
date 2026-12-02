@@ -45,7 +45,7 @@ inline bool RunSystemScenario(FrontendMode mode, bool online = false) {
   options.frontend.calibration.camera = {"Pinhole", 512, 512, 1, 200,
                                          200,       256, 256, {}};
   options.frontend.imu.enabled = inertial;
-  options.frontend.imu.initialization_frames = 1;
+  options.frontend.imu.initialization_samples = 1;
   options.frontend.surface_filter_size = 0.1;
   options.frontend.visual.grid_size = 32;
   options.frontend.visual.normal_enabled = false;

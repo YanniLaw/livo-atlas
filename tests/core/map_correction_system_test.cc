@@ -111,11 +111,11 @@ TEST_F(CommittedMapCorrectionTest, ProjectedAnchorMatchesMaterializedTail) {
       Eigen::Vector3d(1, 2, -997), 1e-12));
   RigidTransform tail{RawRotation(), {2000, 0, 0}};
   const auto global = ApplyMapCorrection(correction, tail);
-  EXPECT_TRUE(
-      global.rotation.isApprox(frozen->poses[2].map_from_body.rotation, 1e-12));
+  EXPECT_TRUE(global.rotation.isApprox(
+      frozen->poses[2].parent_from_body().rotation, 1e-12));
   EXPECT_TRUE(global.translation.isApprox(Eigen::Vector3d(1, 2, 1003), 1e-12));
   EXPECT_TRUE(global.translation.isApprox(
-      frozen->poses[2].map_from_body.translation, 1e-12));
+      frozen->poses[2].parent_from_body().translation, 1e-12));
   Append(3);
   const auto extended = system_->GetMapCorrection();
   EXPECT_EQ(extended.pose_version, 1u);
@@ -125,7 +125,8 @@ TEST_F(CommittedMapCorrectionTest, ProjectedAnchorMatchesMaterializedTail) {
   EXPECT_TRUE(extended.map_from_odom.translation.isApprox(
       Eigen::Vector3d(1, 2, -997), 1e-12));
   EXPECT_EQ(original->version, 0u);
-  EXPECT_DOUBLE_EQ(original->poses[1].map_from_body.rotation(1, 1), 1.000045);
+  EXPECT_DOUBLE_EQ(original->poses[1].parent_from_body().rotation(1, 1),
+                   1.000045);
   EXPECT_EQ(frozen->frame_count, 3u);
   EXPECT_EQ(Bytes(metadata), before);
   system_->Finish();

@@ -132,6 +132,22 @@ TEST_F(SynchronizerTest, LivoCutsPointsStrictlyAndImuInclusively) {
   EXPECT_EQ(buffers_.images.size(), 1);
 }
 
+TEST_F(SynchronizerTest, RoundsPointTimeAfterShiftingTheTimeOrigin) {
+  constexpr double kScanTime = 100.0;
+  constexpr double kImageTime = kScanTime + 0.100000001;
+  buffers_.point_clouds.push_back(MakeCloud(kScanTime, {100.0f, 200.0f}));
+  AddImu(kImageTime);
+  AddImage(kImageTime);
+
+  ASSERT_EQ(Run(), SyncStatus::kReady);
+  ASSERT_EQ(output_.next_cloud->size(), 2u);
+  const float expected_ms = 100.0 + (kScanTime - kImageTime) * 1000.0;
+  ASSERT_LT(expected_ms, 0.0f);
+  // The rounded cutoff includes this point in the next cloud. Shifting its
+  // time origin before the final float conversion retains the small residual.
+  EXPECT_EQ(PointTimeOffsetMs(output_.next_cloud->front()), expected_ms);
+}
+
 TEST_F(SynchronizerTest, ExposureShiftsImageWindowOnly) {
   AddLivoInputs();
   buffers_.images.front().timestamp = 100.0;

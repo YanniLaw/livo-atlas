@@ -46,10 +46,10 @@ TEST_F(LoopCommitTest, TailGrowthPreservesTaskPrefix) {
   const auto expected = MakePoseSnapshot(
       result.proposal->update, current.input.poses, current.input.raw_poses);
   for (std::size_t i = 0; i < 5; ++i) {
-    EXPECT_TRUE(check.poses->poses[i].map_from_body.rotation.isApprox(
-        expected.poses[i].map_from_body.rotation, 1e-12));
-    EXPECT_TRUE(check.poses->poses[i].map_from_body.translation.isApprox(
-        expected.poses[i].map_from_body.translation, 1e-12));
+    EXPECT_TRUE(check.poses->poses[i].parent_from_body().rotation.isApprox(
+        expected.poses[i].parent_from_body().rotation, 1e-12));
+    EXPECT_TRUE(check.poses->poses[i].parent_from_body().translation.isApprox(
+        expected.poses[i].parent_from_body().translation, 1e-12));
   }
   EXPECT_DOUBLE_EQ(task.input.raw_poses[1].rotation(0, 0), 1.000045);
   EXPECT_EQ(system_->GetPoseSnapshot()->version, 0u);

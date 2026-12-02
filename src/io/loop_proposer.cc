@@ -122,7 +122,7 @@ void ProposeLoopDataset(const fs::path& dataset, const fs::path& output,
       return mapper->GetSubmap(id);
     };
     for (const auto& source : input.submaps) {
-      input.query_id = source.membership.primary.id;
+      input.query_submap_id = source.membership.primary.id;
       const auto start = std::chrono::steady_clock::now();
       const auto result = ProposeLoopUpdate(input, reader, options);
       const double elapsed = std::chrono::duration<double>(
@@ -141,11 +141,11 @@ void ProposeLoopDataset(const fs::path& dataset, const fs::path& output,
                     loop_admission_io::WriteProposal(yaml, input, result);
                   });
       }
-      WriteYaml(output / "queries" / (std::to_string(input.query_id) + ".yml"),
-                [&](auto& yaml) {
-                  loop_admission_io::WriteQuery(yaml, source, input, result,
-                                                elapsed);
-                });
+      WriteYaml(
+          output / "queries" / (std::to_string(input.query_submap_id) + ".yml"),
+          [&](auto& yaml) {
+            loop_admission_io::WriteQuery(yaml, source, input, result, elapsed);
+          });
       // All allocations and writes succeed before the two no-throw swaps.
       if (next_poses) {
         std::swap(input.poses, *next_poses);

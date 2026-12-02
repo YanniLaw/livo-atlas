@@ -10,7 +10,7 @@ struct ImuOptions {
   bool enabled = false;
   bool estimate_gravity = true;
   bool estimate_bias = true;
-  int initialization_frames = 3;
+  int initialization_samples = 3;
   double gyroscope_covariance = 1.0;
   double accelerometer_covariance = 1.0;
   double inverse_exposure_covariance = 0.2;

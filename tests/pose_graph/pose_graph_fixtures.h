@@ -55,13 +55,13 @@ inline SystemOptions OnlineOptions() {
   return options;
 }
 
-inline LoopTask CaptureTask(LivoSystem& system, std::uint64_t query_id,
+inline LoopTask CaptureTask(LivoSystem& system, std::uint64_t query_submap_id,
                             std::vector<AcceptedLoop> history = {}) {
   auto view = system.GetKeyframeReadView();
   KeyframeStore frames(view.directory());
   OnlineSubmapStore store(view.directory() / "online_submaps", frames);
   LoopAdmissionInput input;
-  input.query_id = query_id;
+  input.query_submap_id = query_submap_id;
   input.poses = *system.GetPoseSnapshot();
   input.accepted_loops = std::move(history);
   std::vector<double> times;
@@ -75,7 +75,8 @@ inline LoopTask CaptureTask(LivoSystem& system, std::uint64_t query_id,
     input.submaps.push_back(
         {group, times.at(group.primary.keyframe_ids.front()),
          times.at(group.primary.keyframe_ids.back()),
-         input.poses.poses.at(group.primary.anchor_keyframe_id).map_from_body,
+         input.poses.poses.at(group.primary.anchor_keyframe_id)
+             .parent_from_body(),
          input.poses.version, input.poses.frame_count,
          input.poses.optimized_frame_count});
   }

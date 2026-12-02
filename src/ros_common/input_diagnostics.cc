@@ -22,18 +22,18 @@ void InputDiagnostics::LogSensorStats(const LivoSystem& system) const {
             << " imu_rejected=" << startup.rejected_imu;
   for (std::size_t i = 0; i < queues.size(); ++i) {
     const auto& queue = queues[i];
-    LOG(INFO) << "livo_atlas sensor_input sensor=" << kSensors[i]
-              << " peak=" << queue.peak
-              << " combined_sampled_peak=" << queue.combined_peak
-              << " pending=" << queue.pending
-              << " system_pending=" << buffered[i] << " transport_lost="
-              << transport_[i].lost.load(std::memory_order_relaxed)
-              << " conversion_rejected="
-              << transport_[i].conversion_rejected.load(
-                     std::memory_order_relaxed)
-              << " system_rejected=" << queue.system_rejected
-              << " overflow_rejected=" << queue.overflow_rejected
-              << " closed_rejected=" << queue.closed_rejected;
+    LOG(INFO)
+        << "livo_atlas sensor_input sensor=" << kSensors[i]
+        << " peak=" << queue.peak
+        << " combined_sampled_peak=" << queue.sampled_combined_peak
+        << " pending=" << queue.pending << " system_pending=" << buffered[i]
+        << " transport_lost="
+        << transport_[i].observed_message_losses.load(std::memory_order_relaxed)
+        << " conversion_rejected="
+        << transport_[i].conversion_rejected.load(std::memory_order_relaxed)
+        << " system_rejected=" << queue.system_rejected
+        << " overflow_rejected=" << queue.overflow_rejected
+        << " closed_rejected=" << queue.closed_rejected;
   }
 }
 

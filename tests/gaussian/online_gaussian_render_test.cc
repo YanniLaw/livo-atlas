@@ -89,7 +89,7 @@ class OnlineGaussianMapperTestPeer {
         !mapper.busy_ && !mapper.submap_work_ && !mapper.unsaved_ &&
         !mapper.map_to_ack_ &&
         mapper.render_pending_ && mapper.render_attempts_ == 2 &&
-        ((mapper.acknowledged_map_ == mapper.map_index_.sequence()) ==
+        ((mapper.acknowledged_map_sequence_ == mapper.map_index_.sequence()) ==
          synchronized);
     if (!boundary) {
       // Consume at most one reply before checking admission. A second Poll
@@ -995,7 +995,7 @@ TEST_F(OnlineGaussianRenderTest, RealWorkerContinuesAfterPreviewRenameFailure) {
   EXPECT_FALSE(mapper_->GetLatestRender());
   Append();
   Confirm();
-  EXPECT_EQ(mapper_->GetStats().effective_training, 2u);
+  EXPECT_EQ(mapper_->GetStats().effective_training_jobs, 2u);
   mapper_->Finish();
   EXPECT_FALSE(mapper_->GetStats().incomplete_shutdown);
   EXPECT_TRUE(Entry(0).asset_current);

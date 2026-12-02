@@ -26,10 +26,13 @@ PinholeCamera::PinholeCamera(const CameraConfig& config)
       cv::Size(width(), height()), CV_16SC2, map_x_, map_y_);
 }
 
-Eigen::Vector2d PinholeCamera::Project(const Eigen::Vector2d& point) const {
-  if (!distorted_) return {fx() * point.x() + cx(), fy() * point.y() + cy()};
-  const double x = point.x();
-  const double y = point.y();
+Eigen::Vector2d PinholeCamera::Project(
+    const Eigen::Vector2d& normalized_point) const {
+  if (!distorted_)
+    return {fx() * normalized_point.x() + cx(),
+            fy() * normalized_point.y() + cy()};
+  const double x = normalized_point.x();
+  const double y = normalized_point.y();
   const double r2 = x * x + y * y;
   const double r4 = r2 * r2;
   const double r6 = r4 * r2;

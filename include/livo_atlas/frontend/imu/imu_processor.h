@@ -43,7 +43,7 @@ class ImuProcessor {
   void SetGyroscopeBiasCovariance(const Vector3d &b_g);
   void SetAccelerometerBiasCovariance(const Vector3d &b_a);
   void SetInverseExposureCovariance(const double &inv_expo);
-  void SetInitializationFrames(const int &num);
+  void SetInitializationSampleCount(int sample_count);
   void DisableImu();
   void DisableGravityEstimation();
   void DisableBiasEstimation();

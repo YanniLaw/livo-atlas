@@ -98,9 +98,11 @@ class VIOManager {
   livo_atlas::Camera *cam;
   FilterState *state;
   FilterState *state_propagat;
-  Matrix3d Rli, Rci, Rcl, Rcw, Jdphi_dR, Jdp_dt, Jdp_dR;
-  Vector3d Pli, Pci, Pcl, Pcw;
-  std::vector<int> grid_num;
+  Matrix3d lidar_from_imu_rotation_;
+  Matrix3d Rci, Rcl, Rcw, Jdphi_dR, Jdp_dt, Jdp_dR;
+  Vector3d lidar_from_imu_translation_;
+  Vector3d Pci, Pcl, Pcw;
+  std::vector<int> cell_types_;
   std::vector<int> map_index;
   std::vector<int> border_flag;
   std::vector<int> update_flag;
@@ -152,7 +154,8 @@ class VIOManager {
       const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode *> &plane_map);
   void GenerateVisualMapPoints(cv::Mat img,
                                std::vector<PointWithCovariance> &pg);
-  void SetImuToLidarExtrinsic(const Vector3d &transl, const Matrix3d &rot);
+  void SetImuFromLidarExtrinsic(const Vector3d &imu_from_lidar_translation,
+                                const Matrix3d &imu_from_lidar_rotation);
   void SetLidarToCameraExtrinsic(const livo_atlas::RigidTransform &transform);
   void InitializeVio();
   void GetImagePatch(cv::Mat img, Vector2d pc, float *patch_tmp, int level);

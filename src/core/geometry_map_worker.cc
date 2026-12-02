@@ -1,4 +1,4 @@
-#include "livo_atlas/core/geometry_map_output.h"
+#include "livo_atlas/core/geometry_map_worker.h"
 
 #include <algorithm>
 #include <cmath>
@@ -70,7 +70,7 @@ double Seconds(std::chrono::steady_clock::time_point start) {
 
 }  // namespace
 
-void ValidateGeometryMapOutputOptions(const GeometryMapOutputOptions& options) {
+void ValidateGeometryMapWorkerOptions(const GeometryMapWorkerOptions& options) {
   if (!options.enabled) return;
   if (!std::isfinite(options.max_frequency_hz) ||
       options.max_frequency_hz <= 0 || options.max_frequency_hz > 2 ||
@@ -81,17 +81,18 @@ void ValidateGeometryMapOutputOptions(const GeometryMapOutputOptions& options) {
   ValidateGeometryMapOptions(options.map);
 }
 
-GeometryMapOutput::GeometryMapOutput(LivoSystem& system,
-                                     GeometryMapOutputOptions options,
+GeometryMapWorker::GeometryMapWorker(LivoSystem& system,
+                                     GeometryMapWorkerOptions options,
                                      GeometryOptions geometry,
-                                     Consumer consumer)
+                                     SnapshotCallback on_snapshot)
     : system_(system),
       options_(options),
       geometry_options_(geometry),
-      consumer_(std::move(consumer)) {
-  ValidateGeometryMapOutputOptions(options_);
+      on_snapshot_(std::move(on_snapshot)) {
+  ValidateGeometryMapWorkerOptions(options_);
   if (!options_.enabled) return;
-  if (!consumer_) throw std::invalid_argument("Missing geometry map consumer");
+  if (!on_snapshot_)
+    throw std::invalid_argument("Missing geometry map consumer");
   ValidateGeometryOptions(geometry_options_);
   const auto initial = system_.GetPoseFrontier();
   const auto initial_view = system_.GetKeyframeReadView();
@@ -102,25 +103,25 @@ GeometryMapOutput::GeometryMapOutput(LivoSystem& system,
       geometry_options_, options_.map,
       [this](std::uint64_t id) {
         if (stopping_) throw std::runtime_error("Geometry map output stopped");
-        if (!view_ || id >= view_->frame_count())
+        if (!keyframe_view_ || id >= keyframe_view_->frame_count())
           throw std::out_of_range("Geometry cloud exceeds fixed read view");
-        return view_->ReadBodyCloud(id,
-                                    geometry_options_.max_points_per_keyframe);
+        return keyframe_view_->ReadBodyCloud(
+            id, geometry_options_.max_points_per_keyframe);
       },
       [this] { return stopping_.load(); });
   ObserveFrontier({}, nullptr, initial, {});
   if (observe_error_) std::rethrow_exception(observe_error_);
-  thread_ = std::thread(&GeometryMapOutput::Run, this);
+  thread_ = std::thread(&GeometryMapWorker::Run, this);
 }
 
-GeometryMapOutput::~GeometryMapOutput() { Stop(); }
+GeometryMapWorker::~GeometryMapWorker() { Stop(); }
 
-bool GeometryMapOutput::ApplyRevisions(
+bool GeometryMapWorker::ApplyRevisions(
     const std::vector<OnlineSubmap>& revisions, const Keyframe* keyframe,
     std::uint64_t frame_count) {
   if (keyframe && (!frame_count || keyframe->id != frame_count - 1))
     throw std::invalid_argument("Geometry keyframe is not the committed tail");
-  const auto* previous = groups_.empty() ? nullptr : &groups_.back();
+  const auto* previous = submaps_.empty() ? nullptr : &submaps_.back();
   auto tail =
       geometry_detail::ReviseSubmapTail(previous, revisions, frame_count);
   if (tail.empty() ||
@@ -128,16 +129,16 @@ bool GeometryMapOutput::ApplyRevisions(
        geometry_detail::SameMembership(*previous, tail.front()))) {
     return false;
   }
-  if (previous) groups_.back() = std::move(tail.front());
+  if (previous) submaps_.back() = std::move(tail.front());
   for (std::size_t i = previous ? 1 : 0; i < tail.size(); ++i)
-    groups_.push_back(std::move(tail[i]));
-  submap_count_ = groups_.size();
-  last_membership_revision_ = groups_.back().membership_revision;
-  last_membership_state_ = groups_.back().state;
+    submaps_.push_back(std::move(tail[i]));
+  submap_count_ = submaps_.size();
+  last_membership_revision_ = submaps_.back().membership_revision;
+  last_membership_state_ = submaps_.back().state;
   return true;
 }
 
-void GeometryMapOutput::Observe(const OnlineSubmapUpdate& update) noexcept {
+void GeometryMapWorker::Observe(const OnlineSubmapUpdate& update) noexcept {
   const auto frontier =
       update.poses ? std::optional<PoseFrontier>(update.poses->frontier())
                    : std::nullopt;
@@ -145,12 +146,12 @@ void GeometryMapOutput::Observe(const OnlineSubmapUpdate& update) noexcept {
                   update.poses, /*full_observation=*/true);
 }
 
-void GeometryMapOutput::ObserveDelta(const OnlineSubmapDelta& update) noexcept {
+void GeometryMapWorker::ObserveDelta(const OnlineSubmapDelta& update) noexcept {
   ObserveFrontier(update.revisions, update.keyframe.get(), update.frontier,
                   update.poses);
 }
 
-void GeometryMapOutput::ObserveFrontier(
+void GeometryMapWorker::ObserveFrontier(
     const std::vector<OnlineSubmap>& revisions, const Keyframe* keyframe,
     std::optional<PoseFrontier> frontier,
     const std::shared_ptr<const PoseSnapshot>& snapshot,
@@ -249,13 +250,14 @@ void GeometryMapOutput::ObserveFrontier(
       header.error = frame_limit
                          ? "Geometry map exceeds configured max_keyframes"
                          : "Geometry map exceeds configured message budget";
-      groups_.clear();
+      submaps_.clear();
       latest_full_poses_.reset();
     } else if (full_observation) {
       latest_full_poses_ = snapshot;
     }
-    if (pending_) ++stats_.coalesced;
-    pending_ = Observed{header, limited_ ? nullptr : snapshot, Clock::now()};
+    if (pending_update_) ++stats_.coalesced;
+    pending_update_ =
+        PendingUpdate{header, limited_ ? nullptr : snapshot, Clock::now()};
     latest_header_ = std::move(header);
     have_source_ = true;
     ++stats_.observed;
@@ -266,22 +268,22 @@ void GeometryMapOutput::ObserveFrontier(
     observe_error_ = std::current_exception();
     terminal_pending_ = true;
     latest_full_poses_.reset();
-    groups_.clear();
-    if (pending_) pending_->poses.reset();
+    submaps_.clear();
+    if (pending_update_) pending_update_->poses.reset();
   }
 }
 
-void GeometryMapOutput::Poll() { Poll(false); }
+void GeometryMapWorker::SchedulePendingBuild() { SchedulePendingBuild(false); }
 
-void GeometryMapOutput::Poll(bool force) {
+void GeometryMapWorker::SchedulePendingBuild(bool force) {
   if (!options_.enabled || finished_) return;
   const auto start = Clock::now();
   try {
     std::lock_guard<std::mutex> lock(mutex_);
     if (failed_) {
-      pending_.reset();
+      pending_update_.reset();
       latest_full_poses_.reset();
-      groups_.clear();
+      submaps_.clear();
       return;
     }
     if (busy_) return;
@@ -293,27 +295,28 @@ void GeometryMapOutput::Poll(bool force) {
       header.revision = ++revision_;
       header.status = GeometryMapStatus::kError;
       header.error = ErrorText(observe_error_);
-      pending_ = Observed{std::move(header), {}, Clock::now()};
+      pending_update_ = PendingUpdate{std::move(header), {}, Clock::now()};
       observe_error_ = {};
     }
-    if (!pending_) return;
-    const bool urgent = pending_->header.status != GeometryMapStatus::kReady &&
-                        !nonready_delivered_;
+    if (!pending_update_) return;
+    const bool urgent =
+        pending_update_->header.status != GeometryMapStatus::kReady &&
+        !nonready_delivered_;
     if (!force && !urgent && have_delivery_ &&
         std::chrono::duration<double>(Clock::now() - last_delivery_).count() <
             1 / options_.max_frequency_hz)
       return;
-    std::optional<KeyframeReadView> view;
-    std::vector<OnlineSubmap> groups;
-    if (pending_->header.status == GeometryMapStatus::kReady) {
+    std::optional<KeyframeReadView> keyframe_view;
+    std::vector<OnlineSubmap> submaps;
+    if (pending_update_->header.status == GeometryMapStatus::kReady) {
       try {
-        view = system_.GetKeyframeReadView();
-        if (view->frame_count() < pending_->header.frame_count)
+        keyframe_view = system_.GetKeyframeReadView();
+        if (keyframe_view->frame_count() < pending_update_->header.frame_count)
           throw std::invalid_argument("Geometry read view precedes its poses");
-        if (!pending_->poses) {
+        if (!pending_update_->poses) {
           auto poses = system_.GetPoseSnapshot();
           CheckHeader(poses->frontier());
-          const auto& header = pending_->header;
+          const auto& header = pending_update_->header;
           if (poses->version != header.pose_version ||
               poses->frame_count != header.frame_count ||
               poses->optimized_frame_count != header.optimized_frame_count ||
@@ -321,22 +324,22 @@ void GeometryMapOutput::Poll(bool force) {
             throw std::invalid_argument(
                 "Geometry pose snapshot does not match the observed frontier");
           }
-          pending_->poses = std::move(poses);
+          pending_update_->poses = std::move(poses);
         }
-        groups.assign(groups_.begin(), groups_.end());
+        submaps.assign(submaps_.begin(), submaps_.end());
       } catch (...) {
-        pending_->header.status = GeometryMapStatus::kError;
-        pending_->header.error = ErrorText(std::current_exception());
-        pending_->poses.reset();
-        view.reset();
+        pending_update_->header.status = GeometryMapStatus::kError;
+        pending_update_->header.error = ErrorText(std::current_exception());
+        pending_update_->poses.reset();
+        keyframe_view.reset();
         terminal_pending_ = true;
         latest_full_poses_.reset();
-        groups_.clear();
+        submaps_.clear();
       }
     }
-    task_.emplace(
-        Task{std::move(*pending_), std::move(groups), std::move(view)});
-    pending_.reset();
+    build_job_.emplace(BuildJob{std::move(*pending_update_), std::move(submaps),
+                                std::move(keyframe_view)});
+    pending_update_.reset();
     busy_ = true;
     ++stats_.submitted;
     stats_.peak_work_payloads = 1;
@@ -344,11 +347,11 @@ void GeometryMapOutput::Poll(bool force) {
     condition_.notify_all();
   } catch (...) {
     RecordFailure(ErrorText(std::current_exception()));
-    pending_.reset();
+    pending_update_.reset();
   }
 }
 
-void GeometryMapOutput::RecordFailure(const std::string& error) {
+void GeometryMapWorker::RecordFailure(const std::string& error) {
   std::lock_guard<std::mutex> lock(mutex_);
   if (failed_) return;
   failed_ = true;
@@ -357,27 +360,27 @@ void GeometryMapOutput::RecordFailure(const std::string& error) {
   LOG(ERROR) << "livo_atlas geometry map output: " << stats_.error;
 }
 
-void GeometryMapOutput::Run() {
+void GeometryMapWorker::Run() {
   for (;;) {
-    std::optional<Task> task;
+    std::optional<BuildJob> job;
     {
       std::unique_lock<std::mutex> lock(mutex_);
-      condition_.wait(lock, [&] { return stopping_.load() || task_; });
+      condition_.wait(lock, [&] { return stopping_.load() || build_job_; });
       if (stopping_) return;
-      task = std::move(task_);
-      task_.reset();
+      job = std::move(build_job_);
+      build_job_.reset();
     }
     const auto start = Clock::now();
-    auto result = std::move(task->source.header);
+    auto result = std::move(job->update.header);
     std::uint64_t reads = 0;
     try {
       if (result.status == GeometryMapStatus::kReady) {
-        view_ = std::move(task->view);
+        keyframe_view_ = std::move(job->keyframe_view);
         double timestamp = 0;
         if (result.frame_count) {
           const auto id = result.frame_count - 1;
           if (!timestamp_ || timestamp_->first != id) {
-            timestamp_ = std::make_pair(id, view_->ReadTimestamp(id));
+            timestamp_ = std::make_pair(id, keyframe_view_->ReadTimestamp(id));
             ++reads;
           }
           timestamp = timestamp_->second;
@@ -385,7 +388,7 @@ void GeometryMapOutput::Run() {
             throw std::invalid_argument(
                 "Geometry map timestamp must be finite");
         }
-        auto built = builder_->Build(task->groups, task->source.poses);
+        auto built = builder_->Build(job->submaps, job->update.poses);
         built.producer_id = std::move(result.producer_id);
         built.revision = result.revision;
         built.max_keyframes = result.max_keyframes;
@@ -402,20 +405,20 @@ void GeometryMapOutput::Run() {
       result.sources.clear();
       result.points.clear();
     }
-    GeometryMapBuilderStats geometry_stats;
-    const bool have_geometry_stats = static_cast<bool>(builder_);
-    if (builder_) geometry_stats = builder_->GetStats();
+    GeometryMapBuilderStats builder_stats;
+    const bool have_builder_stats = static_cast<bool>(builder_);
+    if (builder_) builder_stats = builder_->GetStats();
     if (result.status != GeometryMapStatus::kReady) {
       builder_.reset();
-      view_.reset();
-      geometry_stats.cached_points = 0;
-      geometry_stats.geometry.resident_submaps = 0;
-      geometry_stats.geometry.resident_voxels = 0;
+      keyframe_view_.reset();
+      builder_stats.cached_points = 0;
+      builder_stats.cache.resident_submaps = 0;
+      builder_stats.cache.resident_voxels = 0;
     }
     bool delivered = false;
     try {
       if (!stopping_) {
-        consumer_(result);
+        on_snapshot_(result);
         delivered = true;
       }
     } catch (...) {
@@ -425,7 +428,7 @@ void GeometryMapOutput::Run() {
       RecordFailure(result.error);
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (have_geometry_stats) stats_.geometry = geometry_stats;
+      if (have_builder_stats) stats_.builder = builder_stats;
       stats_.timestamp_reads += reads;
       stats_.max_worker_seconds =
           std::max(stats_.max_worker_seconds, Seconds(start));
@@ -440,7 +443,7 @@ void GeometryMapOutput::Run() {
         stats_.last_submap_count = result.submap_count;
         stats_.last_source_voxel_count = result.source_voxel_count;
         stats_.last_point_count = result.points.size();
-        stats_.last_latency_seconds = Seconds(task->source.observed_at);
+        stats_.last_latency_seconds = Seconds(job->update.observed_at);
         last_delivery_ = Clock::now();
         have_delivery_ = true;
         nonready_delivered_ =
@@ -452,7 +455,7 @@ void GeometryMapOutput::Run() {
   }
 }
 
-void GeometryMapOutput::Finish() {
+void GeometryMapWorker::Finish() {
   if (finished_) return;
   if (options_.enabled) {
     if (!GetStats().failed && !terminal_pending_) {
@@ -465,9 +468,9 @@ void GeometryMapOutput::Finish() {
       }
     }
     for (;;) {
-      Poll(true);
+      SchedulePendingBuild(true);
       std::unique_lock<std::mutex> lock(mutex_);
-      if (failed_ || (!busy_ && !pending_)) break;
+      if (failed_ || (!busy_ && !pending_update_)) break;
       condition_.wait(lock, [&] { return !busy_; });
     }
   }
@@ -477,7 +480,7 @@ void GeometryMapOutput::Finish() {
   stats_.finished = true;
 }
 
-void GeometryMapOutput::Stop() {
+void GeometryMapWorker::Stop() {
   {
     // Change the wait condition under its mutex to avoid a lost wakeup.
     std::lock_guard<std::mutex> lock(mutex_);
@@ -485,10 +488,10 @@ void GeometryMapOutput::Stop() {
   }
   condition_.notify_all();
   if (thread_.joinable()) thread_.join();
-  pending_.reset();
+  pending_update_.reset();
 }
 
-GeometryMapOutputStats GeometryMapOutput::GetStats() const {
+GeometryMapWorkerStats GeometryMapWorker::GetStats() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return stats_;
 }

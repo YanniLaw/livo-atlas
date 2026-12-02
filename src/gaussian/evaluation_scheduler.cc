@@ -78,7 +78,7 @@ bool OnlineGaussianMapper::DispatchEvaluation(const GaussianMapSnapshot& map) {
         options_.joint_render_policy, &reason);
     if (!selected) continue;
     Command command;
-    if (map.map_sequence != acknowledged_map_) {
+    if (map.map_sequence != acknowledged_map_sequence_) {
       if (evaluation_sync_attempted_ && content) {
         evaluation_content_attempts_ = 0;
         evaluation_sync_attempted_ = false;
@@ -106,7 +106,7 @@ bool OnlineGaussianMapper::DispatchEvaluation(const GaussianMapSnapshot& map) {
 
 void OnlineGaussianMapper::HandleEvaluationReply(const Reply& reply) {
   if (reply.kind == ReplyKind::kEvaluationStatus) {
-    evaluation_saved_sequence_ = reply.command.state_sequence;
+    evaluation_saved_sequence_ = reply.command.evaluation_sequence;
     return;
   }
   const auto& captured = *reply.command.evaluation;

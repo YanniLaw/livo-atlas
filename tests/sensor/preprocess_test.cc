@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <iterator>
@@ -75,6 +76,31 @@ TEST_F(SensorPreprocessTest, VelodyneRetainsOriginalTimeDivision) {
   preprocess_.Process(LidarScan{17, points}, &result);
   ASSERT_EQ(result.size(), 1);
   EXPECT_FLOAT_EQ(result[0].curvature, 2.5);
+}
+
+TEST_F(SensorPreprocessTest, VelodyneRepairsMissingTimesAcrossYawWrap) {
+  pcl::PointCloud<VelodynePoint> scan;
+  VelodynePoint point{};
+  point.x = 2;
+  scan.push_back(point);
+  point.x = 0;
+  point.y = -2;
+  scan.push_back(point);
+  point.y = 2;
+  scan.push_back(point);
+  point.y = -2;
+  scan.push_back(point);
+
+  PointCloud result;
+  preprocess_.Process(LidarScan{17, scan}, &result);
+  ASSERT_EQ(result.size(), 3u);
+  const double quarter_turn_deg = std::atan2(2.0f, 0.0f) * 57.2957;
+  const float first_offset_ms = quarter_turn_deg / 3.61;
+  const float second_offset_ms = (360.0 - quarter_turn_deg) / 3.61;
+  const float wrapped_offset_ms = first_offset_ms + 360.0 / 3.61;
+  EXPECT_EQ(result[0].curvature, first_offset_ms);
+  EXPECT_EQ(result[1].curvature, second_offset_ms);
+  EXPECT_EQ(result[2].curvature, wrapped_offset_ms);
 }
 
 template <typename Point>

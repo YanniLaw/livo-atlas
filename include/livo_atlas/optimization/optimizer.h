@@ -71,7 +71,7 @@ class Optimizer {
 
  private:
   PoseGraphOptions options_;
-  std::vector<RigidTransform> raw_poses_;
+  std::vector<RigidTransform> odometry_poses_;
   std::vector<LoopConstraint> constraints_;
 };
 

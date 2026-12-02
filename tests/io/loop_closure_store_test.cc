@@ -87,16 +87,17 @@ class LoopClosureStoreTest : public testing::Test {
   }
 
   LoopTaskResult Result(
-      std::uint64_t query_id = 2,
+      std::uint64_t query_submap_id = 2,
       const LoopAdmissionOptions& options = loop_test::NearbyOptions()) {
     LoopAdmissionInput input;
-    input.query_id = query_id;
+    input.query_submap_id = query_submap_id;
     input.poses = poses_->MaterializePoseSnapshot(0, 4);
     for (const auto& pose : input.poses.poses)
-      input.raw_poses.push_back(pose.map_from_body);
+      input.raw_poses.push_back(pose.parent_from_body());
     for (std::uint64_t id = 0; id < 4; ++id) {
       input.submaps.push_back({poses_->Read(id), 10.0 + id, 10.0 + id,
-                               input.poses.poses[id].map_from_body, 0, 4, 0});
+                               input.poses.poses[id].parent_from_body(), 0, 4,
+                               0});
     }
     LoopTask task{
         1, std::move(input), {10, 11, 12, 13}, frames_->CaptureReadView()};

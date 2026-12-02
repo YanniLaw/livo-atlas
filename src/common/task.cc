@@ -80,7 +80,7 @@ void Task::SetThreadPool(ThreadPoolInterface* thread_pool) {
 void Task::AddDependentTask(Task* dependent_task) {
   std::lock_guard<std::mutex> locker(mutex_);
   if (state_ == COMPLETED) {
-    dependent_task->OnDependenyCompleted();
+    dependent_task->OnDependencyCompleted();
     return;
   }
   bool inserted = dependent_tasks_.insert(dependent_task).second;
@@ -92,7 +92,7 @@ void Task::RemoveDependentTask(Task* dependent_task) {
   dependent_tasks_.erase(dependent_task);
 }
 
-void Task::OnDependenyCompleted() {
+void Task::OnDependencyCompleted() {
   std::lock_guard<std::mutex> locker(mutex_);
   CHECK(state_ == NEW || state_ == DISPATCHED);
   --uncompleted_dependencies_;
@@ -118,7 +118,7 @@ void Task::Execute() {
   std::lock_guard<std::mutex> locker(mutex_);
   state_ = COMPLETED;
   for (Task* dependent_task : dependent_tasks_) {
-    dependent_task->OnDependenyCompleted();
+    dependent_task->OnDependencyCompleted();
   }
 }
 

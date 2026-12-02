@@ -16,7 +16,7 @@ namespace livo_atlas {
 struct GeometryMapBuilderStats {
   std::uint64_t cache_hits = 0, cache_evictions = 0, cache_invalidations = 0;
   std::uint64_t cached_points = 0, peak_cached_points = 0;
-  GeometryCacheStats geometry;
+  GeometryCacheStats cache;
 };
 
 // The caller serializes access and keeps the reader's committed data immutable.

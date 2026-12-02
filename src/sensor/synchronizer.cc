@@ -23,8 +23,8 @@ SyncStatus SynchronizeScan(FrontendMode mode, SensorBuffers* buffers,
   }
   output.lidar_cloud = buffers->point_clouds.front().cloud;
   output.scan_start_time = buffers->point_clouds.front().timestamp;
-  output.scan_end_time =
-      output.scan_start_time + output.lidar_cloud->back().curvature / 1000.0;
+  output.scan_end_time = output.scan_start_time +
+                         PointTimeOffsetMs(output.lidar_cloud->back()) / 1000.0;
   if (use_imu) {
     output.current_cloud = output.lidar_cloud;
     if (buffers->latest_imu_time < output.scan_end_time) {
@@ -72,7 +72,8 @@ SyncStatus SynchronizeLivo(double exposure_time, SensorBuffers* buffers,
   }
   const auto& latest_scan = buffers->point_clouds.back();
   const double latest_scan_end_time =
-      latest_scan.timestamp + latest_scan.cloud->back().curvature / 1000.0;
+      latest_scan.timestamp +
+      PointTimeOffsetMs(latest_scan.cloud->back()) / 1000.0;
   if (image_time < output.last_lidar_update_time + 0.00001) {
     buffers->images.pop_front();
     return SyncStatus::kImageDropped;
@@ -108,13 +109,17 @@ SyncStatus SynchronizeLivo(double exposure_time, SensorBuffers* buffers,
       const float cutoff_ms =
           (group.lidar_update_time - scan_start_time) * 1000.0f;
       for (auto point : scan.cloud->points) {
-        if (point.curvature < cutoff_ms) {
-          point.curvature +=
-              (scan_start_time - output.last_lidar_update_time) * 1000.0f;
+        const float offset_ms = PointTimeOffsetMs(point);
+        if (offset_ms < cutoff_ms) {
+          SetPointTimeOffsetMs(
+              point,
+              offset_ms +
+                  (scan_start_time - output.last_lidar_update_time) * 1000.0f);
           output.current_cloud->points.push_back(point);
         } else {
-          point.curvature +=
-              (scan_start_time - group.lidar_update_time) * 1000.0f;
+          SetPointTimeOffsetMs(
+              point, offset_ms +
+                         (scan_start_time - group.lidar_update_time) * 1000.0f);
           output.next_cloud->points.push_back(point);
         }
       }

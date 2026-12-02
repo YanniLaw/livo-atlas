@@ -26,7 +26,7 @@ class VioSamplingTest : public ::testing::Test {
     manager_.img_point_cov = 100;
     manager_.exposure_estimate_en = true;
     manager_.inverse_composition_en = false;
-    manager_.SetImuToLidarExtrinsic(Vector3d::Zero(), Matrix3d::Identity());
+    manager_.SetImuFromLidarExtrinsic(Vector3d::Zero(), Matrix3d::Identity());
     manager_.SetLidarToCameraExtrinsic(RigidTransform{});
     manager_.InitializeVio();
     manager_.total_points = 1;
@@ -112,9 +112,9 @@ TEST(VioSamplingConfigTest, RejectsNonPositiveAndOddPatchSizes) {
     manager.raycast_en = false;
     manager.patch_size = patch_size;
     manager.patch_pyramid_level = 4;
-    manager.Rli = Matrix3d::Identity();
+    manager.lidar_from_imu_rotation_ = Matrix3d::Identity();
     manager.Rcl = Matrix3d::Identity();
-    manager.Pli = Vector3d::Zero();
+    manager.lidar_from_imu_translation_ = Vector3d::Zero();
     manager.Pcl = Vector3d::Zero();
     EXPECT_THROW(manager.InitializeVio(), std::invalid_argument);
     EXPECT_EQ(manager.visual_submap, nullptr);

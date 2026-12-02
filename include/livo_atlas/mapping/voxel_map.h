@@ -117,7 +117,7 @@ class VoxelOctreeNode {
   double voxel_center_[3];  // x, y, z
   std::vector<int> layer_init_num_;
   float quater_length_;
-  float planer_threshold_;
+  float max_plane_normal_variance_;
   int points_size_threshold_;
   int update_size_threshold_;
   int max_points_num_;
@@ -127,12 +127,12 @@ class VoxelOctreeNode {
   bool update_enable_;
 
   VoxelOctreeNode(int max_layer, int layer, int points_size_threshold,
-                  int max_points_num, float planer_threshold)
+                  int max_points_num, float max_plane_normal_variance)
       : max_layer_(max_layer),
         layer_(layer),
         points_size_threshold_(points_size_threshold),
         max_points_num_(max_points_num),
-        planer_threshold_(planer_threshold) {
+        max_plane_normal_variance_(max_plane_normal_variance) {
     temp_points_.clear();
     octo_state_ = 0;
     new_points_ = 0;

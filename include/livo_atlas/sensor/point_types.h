@@ -22,6 +22,15 @@ enum LidarType {
 using Point = pcl::PointXYZINormal;
 using PointCloud = pcl::PointCloud<Point>;
 using ColoredCloud = pcl::PointCloud<pcl::PointXYZRGB>;
+
+// The PCL field stores milliseconds relative to the current cloud's time
+// origin.
+inline float PointTimeOffsetMs(const Point& point) { return point.curvature; }
+
+inline void SetPointTimeOffsetMs(Point& point, float offset_ms) {
+  point.curvature = offset_ms;
+}
+
 }  // namespace livo_atlas
 
 // Driver field layouts. Time units follow the original preprocessing branches;

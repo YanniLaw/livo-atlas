@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_GAUSSIAN_GAUSSIAN_RENDER_OUTPUT_H_
-#define LIVO_ATLAS_GAUSSIAN_GAUSSIAN_RENDER_OUTPUT_H_
+#ifndef LIVO_ATLAS_GAUSSIAN_GAUSSIAN_RENDER_DISPATCHER_H_
+#define LIVO_ATLAS_GAUSSIAN_GAUSSIAN_RENDER_DISPATCHER_H_
 
 #include <chrono>
 #include <condition_variable>
@@ -15,7 +15,7 @@
 
 namespace livo_atlas {
 
-struct GaussianRenderOutputStats {
+struct GaussianRenderDispatcherStats {
   std::uint64_t observed = 0;
   std::uint64_t submitted = 0;
   std::uint64_t coalesced = 0;
@@ -32,21 +32,22 @@ struct GaussianRenderOutputStats {
   std::string error;
 };
 
-// Observe/Finish have a single owner. The consumer runs serially outside the
+// Observe/Finish have a single owner. The publish runs serially outside the
 // mutex; it must eventually return. true means native calls completed, never
 // remote delivery. Finish joins before the publisher may be destroyed.
-class GaussianRenderOutput {
+class GaussianRenderDispatcher {
  public:
-  using Consumer = std::function<bool(const GaussianRenderSnapshot&)>;
+  using PublishCallback = std::function<bool(const GaussianRenderSnapshot&)>;
 
-  GaussianRenderOutput(GaussianRenderOptions options, Consumer consumer);
-  ~GaussianRenderOutput();
-  GaussianRenderOutput(const GaussianRenderOutput&) = delete;
-  GaussianRenderOutput& operator=(const GaussianRenderOutput&) = delete;
+  GaussianRenderDispatcher(GaussianRenderOptions options,
+                           PublishCallback publish);
+  ~GaussianRenderDispatcher();
+  GaussianRenderDispatcher(const GaussianRenderDispatcher&) = delete;
+  GaussianRenderDispatcher& operator=(const GaussianRenderDispatcher&) = delete;
 
   void Observe(const GaussianRenderSnapshot& source) noexcept;
   void Finish() noexcept;
-  GaussianRenderOutputStats GetStats() const;
+  GaussianRenderDispatcherStats GetStats() const;
 
  private:
   void Run() noexcept;
@@ -54,19 +55,19 @@ class GaussianRenderOutput {
   void Queue(GaussianRenderSnapshot source, bool urgent);
 
   const GaussianRenderOptions options_;
-  const Consumer consumer_;
+  const PublishCallback publish_;
   const std::string producer_id_;
   mutable std::mutex mutex_;
   std::condition_variable condition_;
-  // latest_ is metadata only; deduplication never retains RGB ownership.
-  std::optional<GaussianRenderSnapshot> latest_;
-  std::optional<GaussianRenderSnapshot> pending_;
+  // Only the pending snapshot can retain the RGB payload.
+  std::optional<GaussianRenderSnapshot> last_snapshot_header_;
+  std::optional<GaussianRenderSnapshot> pending_snapshot_;
   std::weak_ptr<const GaussianRender> latest_render_;
-  GaussianRenderOutputStats stats_;
+  GaussianRenderDispatcherStats stats_;
   bool urgent_ = false;
   bool closing_ = false;
   std::thread thread_;
 };
 
 }  // namespace livo_atlas
-#endif  // LIVO_ATLAS_GAUSSIAN_GAUSSIAN_RENDER_OUTPUT_H_
+#endif  // LIVO_ATLAS_GAUSSIAN_GAUSSIAN_RENDER_DISPATCHER_H_

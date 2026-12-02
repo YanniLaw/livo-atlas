@@ -42,7 +42,7 @@ void ValidateProposal(const LoopTask& task, const LoopAdmissionResult& result) {
   const auto& c = loop.constraint;
   if (loop.target.primary.id >= loop.source.primary.id ||
       loop.source.primary.id >= input.submaps.size() ||
-      loop.source.primary.id != input.query_id ||
+      loop.source.primary.id != input.query_submap_id ||
       !loop_admission_io::SameMembership(
           loop.target, input.submaps[loop.target.primary.id].membership) ||
       !loop_admission_io::SameMembership(
@@ -67,19 +67,23 @@ LoopCommitStatus ValidateLoopCommit(
     const std::vector<double>& current_timestamps) {
   ValidateProposal(task, result);
   const auto& previous = task.input;
-  const auto& a = previous.poses;
-  const auto& b = current.poses;
-  const auto n = a.frame_count;
-  if (b.version != a.version || b.base_version != a.base_version ||
-      b.optimized_frame_count != a.optimized_frame_count ||
-      b.parent_frame != a.parent_frame || b.tail_policy != a.tail_policy ||
-      b.frame_count < n || current.raw_poses.size() != b.frame_count ||
-      b.poses.size() != b.frame_count ||
-      current_timestamps.size() != b.frame_count ||
+  const auto& dispatch_poses = previous.poses;
+  const auto& current_poses = current.poses;
+  const auto dispatch_frame_count = dispatch_poses.frame_count;
+  if (current_poses.version != dispatch_poses.version ||
+      current_poses.base_version != dispatch_poses.base_version ||
+      current_poses.optimized_frame_count !=
+          dispatch_poses.optimized_frame_count ||
+      current_poses.parent_frame != dispatch_poses.parent_frame ||
+      current_poses.tail_policy != dispatch_poses.tail_policy ||
+      current_poses.frame_count < dispatch_frame_count ||
+      current.raw_poses.size() != current_poses.frame_count ||
+      current_poses.poses.size() != current_poses.frame_count ||
+      current_timestamps.size() != current_poses.frame_count ||
       current.submaps.size() < previous.submaps.size() ||
       current.accepted_loops.size() != previous.accepted_loops.size())
     return LoopCommitStatus::kStale;
-  for (std::size_t id = 0; id < n; ++id) {
+  for (std::size_t id = 0; id < dispatch_frame_count; ++id) {
     if (current_timestamps[id] != task.timestamps[id] ||
         (current.raw_poses[id].rotation.array() !=
          previous.raw_poses[id].rotation.array())
@@ -87,9 +91,9 @@ LoopCommitStatus ValidateLoopCommit(
         (current.raw_poses[id].translation.array() !=
          previous.raw_poses[id].translation.array())
             .any() ||
-        b.poses[id].id != a.poses[id].id ||
-        !SamePose(b.poses[id].parent_from_body(),
-                  a.poses[id].parent_from_body()))
+        current_poses.poses[id].id != dispatch_poses.poses[id].id ||
+        !SamePose(current_poses.poses[id].parent_from_body(),
+                  dispatch_poses.poses[id].parent_from_body()))
       return LoopCommitStatus::kStale;
   }
   for (std::size_t i = 0; i < previous.submaps.size(); ++i) {
@@ -98,8 +102,9 @@ LoopCommitStatus ValidateLoopCommit(
     if (!loop_admission_io::SameMembership(old.membership, now.membership) ||
         old.first_timestamp != now.first_timestamp ||
         old.last_timestamp != now.last_timestamp ||
-        now.pose_version != b.version || now.frame_count != b.frame_count ||
-        now.optimized_frame_count != b.optimized_frame_count ||
+        now.pose_version != current_poses.version ||
+        now.frame_count != current_poses.frame_count ||
+        now.optimized_frame_count != current_poses.optimized_frame_count ||
         !SamePose(old.parent_from_submap, now.parent_from_submap))
       return LoopCommitStatus::kStale;
   }

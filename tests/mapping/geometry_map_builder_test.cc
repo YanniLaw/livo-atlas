@@ -95,7 +95,8 @@ TEST(GeometryMapBuilderTest, CachesFullLocalFragmentsAndUsesPrimaryOnly) {
           .toRotationMatrix();
   for (auto& pose : rigid->poses) {
     pose.map_from_body.translation =
-        rotation * pose.map_from_body.translation + Eigen::Vector3d(3, -2, 1);
+        rotation * pose.parent_from_body().translation +
+        Eigen::Vector3d(3, -2, 1);
     pose.map_from_body.rotation = rotation;
   }
   const auto moved = builder.Build(ThreeGroups(), rigid);

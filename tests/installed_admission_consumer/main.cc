@@ -8,11 +8,11 @@
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/gaussian_render_options.h"
-#include "livo_atlas/core/geometry_map_output.h"
+#include "livo_atlas/core/geometry_map_worker.h"
+#include "livo_atlas/core/keyframe_trajectory_worker.h"
 #include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/map_publisher_options.h"
-#include "livo_atlas/core/trajectory_output.h"
 #include "livo_atlas/io/loop_closure_store.h"
 #include "livo_atlas/loop_closure/loop_admission.h"
 #include "livo_atlas/loop_closure/loop_registration.h"
@@ -120,15 +120,15 @@ int RunInstalledAdmissionConsumer() {
         throw std::runtime_error("Installed map correction is not identity");
       // Read these values only after Finish has joined their sole writer.
       std::vector<TrajectorySnapshot> received;
-      TrajectoryOutputOptions trajectory_options;
+      KeyframeTrajectoryWorkerOptions trajectory_options;
       trajectory_options.enabled = true;
-      TrajectoryOutput trajectory(
+      KeyframeTrajectoryWorker trajectory(
           system, trajectory_options,
           [&](const auto& item) { received.push_back(item); });
       std::vector<GeometryMapSnapshot> maps;
-      GeometryMapOutputOptions geometry_options;
+      GeometryMapWorkerOptions geometry_options;
       geometry_options.enabled = true;
-      GeometryMapOutput geometry(
+      GeometryMapWorker geometry(
           system, geometry_options, options.geometry,
           [&](const auto& item) { maps.push_back(item); });
       system.SetOnlineSubmapCallback([&](const auto& update) {

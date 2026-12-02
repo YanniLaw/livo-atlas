@@ -220,7 +220,7 @@ GeometryMapSnapshot GeometryMapBuilder::Build(
 
 GeometryMapBuilderStats GeometryMapBuilder::GetStats() const {
   auto result = stats_;
-  result.geometry = mapper_.GetStats();
+  result.cache = mapper_.GetStats();
   return result;
 }
 

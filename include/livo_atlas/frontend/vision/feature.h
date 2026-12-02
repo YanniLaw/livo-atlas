@@ -26,7 +26,7 @@ struct Feature {
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 
   enum FeatureType { CORNER, EDGELET };
-  int id_;
+  int frame_id;       //!< Frame that supplied this observation.
   FeatureType type_;  //!< Type can be corner or edgelet.
   cv::Mat img_;       //!< Image associated with the patch feature
   Vector2d px_;       //!< Coordinates in pixels on pyramid level 0.
@@ -44,17 +44,18 @@ struct Feature {
   double inv_expo_time_;  //!< Inverse exposure time of the image where the
                           //!< patch feature was extracted.
 
-  Feature(VisualPoint *_point, float *_patch, const Vector2d &_px,
-          const Vector3d &_f, const Sophus::SE3 &_T_f_w, int _level)
+  Feature(VisualPoint *landmark, float *owned_patch, const Vector2d &pixel,
+          const Vector3d &bearing, const Sophus::SE3 &camera_from_world,
+          int pyramid_level)
       : type_(CORNER),
-        px_(_px),
-        f_(_f),
-        T_f_w_(_T_f_w),
+        px_(pixel),
+        f_(bearing),
+        T_f_w_(camera_from_world),
         mean_(0),
         score_(0),
-        level_(_level),
-        patch_(_patch),
-        point_(_point) {}
+        level_(pyramid_level),
+        patch_(owned_patch),
+        point_(landmark) {}
 
   inline Vector3d CameraPositionInWorld() const {
     return T_f_w_.inverse().translation();

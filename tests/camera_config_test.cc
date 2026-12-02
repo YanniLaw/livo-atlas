@@ -115,7 +115,7 @@ TEST(VioExtrinsicsTest, PreservesNonIdentityFrameDirectionsAndTranslations) {
   manager.patch_pyramid_level = 4;
   Eigen::Matrix3d imu_from_lidar;
   imu_from_lidar << 0, -1, 0, 1, 0, 0, 0, 0, 1;
-  manager.SetImuToLidarExtrinsic(Eigen::Vector3d(1, 2, 3), imu_from_lidar);
+  manager.SetImuFromLidarExtrinsic(Eigen::Vector3d(1, 2, 3), imu_from_lidar);
   RigidTransform camera_from_lidar;
   camera_from_lidar.rotation << 1, 0, 0, 0, 0, -1, 0, 1, 0;
   camera_from_lidar.translation = Eigen::Vector3d(4, 5, 6);

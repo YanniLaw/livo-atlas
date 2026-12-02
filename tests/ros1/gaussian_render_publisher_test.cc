@@ -10,9 +10,8 @@
 #include <vector>
 
 #include "gaussian/render_publisher_test_helpers.h"
-#include "livo_atlas/gaussian/gaussian_render_output.h"
-
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/gaussian/gaussian_render_dispatcher.h"
 
 namespace livo_atlas {
 namespace {
@@ -155,7 +154,7 @@ TEST(GaussianRenderPublisherTest, LiveContextReceivesJoinedStoppedFrame) {
                                           "map");
   GaussianRenderOptions options;
   options.enabled = true;
-  GaussianRenderOutput output(
+  GaussianRenderDispatcher output(
       options, [&](const auto& source) { return publisher.Publish(source); });
   output.Observe(test::PublicationSnapshot());
   output.Finish();

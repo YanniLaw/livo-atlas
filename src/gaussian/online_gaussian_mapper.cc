@@ -106,7 +106,7 @@ OnlineGaussianMapper::OnlineGaussianMapper(LivoSystem& system,
   map_index_.ObserveDelta(initial);
   if (!fs::create_directory(options_.output_directory))
     throw std::runtime_error("Could not create Gaussian output directory");
-  state_sequence_ = 1;
+  status_sequence_ = 1;
   thread_ = std::thread(&OnlineGaussianMapper::Run, this);
 }
 
@@ -115,7 +115,7 @@ OnlineGaussianMapper::~OnlineGaussianMapper() { Finish(); }
 void OnlineGaussianMapper::Invalidate() {
   ready_.reset();
   saved_preview_name_.clear();
-  ++state_sequence_;
+  ++status_sequence_;
 }
 
 void OnlineGaussianMapper::Fail(const std::string& message) noexcept {
@@ -250,7 +250,7 @@ void OnlineGaussianMapper::ObserveUpdate(
     stats_.submap_id = submap_ ? submap_->primary.id : 0;
     stats_.generation = generation_;
     stats_.pose_version = next.version;
-    ++state_sequence_;
+    ++status_sequence_;
     RefreshRenderDemand();
     RefreshEvaluationDemand();
   } catch (const std::exception& error) {
@@ -319,7 +319,7 @@ void OnlineGaussianMapper::HandleReply(Reply reply) {
             std::lower_bound(kLatencyBounds.begin(), kLatencyBounds.end(),
                              candidate_->latency_seconds);
         ++stats_.latency_buckets[std::distance(kLatencyBounds.begin(), bucket)];
-        ++state_sequence_;
+        ++status_sequence_;
       } else if (reply.command.accept) {
         ++stats_.stale;
       }
@@ -342,10 +342,10 @@ void OnlineGaussianMapper::HandleReply(Reply reply) {
         saved_preview_name_ = reply.detail;
       if (unsaved_ && unsaved_->job_id == reply.command.preview->job_id)
         unsaved_.reset();
-      ++state_sequence_;
+      ++status_sequence_;
       break;
     case ReplyKind::kStatus:
-      saved_status_sequence_ = reply.command.state_sequence;
+      saved_status_sequence_ = reply.command.status_sequence;
       break;
     case ReplyKind::kActivated:
     case ReplyKind::kCheckpoint:
@@ -392,11 +392,11 @@ void OnlineGaussianMapper::Dispatch() {
   } else if (unsaved_) {
     command.kind = CommandKind::kSave;
     command.preview = unsaved_;
-  } else if (state_sequence_ > saved_status_sequence_) {
+  } else if (status_sequence_ > saved_status_sequence_) {
     command.kind = CommandKind::kStatus;
     command.generation = generation_;
     command.pose_version = map_index_.frontier().version;
-    command.state_sequence = state_sequence_;
+    command.status_sequence = status_sequence_;
     if (submap_) command.submap_id = submap_->primary.id;
     command.ready = ready_ && !saved_preview_name_.empty();
     command.preview_name = command.ready ? saved_preview_name_ : "";
@@ -468,7 +468,7 @@ OnlineGaussianStats OnlineGaussianMapper::GetStats() const {
   auto result = stats_;
   if (options_.persist_submaps) {
     const auto map = map_index_.Snapshot();
-    result.map_sequence = acknowledged_map_;
+    result.map_sequence = acknowledged_map_sequence_;
     result.indexed = map.entries.size();
     for (const auto& entry : map.entries) {
       result.dirty += entry.dirty;
@@ -506,7 +506,8 @@ void OnlineGaussianMapper::Finish() noexcept {
       Poll();
       if (options_.persist_submaps && SubmapsDrained()) break;
       if (!options_.persist_submaps && connected_ && !busy_ && !pending_ &&
-          !in_flight_ && !unsaved_ && state_sequence_ == saved_status_sequence_)
+          !in_flight_ && !unsaved_ &&
+          status_sequence_ == saved_status_sequence_)
         break;
       std::this_thread::sleep_for(1ms);
     }
@@ -1015,7 +1016,7 @@ void OnlineGaussianMapper::Run() noexcept {
                 .count();
         const auto status_json = Json([&](auto& out) {
           out << "session_id" << session_id_;
-          Id(out, "state_sequence", command.state_sequence);
+          Id(out, "state_sequence", command.status_sequence);
           Id(out, "generation", command.generation);
           Id(out, "pose_version", command.pose_version);
           if (command.submap_id) Id(out, "submap_id", *command.submap_id);
@@ -1026,7 +1027,7 @@ void OnlineGaussianMapper::Run() noexcept {
         const auto temporary = options_.output_directory / "status.tmp.json";
         WriteFile(temporary, status_json);
         fs::rename(temporary, options_.output_directory / "status.json");
-        status.state_sequence = command.state_sequence;
+        status.state_sequence = command.status_sequence;
         status.generation = command.generation;
         status.pose_version = command.pose_version;
         reply.kind = ReplyKind::kStatus;
@@ -1044,7 +1045,7 @@ void OnlineGaussianMapper::Run() noexcept {
                  Id(out, "job_id", next_job_);
                  Id(out, "generation", generation_);
                  Id(out, "pose_version", stats_.pose_version);
-                 Id(out, "map_sequence", acknowledged_map_);
+                 Id(out, "map_sequence", acknowledged_map_sequence_);
                  out << "incomplete"
                      << static_cast<int>(stats_.incomplete_shutdown);
                }
@@ -1059,7 +1060,8 @@ void OnlineGaussianMapper::Run() noexcept {
               ReadId(confirmation["job_id"]) != next_job_ ||
               ReadId(confirmation["generation"]) != generation_ ||
               ReadId(confirmation["pose_version"]) != stats_.pose_version ||
-              ReadId(confirmation["map_sequence"]) != acknowledged_map_ ||
+              ReadId(confirmation["map_sequence"]) !=
+                  acknowledged_map_sequence_ ||
               static_cast<int>(confirmation["incomplete"]) !=
                   static_cast<int>(stats_.incomplete_shutdown))
             throw std::runtime_error("Gaussian stop confirmation mismatch");

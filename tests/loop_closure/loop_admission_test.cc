@@ -31,7 +31,7 @@ LoopAdmissionInput Input() {
     info.frame_count = 101;
     input.submaps.push_back(info);
   }
-  input.query_id = 5;
+  input.query_submap_id = 5;
   return input;
 }
 
@@ -42,7 +42,7 @@ GeometrySubmap ReadGeometry(std::uint64_t id, const PoseSnapshot& poses) {
   result.frame_count = poses.frame_count;
   result.optimized_frame_count = poses.optimized_frame_count;
   result.parent_frame = poses.parent_frame;
-  result.parent_from_submap = poses.poses[anchor].map_from_body;
+  result.parent_from_submap = poses.poses[anchor].parent_from_body();
   return result;
 }
 
@@ -53,7 +53,7 @@ void RefreshInfo(LoopAdmissionInput* input) {
     info.optimized_frame_count = input->poses.optimized_frame_count;
     info.parent_from_submap =
         input->poses.poses[info.membership.primary.anchor_keyframe_id]
-            .map_from_body;
+            .parent_from_body();
   }
 }
 
@@ -85,7 +85,7 @@ GeometrySubmap HistoryGeometry(std::uint64_t id, const PoseSnapshot& poses) {
   result.frame_count = poses.frame_count;
   result.optimized_frame_count = poses.optimized_frame_count;
   result.parent_frame = poses.parent_frame;
-  result.parent_from_submap = poses.poses[anchor].map_from_body;
+  result.parent_from_submap = poses.poses[anchor].parent_from_body();
   // Lower coverage makes submap 3 the unambiguous quality winner at query 10.
   if (id == 0) {
     auto data = std::make_shared<GeometryData>(*result.data);
@@ -126,9 +126,10 @@ TEST(LoopAdmissionTest, ProposesProjectedUpdateWithoutMutatingInput) {
   EXPECT_EQ(result.proposal->update.optimized_frame_count, 101u);
   EXPECT_EQ(result.proposal->update.tail_policy,
             PoseTailPolicy::kProjectedLastOptimizedAnchor);
-  EXPECT_LT(
-      result.proposal->update.poses.back().map_from_body.translation.norm(),
-      0.01);
+  EXPECT_LT(result.proposal->update.poses.back()
+                .parent_from_body()
+                .translation.norm(),
+            0.01);
   EXPECT_EQ(result.proposal->loop.constraint.from_id, 0u);
   EXPECT_EQ(result.proposal->loop.constraint.to_id, 100u);
   ASSERT_EQ(result.geometry_checks.size(), 1u);
@@ -140,7 +141,8 @@ TEST(LoopAdmissionTest, ProposesProjectedUpdateWithoutMutatingInput) {
             LoopStatus::kVerified);
   EXPECT_EQ(requested_versions, (std::vector<std::uint64_t>{0, 0, 1, 1}));
   EXPECT_DOUBLE_EQ(input.raw_poses.back().translation.x(), 0.1);
-  EXPECT_DOUBLE_EQ(input.poses.poses.back().map_from_body.translation.x(), 0.1);
+  EXPECT_DOUBLE_EQ(input.poses.poses.back().parent_from_body().translation.x(),
+                   0.1);
   EXPECT_EQ(input.poses.version, 0u);
   EXPECT_TRUE(input.accepted_loops.empty());
 }
@@ -155,7 +157,7 @@ TEST(LoopAdmissionTest, RefusesTrialsAtEachGraphGateWithoutReturningAnUpdate) {
   ASSERT_TRUE(result.trial);
   EXPECT_TRUE(result.trial->iteration_limit_reached);
   options = {};
-  options.max_factor_residual = 0.001;
+  options.max_whitened_residual_norm = 0.001;
   result = ProposeLoopUpdate(input, ReadGeometry, options);
   EXPECT_EQ(result.status, LoopAdmissionStatus::kConstraintResidual);
   EXPECT_FALSE(result.proposal);
@@ -236,7 +238,7 @@ TEST(LoopAdmissionTest, BudgetsAndNoCandidatesDoNotReadAssets) {
   options.max_keyframes = 101;
   EXPECT_EQ(ProposeLoopUpdate(input, ReadGeometry, options).status,
             LoopAdmissionStatus::kProposed);
-  input.query_id = 0;
+  input.query_submap_id = 0;
   const auto result = ProposeLoopUpdate(input, forbidden);
   EXPECT_EQ(result.status, LoopAdmissionStatus::kNoCandidate);
   EXPECT_TRUE(result.candidates.empty());
@@ -291,7 +293,7 @@ TEST(LoopAdmissionTest,
   const auto first = ProposeLoopUpdate(input, HistoryGeometry);
   ASSERT_TRUE(first.proposal);
   Accept(*first.proposal, &input);
-  input.query_id = 10;
+  input.query_submap_id = 10;
   LoopAdmissionOptions options;
   options.search.min_keyframe_gap = 120;
   const auto second = ProposeLoopUpdate(input, HistoryGeometry, options);
@@ -334,7 +336,7 @@ TEST(LoopAdmissionTest,
   const auto first = ProposeLoopUpdate(input, HistoryGeometry);
   ASSERT_TRUE(first.proposal);
   Accept(*first.proposal, &input);
-  input.query_id = 10;
+  input.query_submap_id = 10;
   LoopAdmissionOptions options;
   options.search.min_keyframe_gap = 120;
   options.max_accepted_residual_increase = 0;
@@ -343,7 +345,7 @@ TEST(LoopAdmissionTest,
   ASSERT_TRUE(rejected.trial);
   const auto& historical = rejected.trial->loop_residuals.front();
   EXPECT_GT(historical.final_whitened_norm, historical.initial_whitened_norm);
-  EXPECT_LT(historical.final_whitened_norm, options.max_factor_residual);
+  EXPECT_LT(historical.final_whitened_norm, options.max_whitened_residual_norm);
   EXPECT_FALSE(rejected.proposal);
   options.max_loops = 1;
   const auto no_read = [](auto, const auto&) -> GeometrySubmap {
@@ -359,7 +361,7 @@ TEST(LoopAdmissionTest,
   const auto first = ProposeLoopUpdate(input, HistoryGeometry);
   ASSERT_TRUE(first.proposal);
   Accept(*first.proposal, &input);
-  input.query_id = 10;
+  input.query_submap_id = 10;
   input.raw_poses[25].translation.x() = 1e200;
   LoopAdmissionOptions options;
   options.search.min_keyframe_gap = 120;
@@ -438,8 +440,8 @@ TEST(LoopAdmissionTest, RequiresRebuiltLocalSourcesAfterNonrigidPoseChange) {
     if (id == 0) {
       geometry.membership = input.submaps[0].membership;
       auto data = std::make_shared<GeometryData>(*geometry.data);
-      const auto& anchor = poses.poses[0].map_from_body;
-      const auto& member = poses.poses[1].map_from_body;
+      const auto& anchor = poses.poses[0].parent_from_body();
+      const auto& member = poses.poses[1].parent_from_body();
       RigidTransform local;
       local.rotation = anchor.rotation.transpose() * member.rotation;
       local.translation = anchor.rotation.transpose() *
@@ -520,10 +522,10 @@ TEST(LoopAdmissionTest, PreservesCallerOwnedGeometryAndAllPoseMatrices) {
     EXPECT_TRUE(input.raw_poses[i].rotation == before.raw_poses[i].rotation);
     EXPECT_TRUE(input.raw_poses[i].translation ==
                 before.raw_poses[i].translation);
-    EXPECT_TRUE(input.poses.poses[i].map_from_body.rotation ==
-                before.poses.poses[i].map_from_body.rotation);
-    EXPECT_TRUE(input.poses.poses[i].map_from_body.translation ==
-                before.poses.poses[i].map_from_body.translation);
+    EXPECT_TRUE(input.poses.poses[i].parent_from_body().rotation ==
+                before.poses.poses[i].parent_from_body().rotation);
+    EXPECT_TRUE(input.poses.poses[i].parent_from_body().translation ==
+                before.poses.poses[i].parent_from_body().translation);
   }
   for (const auto& entry : original) {
     const auto& data = *entry.second.data;
@@ -580,13 +582,14 @@ TEST(LoopAdmissionTest, RoundedRotationsDoNotScalePhysicalCorrectionBounds) {
     double displacement = 0, angle = 0;
     for (const auto& pose : baseline.proposal->update.poses) {
       displacement =
-          std::max(displacement, (pose.map_from_body.translation -
+          std::max(displacement, (pose.parent_from_body().translation -
                                   input.raw_poses[pose.id].translation)
                                      .stableNorm());
-      angle = std::max(angle, Eigen::AngleAxisd(rotations[pose.id].transpose() *
-                                                pose.map_from_body.rotation)
-                                      .angle() *
-                                  (180 / 3.14159265358979323846));
+      angle =
+          std::max(angle, Eigen::AngleAxisd(rotations[pose.id].transpose() *
+                                            pose.parent_from_body().rotation)
+                                  .angle() *
+                              (180 / 3.14159265358979323846));
     }
     // The margin is smaller than rounding-induced scaling but well above
     // floating-point roundoff. Bounds are derived from world displacement and

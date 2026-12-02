@@ -126,7 +126,7 @@ void LoadBatchGeometry(LoopQueryState& query, std::size_t begin,
   if (query.error) return;
   const auto start = StartTiming(query.stage_timing);
   const auto& input = query.result->task.input;
-  const auto& source = input.submaps.at(input.query_id).membership;
+  const auto& source = input.submaps.at(input.query_submap_id).membership;
   std::size_t index = begin;
   try {
     if (!query.source) {
@@ -136,7 +136,7 @@ void LoadBatchGeometry(LoopQueryState& query, std::size_t begin,
     for (; index < end; ++index) {
       // Refresh the pinned source before loading each target. The cache can
       // then evict the previous batch without exceeding its resident budget.
-      query.reader(input.query_id, input.poses);
+      query.reader(input.query_submap_id, input.poses);
       const auto id = query.admission.candidates[index].candidate.target_id;
       query.targets[index] = loop_internal::ReadLoopGeometry(
           input.submaps.at(id).membership, input.poses, query.reader);

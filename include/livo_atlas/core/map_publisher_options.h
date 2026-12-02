@@ -3,8 +3,8 @@
 
 #include <string>
 
-#include "livo_atlas/core/geometry_map_output_options.h"
-#include "livo_atlas/core/trajectory_output_options.h"
+#include "livo_atlas/core/geometry_map_worker_options.h"
+#include "livo_atlas/core/keyframe_trajectory_worker_options.h"
 
 namespace livo_atlas {
 
@@ -13,8 +13,8 @@ struct MapPublisherOptions {
   bool enabled = false;
   bool publish_tf = true;
   std::string map_frame = "map";
-  TrajectoryOutputOptions trajectory;
-  GeometryMapOutputOptions geometry;
+  KeyframeTrajectoryWorkerOptions trajectory;
+  GeometryMapWorkerOptions geometry;
 };
 
 // Validates the output's own frame contract when enabled. Storage requirements

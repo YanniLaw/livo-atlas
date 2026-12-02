@@ -27,7 +27,7 @@ class VioReferencePatchTest : public ::testing::Test {
       auto* feature =
           new Feature(&point_, new float[4]{mean, mean + 2, mean, mean - 2},
                       Vector2d::Zero(), Vector3d(0, 0, 1), Sophus::SE3(), 0);
-      feature->id_ = index;
+      feature->frame_id = index;
       feature->mean_ = cached ? mean : 0;
       point_.obs_.push_back(feature);
     }
@@ -38,8 +38,8 @@ class VioReferencePatchTest : public ::testing::Test {
     // Identity poses and the frontal normal add a view score of 1.
     ASSERT_TRUE(point_.has_ref_patch_);
     for (const Feature* feature : point_.obs_) {
-      EXPECT_FLOAT_EQ(feature->score_, 2) << "feature " << feature->id_;
-      EXPECT_FLOAT_EQ(feature->mean_, 10 * (feature->id_ + 1));
+      EXPECT_FLOAT_EQ(feature->score_, 2) << "feature " << feature->frame_id;
+      EXPECT_FLOAT_EQ(feature->mean_, 10 * (feature->frame_id + 1));
     }
   }
 

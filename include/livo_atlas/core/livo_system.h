@@ -71,8 +71,9 @@ struct SensorStep {
 // next update. Enqueue and FailInput may also be called by producers.
 class LivoSystem {
  public:
-  using ResultCallback = std::function<void(
-      const FrontendResult&, const ColoredCloud::ConstPtr&, double)>;
+  using ResultCallback =
+      std::function<void(const FrontendResult&, const ColoredCloud::ConstPtr&,
+                         double frontend_seconds)>;
   using BackendReadyCallback = std::function<void()>;
   using OnlineSubmapCallback = std::function<void(const OnlineSubmapUpdate&)>;
   using OnlineSubmapDeltaCallback =

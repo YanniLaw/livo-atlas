@@ -12,8 +12,8 @@ void ValidateMapPublisherOptions(const MapPublisherOptions& options) {
   if (options.geometry.enabled && !options.enabled)
     throw std::invalid_argument(
         "Geometry map output requires global_output.enabled");
-  ValidateTrajectoryOutputOptions(options.trajectory);
-  ValidateGeometryMapOutputOptions(options.geometry);
+  ValidateKeyframeTrajectoryWorkerOptions(options.trajectory);
+  ValidateGeometryMapWorkerOptions(options.geometry);
   if (!options.enabled) return;
   const auto& frame = options.map_frame;
   if (options.geometry.enabled && frame.size() > 256)

@@ -62,9 +62,9 @@ TEST(PoseGraphTest, OdometryDirectionAndAnchor) {
   EXPECT_NEAR(result.initial_error, 0, 1e-18);
   EXPECT_NEAR(result.final_error, 0, 1e-18);
   for (std::size_t i = 0; i < raw.size(); ++i) {
-    EXPECT_TRUE(result.update.poses[i].map_from_body.rotation.isApprox(
+    EXPECT_TRUE(result.update.poses[i].parent_from_body().rotation.isApprox(
         raw[i].rotation, 1e-8));
-    EXPECT_TRUE(result.update.poses[i].map_from_body.translation.isApprox(
+    EXPECT_TRUE(result.update.poses[i].parent_from_body().translation.isApprox(
         raw[i].translation, 1e-8));
   }
 }
@@ -81,12 +81,13 @@ TEST(PoseGraphTest, SyntheticLoopReducesResidual) {
   EXPECT_FALSE(result.iteration_limit_reached);
   EXPECT_GT(result.graph_build_seconds, 0);
   EXPECT_GT(result.solve_seconds, 0);
-  const auto& first = result.update.poses.front().map_from_body;
-  const auto& last = result.update.poses.back().map_from_body;
+  const auto& first = result.update.poses.front().parent_from_body();
+  const auto& last = result.update.poses.back().parent_from_body();
   EXPECT_LT(first.translation.norm(), 1e-3);
   EXPECT_LT((last.translation - first.translation).norm(), 0.02);
   EXPECT_DOUBLE_EQ(raw.back().translation.x(), 0.4);
-  EXPECT_DOUBLE_EQ(snapshot.poses.back().map_from_body.translation.x(), 0.4);
+  EXPECT_DOUBLE_EQ(snapshot.poses.back().parent_from_body().translation.x(),
+                   0.4);
 }
 
 TEST(PoseGraphTest, LoopDirectionAndNoiseOrder) {
@@ -109,8 +110,8 @@ TEST(PoseGraphTest, LoopDirectionAndNoiseOrder) {
   EXPECT_NEAR(result.initial_error, expected_error, 1e-10);
   EXPECT_LT(result.final_error, result.initial_error);
   ASSERT_EQ(result.update.poses.size(), 3u);
-  const auto& first = result.update.poses.front().map_from_body;
-  const auto& last = result.update.poses.back().map_from_body;
+  const auto& first = result.update.poses.front().parent_from_body();
+  const auto& last = result.update.poses.back().parent_from_body();
   const Eigen::Matrix3d relative_rotation =
       first.rotation.transpose() * last.rotation;
   const Eigen::Vector3d relative_translation =
@@ -179,8 +180,8 @@ TEST(PoseGraphTest, InvalidInputsDoNotChangeTheGraph) {
   EXPECT_DOUBLE_EQ(actual.final_error, expected.final_error);
   ASSERT_EQ(actual.update.poses.size(), expected.update.poses.size());
   for (std::size_t i = 0; i < actual.update.poses.size(); ++i) {
-    EXPECT_TRUE(actual.update.poses[i].map_from_body.translation.isApprox(
-        expected.update.poses[i].map_from_body.translation, 1e-12));
+    EXPECT_TRUE(actual.update.poses[i].parent_from_body().translation.isApprox(
+        expected.update.poses[i].parent_from_body().translation, 1e-12));
   }
 }
 
@@ -191,11 +192,12 @@ TEST(PoseGraphTest, ProjectsOnlyBackendRotation) {
   const auto snapshot = RawSnapshot(raw);
   const auto result = MakeGraph(raw).Optimize(snapshot);
   for (const auto& pose : result.update.poses) {
-    EXPECT_TRUE(pose.map_from_body.rotation.isApprox(
+    EXPECT_TRUE(pose.parent_from_body().rotation.isApprox(
         Eigen::Matrix3d::Identity(), 1e-12));
   }
   EXPECT_DOUBLE_EQ(raw[0].rotation(0, 0), 1.000045);
-  EXPECT_DOUBLE_EQ(snapshot.poses[0].map_from_body.rotation(0, 0), 1.000045);
+  EXPECT_DOUBLE_EQ(snapshot.poses[0].parent_from_body().rotation(0, 0),
+                   1.000045);
   auto invalid = raw[0];
   invalid.rotation(0, 0) = 1.0001;
   PoseGraph graph({});
@@ -225,7 +227,8 @@ TEST(PoseGraphTest, ValidatesSnapshotAndUsesCurrentMapPoses) {
   const auto result = graph.Optimize(corrected);
   EXPECT_EQ(result.update.base_version, 1u);
   EXPECT_GT(result.initial_error, result.final_error);
-  EXPECT_LT(result.update.poses.front().map_from_body.translation.norm(), 1e-4);
+  EXPECT_LT(result.update.poses.front().parent_from_body().translation.norm(),
+            1e-4);
   auto exhausted = corrected;
   exhausted.version = std::numeric_limits<std::uint64_t>::max();
   exhausted.base_version = exhausted.version - 1;
@@ -286,11 +289,13 @@ TEST(PoseGraphTest, HuberDownweightsTheWholeLoopAndRetainsRawResidual) {
   ASSERT_EQ(result.loop_residuals.size(), 1u);
   EXPECT_NEAR(result.loop_residuals[0].initial_whitened_norm, 50, 1e-10);
   EXPECT_GT(result.loop_residuals[0].final_whitened_norm, 40);
-  EXPECT_LT(result.update.poses.back().map_from_body.translation.norm(), 0.3);
+  EXPECT_LT(result.update.poses.back().parent_from_body().translation.norm(),
+            0.3);
   EXPECT_GT(
-      gaussian_result.update.poses.back().map_from_body.translation.norm(), 3);
+      gaussian_result.update.poses.back().parent_from_body().translation.norm(),
+      3);
   const auto& translation =
-      result.update.poses.back().map_from_body.translation;
+      result.update.poses.back().parent_from_body().translation;
   EXPECT_NEAR(translation.y() / translation.x(), 4.0 / 3.0, 1e-6);
 }
 
@@ -349,7 +354,7 @@ TEST(PoseGraphTest, DiagnosticsUseActualFactorTangentAndMeasurementDirection) {
   gtsam::Values final;
   for (std::size_t i = 0; i < raw.size(); ++i) {
     initial.insert(i, to_gtsam(raw[i]));
-    final.insert(i, to_gtsam(result.update.poses[i].map_from_body));
+    final.insert(i, to_gtsam(result.update.poses[i].parent_from_body()));
   }
   const auto whitened_norm = [&](const gtsam::Values& values) {
     gtsam::Vector error = factor.unwhitenedError(values);

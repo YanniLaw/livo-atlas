@@ -383,18 +383,18 @@ TEST_F(PersistentGaussianMapperTest, CountsOnlyConfirmedEffectiveTraining) {
   peer_->hold_commit = true;
   Append();
   ASSERT_TRUE(Wait([&] { return peer_->decisions == 1; }));
-  EXPECT_EQ(mapper_->GetStats().effective_training, 0u);
+  EXPECT_EQ(mapper_->GetStats().effective_training_jobs, 0u);
   peer_->hold_commit = false;
   Confirm();
-  EXPECT_EQ(mapper_->GetStats().effective_training, 1u);
+  EXPECT_EQ(mapper_->GetStats().effective_training_jobs, 1u);
   Correct();
   ASSERT_TRUE(Wait([&] { return mapper_->GetStats().rebinds == 1; }));
-  EXPECT_EQ(mapper_->GetStats().effective_training, 1u);
+  EXPECT_EQ(mapper_->GetStats().effective_training_jobs, 1u);
   accepted_ = mapper_->GetStats().accepted;
   peer_->ineffective_training = true;
   Append();
   Confirm();
-  EXPECT_EQ(mapper_->GetStats().effective_training, 1u);
+  EXPECT_EQ(mapper_->GetStats().effective_training_jobs, 1u);
 }
 
 TEST_F(PersistentGaussianMapperTest, RepairLatencyIncludesWorkerWait) {

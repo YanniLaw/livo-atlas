@@ -7,10 +7,10 @@
 #include <optional>
 
 #include "livo_atlas/app/gaussian_mapping.h"
-#include "livo_atlas/core/geometry_map_output.h"
+#include "livo_atlas/core/geometry_map_worker.h"
+#include "livo_atlas/core/keyframe_trajectory_worker.h"
 #include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/core/livo_system.h"
-#include "livo_atlas/core/trajectory_output.h"
 #include "livo_atlas/ros_common/input_diagnostics.h"
 #include "livo_atlas/ros_common/processing.h"
 
@@ -67,7 +67,7 @@ class LivoNode {
   void SubscribeSensors();
   void PublishResult(const FrontendResult& result,
                      const ColoredCloud::ConstPtr& colored_cloud,
-                     double elapsed,
+                     double frontend_seconds,
                      const std::optional<MapCorrection>& correction);
   void PublishImu(const PropagationResult& result);
   void Fail(std::exception_ptr error);
@@ -85,9 +85,9 @@ class LivoNode {
   GaussianMapping gaussian_;
   std::unique_ptr<ros_integration::KeyframeTrajectoryPublisher>
       trajectory_publisher_;
-  std::unique_ptr<TrajectoryOutput> trajectory_;
+  std::unique_ptr<KeyframeTrajectoryWorker> trajectory_worker_;
   std::unique_ptr<ros_integration::GeometryMapPublisher> geometry_publisher_;
-  std::unique_ptr<GeometryMapOutput> geometry_;
+  std::unique_ptr<GeometryMapWorker> geometry_map_worker_;
   std::chrono::steady_clock::time_point last_propagation_;
 #if LIVO_ATLAS_ROS_VERSION == 1
   std::optional<image_transport::ImageTransport> transport_;

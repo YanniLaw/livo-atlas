@@ -26,8 +26,8 @@ TEST(SubmapPoseChangeTest, RigidAndLocalChangesSeparate) {
   update.optimized_frame_count = 2;
   for (const auto& pose : old.poses)
     update.poses.push_back({pose.id,
-                            {rotation * pose.map_from_body.rotation,
-                             rotation * pose.map_from_body.translation +
+                            {rotation * pose.parent_from_body().rotation,
+                             rotation * pose.parent_from_body().translation +
                                  Eigen::Vector3d(10, -3, 2)}});
   const auto rigid = MakePoseSnapshot(update, {}, {a, b});
   EXPECT_TRUE(

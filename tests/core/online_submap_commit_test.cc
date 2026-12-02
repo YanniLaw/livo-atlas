@@ -123,7 +123,7 @@ TEST_F(OnlineSubmapCommitTest, DeltasCarryPosesOnlyAtPoseCommits) {
     }
     if (delta.keyframe) {
       ASSERT_TRUE(delta.appended_pose);
-      const auto& pose = full[i].poses->poses.back().map_from_body;
+      const auto& pose = full[i].poses->poses.back().parent_from_body();
       EXPECT_TRUE(delta.appended_pose->rotation.isApprox(pose.rotation));
       EXPECT_TRUE(
           delta.appended_pose->translation.isApprox(pose.translation));
@@ -159,7 +159,7 @@ TEST_F(OnlineSubmapCommitTest, ProjectedTailContinuesAndReloads) {
   const auto live = system.GetPoseSnapshot();
   ASSERT_EQ(live->frame_count, 2u);
   EXPECT_EQ(live->tail_policy, PoseTailPolicy::kProjectedLastOptimizedAnchor);
-  EXPECT_NEAR(live->poses[1].map_from_body.translation.x(), 1000, 1e-10);
+  EXPECT_NEAR(live->poses[1].parent_from_body().translation.x(), 1000, 1e-10);
   EXPECT_EQ(delivered, 2);
   const auto correction = system.GetMapCorrection();
   EXPECT_EQ(correction.pose_version, 1u);
@@ -173,7 +173,8 @@ TEST_F(OnlineSubmapCommitTest, ProjectedTailContinuesAndReloads) {
   const OnlineSubmapStore reader(root_ / "online_submaps", frames);
   const auto reloaded = reader.MaterializePoseSnapshot(1, 2);
   EXPECT_EQ(reloaded.tail_policy, live->tail_policy);
-  EXPECT_NEAR(reloaded.poses[1].map_from_body.translation.x(), 1000, 1e-10);
+  EXPECT_NEAR(reloaded.poses[1].parent_from_body().translation.x(), 1000,
+              1e-10);
   EXPECT_DOUBLE_EQ(frames.ReadRawBodyPose(1).rotation(0, 0), 1.000045);
 }
 
@@ -250,8 +251,11 @@ TEST_F(OnlineSubmapCommitTest, PoseCommitReportsChangesAcrossSubmaps) {
     const OnlineSubmapStore reader(submaps, frames);
     const auto stored = reader.ReadPoseSnapshot(1);
     ASSERT_EQ(stored.frame_count, kFrameCount);
-    EXPECT_TRUE(stored.poses[changed_id].map_from_body.translation.isApprox(
-        notification.poses->poses[changed_id].map_from_body.translation));
+    EXPECT_TRUE(
+        stored.poses[changed_id].parent_from_body().translation.isApprox(
+            notification.poses->poses[changed_id]
+                .parent_from_body()
+                .translation));
   }
 }
 

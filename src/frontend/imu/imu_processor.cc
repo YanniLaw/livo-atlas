@@ -22,7 +22,7 @@ namespace livo_atlas {
 
 namespace {
 bool TimeLess(const Point &first, const Point &second) {
-  return first.curvature < second.curvature;
+  return PointTimeOffsetMs(first) < PointTimeOffsetMs(second);
 }
 }  // namespace
 
@@ -108,8 +108,8 @@ void ImuProcessor::SetAccelerometerBiasCovariance(const Vector3d &b_a) {
   cov_bias_acc = b_a;
 }
 
-void ImuProcessor::SetInitializationFrames(const int &num) {
-  initialization_sample_limit_ = num;
+void ImuProcessor::SetInitializationSampleCount(int sample_count) {
+  initialization_sample_limit_ = sample_count;
 }
 
 void ImuProcessor::InitializeImu(const UpdateMeasurements &meas,
@@ -123,17 +123,18 @@ void ImuProcessor::InitializeImu(const UpdateMeasurements &meas,
     N = 1;
     is_first_frame_ = false;
     const auto &imu_acc = meas.imu.front().linear_acceleration;
-    const auto &gyr_acc = meas.imu.front().angular_velocity;
+    const auto &angular_velocity = meas.imu.front().angular_velocity;
     mean_acceleration_ << imu_acc.x(), imu_acc.y(), imu_acc.z();
-    mean_angular_velocity_ << gyr_acc.x(), gyr_acc.y(), gyr_acc.z();
+    mean_angular_velocity_ << angular_velocity.x(), angular_velocity.y(),
+        angular_velocity.z();
     // first_lidar_time = meas.lidar_frame_beg_time;
   }
 
   for (const auto &imu : meas.imu) {
     const auto &imu_acc = imu.linear_acceleration;
-    const auto &gyr_acc = imu.angular_velocity;
+    const auto &angular_velocity = imu.angular_velocity;
     cur_acc << imu_acc.x(), imu_acc.y(), imu_acc.z();
-    cur_gyr << gyr_acc.x(), gyr_acc.y(), gyr_acc.z();
+    cur_gyr << angular_velocity.x(), angular_velocity.y(), angular_velocity.z();
 
     mean_acceleration_ += (cur_acc - mean_acceleration_) / N;
     mean_angular_velocity_ += (cur_gyr - mean_angular_velocity_) / N;
@@ -165,10 +166,10 @@ void ImuProcessor::PredictWithoutImu(SynchronizedMeasurements &meas,
   const double &pcl_beg_time = meas.scan_start_time;
   std::sort(pcl_out.points.begin(), pcl_out.points.end(), TimeLess);
   const double &pcl_end_time =
-      pcl_beg_time + pcl_out.points.back().curvature / double(1000);
+      pcl_beg_time + PointTimeOffsetMs(pcl_out.points.back()) / 1000.0;
   meas.last_lidar_update_time = pcl_end_time;
   const double &pcl_end_offset_time =
-      pcl_out.points.back().curvature / double(1000);
+      PointTimeOffsetMs(pcl_out.points.back()) / 1000.0;
 
   Eigen::Matrix<double, (kStateDimension), (kStateDimension)> F_x, cov_w;
   double dt = 0;
@@ -181,13 +182,6 @@ void ImuProcessor::PredictWithoutImu(SynchronizedMeasurements &meas,
   }
 
   last_scan_time_ = pcl_beg_time;
-  // for (size_t i = 0; i < pcl_out->points.size(); i++) {
-  //   if (dt < pcl_out->points[i].curvature) {
-  //     dt = pcl_out->points[i].curvature;
-  //   }
-  // }
-  // dt = dt / (double)1000;
-  // double dt = pcl_out->points.back().curvature / double(1000);
 
   /* covariance propagation */
   // M3D acc_avr_skew;
@@ -224,7 +218,7 @@ void ImuProcessor::PredictWithoutImu(SynchronizedMeasurements &meas,
     auto it_pcl = pcl_out.points.end() - 1;
     double dt_j = 0.0;
     for (; it_pcl != pcl_out.points.begin(); it_pcl--) {
-      dt_j = pcl_end_offset_time - it_pcl->curvature / double(1000);
+      dt_j = pcl_end_offset_time - PointTimeOffsetMs(*it_pcl) / 1000.0;
       Matrix3d R_jk(Exp(state_inout.bias_g, -dt_j));
       Vector3d P_j(it_pcl->x, it_pcl->y, it_pcl->z);
       // Using rotation and translation to un-distort points
@@ -257,22 +251,6 @@ void ImuProcessor::UndistortCloud(SynchronizedMeasurements &lidar_meas,
       lidar_meas.update_kind == UpdateKind::kLidarInertial
           ? meas.lidar_update_time
           : meas.visual_update_time;
-
-  /*** cut lidar point based on the propagation-start time and required
-   * propagation-end time ***/
-  // const double pcl_offset_time = (prop_end_time -
-  // lidar_meas.lidar_frame_beg_time) * 1000.; // the offset time w.r.t scan
-  // start time auto pcl_it = lidar_meas.pcl_proc_cur->points.begin() +
-  // lidar_meas.lidar_scan_index_now; auto pcl_it_end =
-  // pcl_offset_time: %lf \n", pcl_it->curvature, pcl_offset_time); while
-  // (pcl_it != pcl_it_end && pcl_it->curvature <= pcl_offset_time)
-  // {
-  //   cloud_to_undistort_.push_back(*pcl_it);
-  //   pcl_it++;
-  //   lidar_meas.lidar_scan_index_now++;
-  // }
-
-  // "<<pcl_it->curvature<<endl;
 
   if (lidar_meas.update_kind == UpdateKind::kLidarInertial) {
     cloud_to_undistort_.resize(lidar_meas.current_cloud->points.size());
@@ -491,10 +469,11 @@ void ImuProcessor::UndistortCloud(SynchronizedMeasurements &lidar_meas,
       pos_imu << head->pos[0], head->pos[1], head->pos[2];
       angvel_avr << head->gyr[0], head->gyr[1], head->gyr[2];
 
-      // it_pcl->curvature / double(1000) - head->offset_time);
+      // PointTimeOffsetMs(*it_pcl) / 1000.0 - head->offset_time);
 
-      for (; it_pcl->curvature / double(1000) > head->offset_time; it_pcl--) {
-        dt = it_pcl->curvature / double(1000) - head->offset_time;
+      for (; PointTimeOffsetMs(*it_pcl) / 1000.0 > head->offset_time;
+           it_pcl--) {
+        dt = PointTimeOffsetMs(*it_pcl) / 1000.0 - head->offset_time;
 
         /* Transform to the 'end' frame */
         Matrix3d R_i(R_imu * Exp(angvel_avr, dt));

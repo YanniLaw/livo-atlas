@@ -8,6 +8,7 @@
 #include <mutex>
 #include <opencv2/core/persistence.hpp>
 #include <thread>
+#include <utility>
 
 #include "core/fixtures.h"
 #include "livo_atlas/core/livo_system.h"
@@ -31,7 +32,7 @@ class OnlineGaussianMapperTestPeer {
     mapper.map_index_.RecordConfirmed(target, GaussianOperation::kView, 1,
                                       {0, 2}, 2);
     mapper.remote_target_ = target;
-    mapper.acknowledged_map_ = mapper.map_index_.sequence();
+    mapper.acknowledged_map_sequence_ = mapper.map_index_.sequence();
   }
 
   static bool Dispatch(OnlineGaussianMapper& mapper, bool content,
@@ -42,7 +43,7 @@ class OnlineGaussianMapperTestPeer {
     } else
       mapper.pending_.reset();
     mapper.evaluation_content_attempts_ = attempts;
-    mapper.acknowledged_map_ = mapper.map_index_.sequence();
+    mapper.acknowledged_map_sequence_ = mapper.map_index_.sequence();
     return mapper.DispatchEvaluation(mapper.map_index_.Snapshot());
   }
 
@@ -78,7 +79,7 @@ class OnlineGaussianMapperTestPeer {
     if (mapper.evaluation_turn_) return false;
     mapper.render_pending_ = true;
     mapper.render_attempts_ = 2;
-    mapper.acknowledged_map_ = mapper.map_index_.sequence();
+    mapper.acknowledged_map_sequence_ = mapper.map_index_.sequence();
     mapper.DispatchSubmaps();
     return mapper.command_ &&
            mapper.command_->kind == OnlineGaussianMapper::CommandKind::kRender;
@@ -86,6 +87,48 @@ class OnlineGaussianMapperTestPeer {
 
   static void Journal(OnlineGaussianMapper& mapper) {
     mapper.WriteEvaluationStatus(mapper.evaluation_status_);
+  }
+
+  static void CheckCommandSequences(OnlineGaussianMapper& mapper) {
+    using CommandKind = OnlineGaussianMapper::CommandKind;
+    using ReplyKind = OnlineGaussianMapper::ReplyKind;
+    // Quiescing drains housekeeping before final repair starts.
+    mapper.finalization_phase_ =
+        OnlineGaussianMapper::FinalizationPhase::kQuiescing;
+    mapper.prune_asset_ = 1;
+    const auto map_sequence = mapper.acknowledged_map_sequence_;
+    ASSERT_GT(map_sequence, 0u);
+    mapper.evaluation_sequence_ = map_sequence + 1;
+    mapper.status_sequence_ = map_sequence + 2;
+    auto complete = [&](ReplyKind kind) {
+      OnlineGaussianMapper::Reply reply;
+      reply.kind = kind;
+      reply.command = std::move(*mapper.command_);
+      mapper.command_.reset();
+      mapper.HandleSubmapReply(std::move(reply));
+    };
+
+    mapper.DispatchSubmaps();
+    ASSERT_TRUE(mapper.command_);
+    ASSERT_EQ(mapper.command_->kind, CommandKind::kPrune);
+    EXPECT_EQ(mapper.command_->map_sequence, map_sequence);
+    complete(ReplyKind::kPruned);
+
+    mapper.DispatchSubmaps();
+    ASSERT_TRUE(mapper.command_);
+    ASSERT_EQ(mapper.command_->kind, CommandKind::kEvaluationStatus);
+    EXPECT_EQ(mapper.command_->evaluation_sequence,
+              mapper.evaluation_sequence_);
+    complete(ReplyKind::kEvaluationStatus);
+    EXPECT_EQ(mapper.evaluation_saved_sequence_, mapper.evaluation_sequence_);
+
+    mapper.DispatchSubmaps();
+    ASSERT_TRUE(mapper.command_);
+    ASSERT_EQ(mapper.command_->kind, CommandKind::kStatus);
+    EXPECT_EQ(mapper.command_->status_sequence, mapper.status_sequence_);
+    complete(ReplyKind::kStatus);
+    EXPECT_EQ(mapper.saved_status_sequence_, mapper.status_sequence_);
+    EXPECT_EQ(mapper.acknowledged_map_sequence_, map_sequence);
   }
 
   static void Fail(OnlineGaussianMapper& mapper) {
@@ -236,6 +279,10 @@ TEST_F(EvaluationSchedulerTest, BusyMailboxKeepsTheScoringOpportunity) {
   EXPECT_EQ(mapper_->GetEvaluationStatus()[0].status, "pending");
   EXPECT_TRUE(OnlineGaussianMapperTestPeer::Dispatch(*mapper_, false, 0));
   EXPECT_EQ(mapper_->GetEvaluationStatus()[0].status, "in_flight");
+}
+
+TEST_F(EvaluationSchedulerTest, PruneAndJournalsUseIndependentSequences) {
+  OnlineGaussianMapperTestPeer::CheckCommandSequences(*mapper_);
 }
 
 TEST_F(EvaluationSchedulerTest, HistoricalReplySurvivesNewerPoseFrontier) {

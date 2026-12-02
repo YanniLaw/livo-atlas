@@ -58,7 +58,8 @@ Frontend::Frontend(const FrontendOptions& options)
   visual_->grid_size = visual.grid_size;
   visual_->patch_size = visual.patch_size;
   visual_->outlier_threshold = visual.outlier_threshold;
-  visual_->SetImuToLidarExtrinsic(extrinsics.translation, extrinsics.rotation);
+  visual_->SetImuFromLidarExtrinsic(extrinsics.translation,
+                                    extrinsics.rotation);
   visual_->SetLidarToCameraExtrinsic(options_.calibration.camera_from_lidar);
   visual_->state = &state_;
   visual_->state_propagat = &propagated_;
@@ -83,7 +84,7 @@ Frontend::Frontend(const FrontendOptions& options)
       Eigen::Vector3d::Constant(imu.gyroscope_bias_covariance));
   imu_->SetAccelerometerBiasCovariance(
       Eigen::Vector3d::Constant(imu.accelerometer_bias_covariance));
-  imu_->SetInitializationFrames(imu.initialization_frames);
+  imu_->SetInitializationSampleCount(imu.initialization_samples);
   if (!imu.enabled) imu_->DisableImu();
   if (!imu.estimate_gravity) imu_->DisableGravityEstimation();
   if (!imu.estimate_bias) imu_->DisableBiasEstimation();

@@ -23,8 +23,8 @@ struct TimedImage {
   cv::Mat bgr;
 };
 
-// The adapter transfers a separate cloud to the sequential frontend. Curvature
-// stores the offset from timestamp in milliseconds, not surface curvature.
+// The adapter transfers a separate cloud to the sequential frontend.
+// PointTimeOffsetMs measures each point from timestamp in milliseconds.
 struct TimedPointCloud {
   double timestamp = 0.0;
   PointCloud::Ptr cloud;

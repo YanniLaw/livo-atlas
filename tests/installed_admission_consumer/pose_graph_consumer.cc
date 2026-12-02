@@ -26,12 +26,15 @@ bool RunLoopQuery(const std::filesystem::path& directory) {
   LoopSubmapInfo submap;
   submap.membership = {{0, 0, {0}}, {}, 2, OnlineSubmapState::kSealed};
   submap.frame_count = 1;
+  input.query_submap_id = submap.membership.primary.id;
   input.submaps.push_back(submap);
 
   const LoopTask task{1, input, {0.}, frames.CaptureReadView()};
+  LoopAdmissionOptions options;
+  options.max_whitened_residual_norm = 2.5;
   const auto expected = LoopAdmissionStatus::kNoCandidate;
-  return LoopClosure({}).Run(task).status == expected &&
-         RunLoopTask(task, {}).status == expected;
+  return LoopClosure(options).Run(task).status == expected &&
+         RunLoopTask(task, options).status == expected;
 }
 
 }  // namespace

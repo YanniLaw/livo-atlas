@@ -33,16 +33,17 @@ std::string SourceMetadata(const fs::path& dataset) {
   return {std::istreambuf_iterator<char>(input), {}};
 }
 
-template <typename Write>
-void Publish(const fs::path& path, bool replace, Write write) {
-  if (!replace && fs::exists(path))
+template <typename WriteRecord>
+void WriteRecordAtomically(const fs::path& path, bool replace_existing,
+                           WriteRecord write_record) {
+  if (!replace_existing && fs::exists(path))
     throw std::runtime_error("Loop record already exists: " + path.string());
   const auto pending =
       path.parent_path() / (".pending-" + path.filename().string());
   if (fs::exists(pending))
     throw std::runtime_error("Pending loop record already exists: " +
                              pending.string());
-  meta::WriteYaml(pending, write);
+  meta::WriteYaml(pending, write_record);
   fs::rename(pending, path);
 }
 
@@ -302,7 +303,7 @@ LoopClosureStore::LoopClosureStore(const KeyframeReadView& frames,
     throw std::runtime_error("Loop session already exists");
   for (const auto* name : {"prepared", "queries", "events"})
     fs::create_directory(directory_ / name);
-  Publish(directory_ / "session.yml", false, [&](auto& yaml) {
+  WriteRecordAtomically(directory_ / "session.yml", false, [&](auto& yaml) {
     yaml << "schema_version" << 1 << "frontier"
          << "dispatch_prefix"
          << "body_frame"
@@ -338,14 +339,14 @@ void LoopClosureStore::WritePrepared(const LoopTaskResult& result,
               candidate.version == input.poses.version + 1 &&
               candidate.frame_count >= input.poses.frame_count,
           "Invalid prepared task frontier");
-  Publish(
+  WriteRecordAtomically(
       directory_ / "prepared" / (std::to_string(candidate.version) + ".yml"),
       false, [&](auto& yaml) {
         yaml << "schema_version" << 1 << "version"
              << std::to_string(candidate.version) << "base_version"
              << std::to_string(input.poses.version) << "task_id"
              << std::to_string(task.task_id) << "query_id"
-             << std::to_string(input.query_id) << "dispatch_frame_count"
+             << std::to_string(input.query_submap_id) << "dispatch_frame_count"
              << std::to_string(input.poses.frame_count) << "frame_count"
              << std::to_string(candidate.frame_count) << "raw_frames"
              << "[";
@@ -372,7 +373,7 @@ void LoopClosureStore::WritePrepared(const LoopTaskResult& result,
              << "{";
         const auto source = std::find_if(
             input.submaps.begin(), input.submaps.end(), [&](const auto& info) {
-              return info.membership.primary.id == input.query_id;
+              return info.membership.primary.id == input.query_submap_id;
             });
         Require(source != input.submaps.end(), "Missing query metadata");
         io::WriteQuery(yaml, *source, input, *result.admission, 0);
@@ -387,12 +388,13 @@ void LoopClosureStore::WriteQuery(const LoopTaskResult& result,
                                   std::uint64_t frame_count) {
   Require(bool(result.error) != bool(result.admission),
           "Invalid loop result variant");
-  Publish(
+  WriteRecordAtomically(
       directory_ / "queries" / (std::to_string(result.task.task_id) + ".yml"),
       false, [&](auto& yaml) {
         yaml << "schema_version" << 1 << "task_id"
              << std::to_string(result.task.task_id) << "query_id"
-             << std::to_string(result.task.input.query_id) << "base_version"
+             << std::to_string(result.task.input.query_submap_id)
+             << "base_version"
              << std::to_string(result.task.input.poses.version)
              << "dispatch_frame_count"
              << std::to_string(result.task.input.poses.frame_count)
@@ -408,7 +410,7 @@ void LoopClosureStore::WriteQuery(const LoopTaskResult& result,
           const auto source = std::find_if(
               input.submaps.begin(), input.submaps.end(),
               [&](const auto& info) {
-                return info.membership.primary.id == input.query_id;
+                return info.membership.primary.id == input.query_submap_id;
               });
           Require(source != input.submaps.end(), "Missing query metadata");
           io::WriteQuery(yaml, *source, input, *result.admission, 0);
@@ -421,33 +423,35 @@ void LoopClosureStore::WriteCoalesced(std::uint64_t first, std::uint64_t last,
                                       std::uint64_t count) {
   Require(first <= last && count && count <= last - first + 1,
           "Invalid coalesced query range");
-  Publish(directory_ / "events" / (std::to_string(next_event_) + ".yml"), false,
-          [&](auto& yaml) {
-            yaml << "schema_version" << 1 << "sequence"
-                 << std::to_string(next_event_) << "kind"
-                 << "coalesced"
-                 << "first_query_id" << std::to_string(first) << "last_query_id"
-                 << std::to_string(last) << "count" << std::to_string(count);
-          });
+  WriteRecordAtomically(
+      directory_ / "events" / (std::to_string(next_event_) + ".yml"), false,
+      [&](auto& yaml) {
+        yaml << "schema_version" << 1 << "sequence"
+             << std::to_string(next_event_) << "kind"
+             << "coalesced"
+             << "first_query_id" << std::to_string(first) << "last_query_id"
+             << std::to_string(last) << "count" << std::to_string(count);
+      });
   ++next_event_;
 }
 
-void LoopClosureStore::WriteResourceLimit(std::uint64_t query_id,
+void LoopClosureStore::WriteResourceLimit(std::uint64_t query_submap_id,
                                           std::uint64_t frame_count) {
-  Publish(directory_ / "events" / (std::to_string(next_event_) + ".yml"), false,
-          [&](auto& yaml) {
-            yaml << "schema_version" << 1 << "sequence"
-                 << std::to_string(next_event_) << "kind"
-                 << "resource_limit"
-                 << "query_id" << std::to_string(query_id) << "frame_count"
-                 << std::to_string(frame_count);
-          });
+  WriteRecordAtomically(
+      directory_ / "events" / (std::to_string(next_event_) + ".yml"), false,
+      [&](auto& yaml) {
+        yaml << "schema_version" << 1 << "sequence"
+             << std::to_string(next_event_) << "kind"
+             << "resource_limit"
+             << "query_id" << std::to_string(query_submap_id) << "frame_count"
+             << std::to_string(frame_count);
+      });
   ++next_event_;
 }
 
 void LoopClosureStore::WriteSummary(const LoopSessionStats& stats,
                                     bool complete) {
-  Publish(directory_ / "summary.yml", true, [&](auto& yaml) {
+  WriteRecordAtomically(directory_ / "summary.yml", true, [&](auto& yaml) {
     yaml << "schema_version" << 1 << "complete" << static_cast<int>(complete);
     auto copy = stats;
     StatsFields(copy, [&](const char* key, auto value) {
@@ -464,7 +468,7 @@ void LoopClosureStore::Finish(const LoopSessionStats& stats) {
 
 void LoopClosureStore::WriteFailure(std::exception_ptr error) noexcept {
   try {
-    Publish(directory_ / "failure.yml", false, [&](auto& yaml) {
+    WriteRecordAtomically(directory_ / "failure.yml", false, [&](auto& yaml) {
       yaml << "schema_version" << 1 << "error" << ErrorMessage(error);
     });
   } catch (...) {

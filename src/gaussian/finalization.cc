@@ -26,7 +26,7 @@ bool SamePoses(const PoseSnapshot& a, const PoseSnapshot& b) {
 }
 
 GaussianFinalizationCounters Counters(const OnlineGaussianStats& stats) {
-  return {stats.accepted, stats.effective_training, stats.rebuilds,
+  return {stats.accepted, stats.effective_training_jobs, stats.rebuilds,
           stats.checkpoints};
 }
 
@@ -276,8 +276,8 @@ GaussianFinalizationResult OnlineGaussianMapper::Finalize(
       return result;
     }
     const auto map = map_index_.Snapshot();
-    result.map_sequence = acknowledged_map_;
-    result.durable = map.map_sequence == acknowledged_map_ &&
+    result.map_sequence = acknowledged_map_sequence_;
+    result.durable = map.map_sequence == acknowledged_map_sequence_ &&
                      !checkpoint_needs_map_ && !map_to_ack_ && !prune_asset_;
     for (const auto& entry : map.entries) {
       if (!entry.content) {

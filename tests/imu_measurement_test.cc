@@ -19,7 +19,7 @@ Imu MakeImu(double timestamp, double yaw_rate = 0) {
 TEST(ImuMeasurementTest, InitializationNormalizesRawAccelerationInAlgorithm) {
   ImuProcessor process;
   process.first_lidar_time = 0;
-  process.SetInitializationFrames(
+  process.SetInitializationSampleCount(
       1000);  // Keep the legacy file writer inactive.
   FilterState state;
   SynchronizedMeasurements input;
@@ -39,7 +39,7 @@ TEST(ImuMeasurementTest, InitializationNormalizesRawAccelerationInAlgorithm) {
 TEST(ImuMeasurementTest, PropagationCarriesTheLastSampleAcrossFrames) {
   ImuProcessor process;
   process.first_lidar_time = 0;
-  process.SetInitializationFrames(1000);
+  process.SetInitializationSampleCount(1000);
   FilterState state;
   SynchronizedMeasurements input;
   input.update_kind = UpdateKind::kLidarInertial;
@@ -75,7 +75,7 @@ TEST(ImuMeasurementTest, FirstPropagationDoesNotDependOnPreviousStorageBytes) {
   std::unique_ptr<ImuProcessor, decltype(destroy)> process(
       new (&storage) ImuProcessor(), destroy);
   process->first_lidar_time = 0;
-  process->SetInitializationFrames(1000);
+  process->SetInitializationSampleCount(1000);
   FilterState state;
   SynchronizedMeasurements input;
   input.update_kind = UpdateKind::kLidarInertial;

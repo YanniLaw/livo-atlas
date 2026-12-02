@@ -24,7 +24,7 @@ struct LoopAdmissionInput {
   PoseSnapshot poses;
   std::vector<RigidTransform> raw_poses;
   std::vector<LoopSubmapInfo> submaps;
-  std::uint64_t query_id = 0;
+  std::uint64_t query_submap_id = 0;
   std::vector<AcceptedLoop> accepted_loops;
 };
 
@@ -42,7 +42,7 @@ struct LoopAdmissionOptions {
   double max_hypothesis_translation_m = 0.5;
   double max_hypothesis_rotation_deg = 5;
   std::uint64_t correlated_submap_gap = 2;
-  double max_factor_residual = 3;
+  double max_whitened_residual_norm = 3;
   double max_accepted_residual_increase = 0.5;
   double max_pose_correction_m = 3;
   double max_pose_correction_deg = 20;

@@ -158,7 +158,7 @@ std::shared_ptr<const ControlReceipt> PoseGraph::FinishArchive() {
 }
 
 void PoseGraph::ScheduleDrainLocked() {
-  if (drain_scheduled_ || awaiting_delivery_ || stopping_ || failure_) return;
+  if (drain_scheduled_ || awaiting_commit_ack_ || stopping_ || failure_) return;
   auto task = std::make_unique<Task>();
   task->SetWorkItem([this] { DrainWorkQueue(); });
   thread_pool_->Schedule(std::move(task));
@@ -172,7 +172,7 @@ void PoseGraph::DrainWorkQueue() noexcept {
       WorkItem item;
       {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (awaiting_delivery_ || stopping_ || failure_) break;
+        if (awaiting_commit_ack_ || stopping_ || failure_) break;
         if (!query_report_) {
           if (queue_.empty()) break;
           item = std::move(queue_.front());
@@ -195,8 +195,8 @@ void PoseGraph::DrainWorkQueue() noexcept {
       // The owner may acknowledge a publication after the dispatch check.
       if (!queue_.empty() || query_report_ || CanDispatchLoopQueryLocked())
         ScheduleDrainLocked();
-      idle_ = !drain_scheduled_ && !awaiting_delivery_ && !active_submap_id_ &&
-              !pending_submap_id_;
+      idle_ = !drain_scheduled_ && !awaiting_commit_ack_ &&
+              !active_submap_id_ && !pending_submap_id_;
     }
     condition_.notify_all();
   } catch (...) {
@@ -209,8 +209,8 @@ void PoseGraph::PublishCommit(ArchiveCommit commit, bool appended_keyframe,
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (appended_keyframe) --queued_keyframes_;
-    publication_.emplace(std::move(commit));
-    awaiting_delivery_ = true;
+    pending_commit_.emplace(std::move(commit));
+    awaiting_commit_ack_ = true;
     publication_time_ = StartTiming(stage_timing_);
     published_loop_dispatch_time_ = loop_dispatch_time;
     published_stats_ = stats_;
@@ -221,7 +221,7 @@ void PoseGraph::PublishCommit(ArchiveCommit commit, bool appended_keyframe,
 
 ArchiveProgress PoseGraph::TakeProgress() {
   std::lock_guard<std::mutex> lock(mutex_);
-  return {std::exchange(publication_, std::nullopt), failure_};
+  return {std::exchange(pending_commit_, std::nullopt), failure_};
 }
 
 void PoseGraph::AcknowledgeCommit() {
@@ -234,7 +234,7 @@ void PoseGraph::AcknowledgeCommit() {
     // The owner has applied this commit and completed its callbacks. Capture
     // the endpoint before another queued query can change dispatch_time_.
     acknowledged = StartTiming(loop_dispatch != SteadyClock::time_point{});
-    awaiting_delivery_ = false;
+    awaiting_commit_ack_ = false;
     ScheduleDrainLocked();
   }
   LogStageTiming("archive_publication_wait", published);
@@ -266,7 +266,7 @@ bool PoseGraph::Drained() const {
 void PoseGraph::Wait(const ControlReceipt* receipt) {
   std::unique_lock<std::mutex> lock(mutex_);
   condition_.wait(lock, [this, receipt] {
-    return idle_ || stopping_ || failure_ || publication_ ||
+    return idle_ || stopping_ || failure_ || pending_commit_ ||
            (receipt && receipt->done_);
   });
 }
@@ -397,9 +397,9 @@ void PoseGraph::WriteLoopEvents() {
 
 LoopAdmissionInput PoseGraph::BuildLoopInput(std::uint64_t submap_id) const {
   LoopAdmissionInput input;
-  input.query_id = submap_id;
+  input.query_submap_id = submap_id;
   input.poses = online_submap_archive_->MaterializePoses();
-  input.raw_poses = online_submap_archive_->raw_poses();
+  input.raw_poses = online_submap_archive_->odometry_poses();
   input.accepted_loops = accepted_loops_;
   for (const auto& group : submaps_) {
     if (group.state != OnlineSubmapState::kSealed) break;
@@ -417,7 +417,7 @@ LoopAdmissionInput PoseGraph::BuildLoopInput(std::uint64_t submap_id) const {
 
 bool PoseGraph::CanDispatchLoopQueryLocked() const {
   return pending_submap_id_ && !active_submap_id_ && !query_report_ &&
-         !stopping_ && !failure_ && !awaiting_delivery_ && queue_.empty();
+         !stopping_ && !failure_ && !awaiting_commit_ack_ && queue_.empty();
 }
 
 void PoseGraph::DispatchLoopQuery() {
@@ -573,7 +573,7 @@ LoopDisposition PoseGraph::ClassifyLoopResult(const LoopTaskResult& result) {
               proposal.loop.constraint.translation_sigma_m ==
                   loop_options_.loop_translation_sigma_m,
           "Loop runner changed the fixed constraint noise");
-  const auto current = BuildLoopInput(result.task.input.query_id);
+  const auto current = BuildLoopInput(result.task.input.query_submap_id);
   if (ValidateLoopCommit(result.task, *result.admission, current,
                          timestamps_) == LoopCommitStatus::kStale)
     return LoopDisposition::kStale;

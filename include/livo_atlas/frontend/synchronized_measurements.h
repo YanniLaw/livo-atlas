@@ -21,8 +21,8 @@ enum class UpdateKind {
   kLidarOnly = 3
 };
 
-// Field names remain compatible with the existing IMU/LIO/VIO consumers.
-// Times are seconds; point curvature holds offsets in milliseconds.
+// Sensor timestamps use seconds. PointTimeOffsetMs reports point offsets in
+// milliseconds from the cloud time origin.
 struct UpdateMeasurements {
   double visual_update_time = 0.0;
   double lidar_update_time = 0.0;

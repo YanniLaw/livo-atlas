@@ -62,7 +62,7 @@ class Task {
 
   // State must be 'NEW' or 'DISPATCHED'. If 'DISPATCHED', may become
   // 'DEPENDENCIES_COMPLETED'.
-  void OnDependenyCompleted();
+  void OnDependencyCompleted();
 
   WorkItem work_item_;
   ThreadPoolInterface* thread_pool_to_notify_ = nullptr;

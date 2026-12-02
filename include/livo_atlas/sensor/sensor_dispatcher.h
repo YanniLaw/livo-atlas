@@ -34,7 +34,7 @@ class SensorDispatcher {
   struct SensorQueueStats {
     std::size_t pending = 0;
     std::size_t peak = 0;
-    std::size_t combined_peak = 0;
+    std::size_t sampled_combined_peak = 0;
     std::uint64_t overflow_rejected = 0;
     std::uint64_t closed_rejected = 0;
     std::uint64_t system_rejected = 0;

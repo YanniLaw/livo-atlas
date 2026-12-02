@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "gaussian/render_output_test_helpers.h"
-#include "livo_atlas/gaussian/gaussian_render_output.h"
+#include "livo_atlas/gaussian/gaussian_render_dispatcher.h"
 
 // Linker wrapping gates the real validation boundary without a test hook in
 // production. This target compiles the unchanged controller source itself.
@@ -52,7 +52,7 @@ TEST(GaussianRenderAdmissionTest, SupersededValidationCannotStartACallback) {
     std::vector<GaussianRenderStatus> received;
     GaussianRenderOptions options;
     options.enabled = true;
-    GaussianRenderOutput output(options, [&](const auto& source) {
+    GaussianRenderDispatcher output(options, [&](const auto& source) {
       received.push_back(source.status);
       return true;
     });

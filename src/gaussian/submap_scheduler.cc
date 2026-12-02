@@ -179,7 +179,7 @@ void OnlineGaussianMapper::DispatchSubmaps() {
   if (prune_asset_ && !checkpoint_needs_map_) {
     command.kind = CommandKind::kPrune;
     command.asset_id = *prune_asset_;
-    command.state_sequence = acknowledged_map_;
+    command.map_sequence = acknowledged_map_sequence_;
     command.generation = generation_;
     command.pose_version = pose_version;
     QueueSubmapCommand(std::move(command));
@@ -287,7 +287,7 @@ void OnlineGaussianMapper::DispatchSubmaps() {
     QueueSubmapCommand(std::move(command));
     return;
   }
-  if (map.map_sequence > acknowledged_map_ &&
+  if (map.map_sequence > acknowledged_map_sequence_ &&
       (checkpoint_needs_map_ || !submap_work_ || !published_since_work_)) {
     command = {};
     command.kind = CommandKind::kWriteMap;
@@ -299,20 +299,20 @@ void OnlineGaussianMapper::DispatchSubmaps() {
       evaluation_sequence_ > evaluation_saved_sequence_) {
     command = {};
     command.kind = CommandKind::kEvaluationStatus;
-    command.state_sequence = evaluation_sequence_;
+    command.evaluation_sequence = evaluation_sequence_;
     command.evaluation_status =
         std::make_shared<const std::vector<GaussianEvaluationStatus>>(
             evaluation_status_);
     QueueSubmapCommand(std::move(command));
     return;
   }
-  if (state_sequence_ > saved_status_sequence_ &&
+  if (status_sequence_ > saved_status_sequence_ &&
       (!submap_work_ || !published_since_work_)) {
     command = {};
     command.kind = CommandKind::kStatus;
     command.generation = generation_;
     command.pose_version = pose_version;
-    command.state_sequence = state_sequence_;
+    command.status_sequence = status_sequence_;
     if (submap_) command.submap_id = submap_->primary.id;
     command.ready = ready_ && !saved_preview_name_.empty();
     command.preview_name = command.ready ? saved_preview_name_ : "";
@@ -387,7 +387,7 @@ void OnlineGaussianMapper::ConfirmPreview(
   if (preview->operation != GaussianOperation::kReuse && preview->steps > 0 &&
       preview->nonzero_gradient && preview->parameter_updated &&
       preview->supervised_depth_pixels > 0)
-    ++stats_.effective_training;
+    ++stats_.effective_training_jobs;
   stats_.last_latency_seconds = preview->latency_seconds;
   stats_.total_latency_seconds += preview->latency_seconds;
   stats_.max_latency_seconds =
@@ -448,7 +448,7 @@ void OnlineGaussianMapper::HandleSubmapReply(Reply reply) {
       candidate_.reset();
       candidate_command_.reset();
       stats_.in_flight = 0;
-      ++state_sequence_;
+      ++status_sequence_;
       break;
     case ReplyKind::kCheckpoint: {
       const auto before = map_index_.Snapshot();
@@ -466,7 +466,7 @@ void OnlineGaussianMapper::HandleSubmapReply(Reply reply) {
       published_since_work_ = true;
       break;
     case ReplyKind::kMapCommitted:
-      acknowledged_map_ = command.map->map_sequence;
+      acknowledged_map_sequence_ = command.map->map_sequence;
       map_to_ack_.reset();
       checkpoint_needs_map_ = false;
       break;
@@ -479,10 +479,10 @@ void OnlineGaussianMapper::HandleSubmapReply(Reply reply) {
         saved_preview_name_ = reply.detail;
       if (unsaved_ && unsaved_->job_id == command.preview->job_id)
         unsaved_.reset();
-      ++state_sequence_;
+      ++status_sequence_;
       break;
     case ReplyKind::kStatus:
-      saved_status_sequence_ = command.state_sequence;
+      saved_status_sequence_ = command.status_sequence;
       published_since_work_ = true;
       break;
     case ReplyKind::kSkipped:
@@ -520,12 +520,12 @@ void OnlineGaussianMapper::HandleSubmapReply(Reply reply) {
 bool OnlineGaussianMapper::SubmapsDrained() const {
   if (!connected_ || busy_ || awaiting_decision_ || submap_work_ ||
       map_to_ack_ || prune_asset_ || unsaved_ || unsaved_render_ ||
-      checkpoint_needs_map_ || state_sequence_ != saved_status_sequence_ ||
+      checkpoint_needs_map_ || status_sequence_ != saved_status_sequence_ ||
       (options_.online_evaluation_enabled &&
        evaluation_sequence_ != evaluation_saved_sequence_))
     return false;
   const auto map = map_index_.Snapshot();
-  return map.map_sequence == acknowledged_map_ &&
+  return map.map_sequence == acknowledged_map_sequence_ &&
          std::none_of(map.entries.begin(), map.entries.end(),
                       [](const auto& entry) { return entry.dirty; });
 }

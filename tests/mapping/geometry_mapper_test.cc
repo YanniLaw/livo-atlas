@@ -114,8 +114,8 @@ TEST(GeometryMapperTest,
                      .toRotationMatrix();
   for (auto& pose : corrected->poses) {
     pose.map_from_body.translation =
-        r * pose.map_from_body.translation + Eigen::Vector3d(3, -2, 1);
-    pose.map_from_body.rotation = r * pose.map_from_body.rotation;
+        r * pose.parent_from_body().translation + Eigen::Vector3d(3, -2, 1);
+    pose.map_from_body.rotation = r * pose.parent_from_body().rotation;
   }
   const auto before_reads = reads;
   mapper.Update({}, corrected);
@@ -160,7 +160,7 @@ TEST(GeometryMapperTest, DeltasMatchFullUpdatesThroughCorrectionAndEviction) {
     full.Update(revisions, std::make_shared<const PoseSnapshot>(snapshot),
                 &frame);
     delta.UpdateDelta(revisions, snapshot.frontier(), &frame,
-                      &snapshot.poses.back().map_from_body);
+                      &snapshot.poses.back().parent_from_body());
   };
   for (std::uint64_t id = 0; id < 4; ++id) append(id, *Poses(id + 1));
   const auto initial = delta.GetSubmap(0);
@@ -226,14 +226,14 @@ TEST(GeometryMapperTest, InvalidDeltaDoesNotChangeMembershipOrPosePrefix) {
   Keyframe frame;
   frame.cloud = Cloud(0);
   mapper.UpdateDelta({Group(0, {0}, false)}, first->frontier(), &frame,
-                     &first->poses[0].map_from_body);
+                     &first->poses[0].parent_from_body());
   const auto cached = mapper.GetSubmap(0);
   const auto next = Poses(2);
   frame.id = 1;
   const auto append = Group(0, {0, 1}, false);
   const auto wrong = Group(1, {1}, false, {0});
   EXPECT_THROW(mapper.UpdateDelta({append, wrong}, next->frontier(), &frame,
-                                  &next->poses[1].map_from_body),
+                                  &next->poses[1].parent_from_body()),
                std::invalid_argument);
   const auto still_cached = mapper.GetSubmap(0);
   EXPECT_EQ(still_cached.data, cached.data);
@@ -241,7 +241,7 @@ TEST(GeometryMapperTest, InvalidDeltaDoesNotChangeMembershipOrPosePrefix) {
   EXPECT_EQ(still_cached.membership.primary.keyframe_ids,
             (std::vector<std::uint64_t>{0}));
   mapper.UpdateDelta({append, Group(0, {0, 1}, true)}, next->frontier(), &frame,
-                     &next->poses[1].map_from_body);
+                     &next->poses[1].parent_from_body());
   EXPECT_EQ(mapper.GetSubmap(0).data->input_point_count, 16u);
   EXPECT_EQ(mapper.GetStats().incremental_updates, 1u);
 }
@@ -359,8 +359,9 @@ TEST(GeometryMapperTest, ConsecutiveNoncommutingRigidCorrectionsReuseData) {
         Eigen::AngleAxisd(1.5707963267948966, axis).toRotationMatrix();
     for (auto& pose : corrected->poses) {
       pose.map_from_body.translation =
-          rotation * pose.map_from_body.translation + Eigen::Vector3d(3, -2, 1);
-      pose.map_from_body.rotation = rotation * pose.map_from_body.rotation;
+          rotation * pose.parent_from_body().translation +
+          Eigen::Vector3d(3, -2, 1);
+      pose.map_from_body.rotation = rotation * pose.parent_from_body().rotation;
     }
     corrected->version = step + 1;
     corrected->base_version = step;
@@ -371,7 +372,7 @@ TEST(GeometryMapperTest, ConsecutiveNoncommutingRigidCorrectionsReuseData) {
     EXPECT_EQ(result.data.get(), initial.data.get());
     EXPECT_EQ(result.representation_revision, initial.representation_revision);
     EXPECT_NEAR((result.parent_from_submap.translation -
-                 corrected->poses[0].map_from_body.translation)
+                 corrected->poses[0].parent_from_body().translation)
                     .norm(),
                 0, 1e-12);
   }

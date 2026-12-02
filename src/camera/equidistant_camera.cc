@@ -16,11 +16,14 @@ EquidistantCamera::EquidistantCamera(const CameraConfig& config)
   }
 }
 
-Eigen::Vector2d EquidistantCamera::Project(const Eigen::Vector2d& point) const {
-  if (!distorted_) return {fx() * point.x() + cx(), fy() * point.y() + cy()};
-  const double radius = point.norm();
+Eigen::Vector2d EquidistantCamera::Project(
+    const Eigen::Vector2d& normalized_point) const {
+  if (!distorted_)
+    return {fx() * normalized_point.x() + cx(),
+            fy() * normalized_point.y() + cy()};
+  const double radius = normalized_point.norm();
   // Preserve the legacy near-axis branch; changing the model is separate work.
-  if (radius < 1e-8) return point;
+  if (radius < 1e-8) return normalized_point;
   const double theta = std::atan(radius);
   const double theta2 = theta * theta;
   const double theta4 = theta2 * theta2;
@@ -30,7 +33,8 @@ Eigen::Vector2d EquidistantCamera::Project(const Eigen::Vector2d& point) const {
       (1 + distortion_[0] * theta2 + distortion_[1] * theta4 +
        distortion_[2] * theta6 + distortion_[3] * theta8);
   const double factor = distorted_theta / radius;
-  return {point.x() * factor * fx() + cx(), point.y() * factor * fy() + cy()};
+  return {normalized_point.x() * factor * fx() + cx(),
+          normalized_point.y() * factor * fy() + cy()};
 }
 
 Eigen::Vector3d EquidistantCamera::Unproject(

@@ -1,5 +1,5 @@
-#ifndef LIVO_ATLAS_CORE_TRAJECTORY_OUTPUT_H_
-#define LIVO_ATLAS_CORE_TRAJECTORY_OUTPUT_H_
+#ifndef LIVO_ATLAS_CORE_KEYFRAME_TRAJECTORY_WORKER_H_
+#define LIVO_ATLAS_CORE_KEYFRAME_TRAJECTORY_WORKER_H_
 
 #include <atomic>
 #include <chrono>
@@ -14,15 +14,15 @@
 #include <thread>
 #include <vector>
 
+#include "livo_atlas/core/keyframe_trajectory_worker_options.h"
 #include "livo_atlas/core/online_submap_update.h"
-#include "livo_atlas/core/trajectory_output_options.h"
 #include "livo_atlas/io/keyframe_read_view.h"
 #include "livo_atlas/mapping/trajectory_snapshot.h"
 
 namespace livo_atlas {
 class LivoSystem;
 
-struct TrajectoryOutputStats {
+struct KeyframeTrajectoryWorkerStats {
   std::uint64_t observed = 0, submitted = 0, coalesced = 0, delivered = 0;
   std::uint64_t resource_limited = 0, failed = 0, timestamp_reads = 0;
   std::uint64_t peak_work_payloads = 0, peak_pending = 0;
@@ -33,41 +33,42 @@ struct TrajectoryOutputStats {
   std::string error;
 };
 
-// Observe/Poll/Finish belong to the system owner. Only owned snapshots and a
-// committed read view cross to the worker; it never calls the live system.
-// Consumer borrows its argument on that worker and must not reenter the system.
-// Its captured publisher handles/assets must outlive this object's join.
-class TrajectoryOutput {
+// The system owner observes updates, schedules builds, and finishes the worker.
+// The worker reads a pose snapshot and a fixed keyframe read view. The callback
+// borrows the result on the worker thread. Captured assets must outlive the
+// join.
+class KeyframeTrajectoryWorker {
  public:
-  using Consumer = std::function<void(const TrajectorySnapshot&)>;
+  using SnapshotCallback = std::function<void(const TrajectorySnapshot&)>;
 
-  TrajectoryOutput(LivoSystem& system, TrajectoryOutputOptions options,
-                   Consumer consumer);
-  ~TrajectoryOutput();
-  TrajectoryOutput(const TrajectoryOutput&) = delete;
-  TrajectoryOutput& operator=(const TrajectoryOutput&) = delete;
+  KeyframeTrajectoryWorker(LivoSystem& system,
+                           KeyframeTrajectoryWorkerOptions options,
+                           SnapshotCallback on_snapshot);
+  ~KeyframeTrajectoryWorker();
+  KeyframeTrajectoryWorker(const KeyframeTrajectoryWorker&) = delete;
+  KeyframeTrajectoryWorker& operator=(const KeyframeTrajectoryWorker&) = delete;
 
   void Observe(const OnlineSubmapUpdate& update) noexcept;
   void ObserveDelta(const OnlineSubmapDelta& update) noexcept;
-  void Poll();
+  void SchedulePendingBuild();
   void Finish();
-  TrajectoryOutputStats GetStats() const;
+  KeyframeTrajectoryWorkerStats GetStats() const;
 
  private:
   using Clock = std::chrono::steady_clock;
 
-  struct Observed {
+  struct PendingUpdate {
     TrajectorySnapshot header;
     std::shared_ptr<const PoseSnapshot> poses;
     Clock::time_point observed_at;
   };
 
-  struct Task {
-    Observed source;
-    std::optional<KeyframeReadView> view;
+  struct BuildJob {
+    PendingUpdate update;
+    std::optional<KeyframeReadView> keyframe_view;
   };
 
-  void Poll(bool force);
+  void SchedulePendingBuild(bool force);
   void ObserveFrontier(
       std::optional<PoseFrontier> frontier,
       const std::shared_ptr<const PoseSnapshot>& poses) noexcept;
@@ -76,19 +77,19 @@ class TrajectoryOutput {
   void RecordFailure(const std::string& error);
 
   LivoSystem& system_;
-  const TrajectoryOutputOptions options_;
-  const Consumer consumer_;
+  const KeyframeTrajectoryWorkerOptions options_;
+  const SnapshotCallback on_snapshot_;
   std::string producer_id_;
   TrajectorySnapshot latest_header_;
-  std::optional<Observed> pending_;
+  std::optional<PendingUpdate> pending_update_;
   std::exception_ptr observe_error_;
   std::uint64_t revision_ = 0;
   bool have_source_ = false, terminal_pending_ = false, finished_ = false;
 
   mutable std::mutex mutex_;
   std::condition_variable condition_;
-  std::optional<Task> task_;
-  TrajectoryOutputStats stats_;
+  std::optional<BuildJob> build_job_;
+  KeyframeTrajectoryWorkerStats stats_;
   Clock::time_point last_delivery_;
   bool busy_ = false, failed_ = false, have_delivery_ = false;
   std::atomic<bool> stopping_{false};
@@ -99,4 +100,4 @@ class TrajectoryOutput {
 
 }  // namespace livo_atlas
 
-#endif  // LIVO_ATLAS_CORE_TRAJECTORY_OUTPUT_H_
+#endif  // LIVO_ATLAS_CORE_KEYFRAME_TRAJECTORY_WORKER_H_

@@ -301,7 +301,7 @@ OnlineGaussianMapper::Reply OnlineGaussianMapper::RunSubmapCommand(
         out << "]";
       }
     } else if (command.kind == CommandKind::kPrune) {
-      Id(out, "map_sequence", command.state_sequence);
+      Id(out, "map_sequence", command.map_sequence);
       Id(out, "asset_id", command.asset_id);
     }
   });
@@ -426,7 +426,7 @@ OnlineGaussianMapper::Reply OnlineGaussianMapper::RunSubmapCommand(
           "Gaussian map acknowledgement differs from durable references");
     reply.kind = ReplyKind::kMapCommitted;
   } else if (command.kind == CommandKind::kPrune) {
-    if (ReadId(json["map_sequence"]) != command.state_sequence ||
+    if (ReadId(json["map_sequence"]) != command.map_sequence ||
         ReadId(json["asset_id"]) != command.asset_id)
       throw std::runtime_error("Gaussian prune acknowledgement mismatch");
     reply.kind = ReplyKind::kPruned;

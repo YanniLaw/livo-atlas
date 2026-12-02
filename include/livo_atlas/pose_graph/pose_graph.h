@@ -135,7 +135,7 @@ class PoseGraph {
   mutable std::mutex mutex_;
   std::condition_variable condition_;
   WorkQueue queue_;
-  std::optional<ArchiveCommit> publication_;
+  std::optional<ArchiveCommit> pending_commit_;
   std::exception_ptr failure_;
   LoopSessionStats published_stats_;
   std::size_t queued_keyframes_ = 0;
@@ -143,7 +143,8 @@ class PoseGraph {
   std::chrono::steady_clock::time_point publication_time_;
   // Only an accepted loop publication carries a dispatch time to the owner.
   std::chrono::steady_clock::time_point published_loop_dispatch_time_;
-  bool awaiting_delivery_ = false;
+  // Stays set after the owner takes the commit, until its callbacks return.
+  bool awaiting_commit_ack_ = false;
   bool drain_scheduled_ = false;
   bool idle_ = true;
   bool stopping_ = false;

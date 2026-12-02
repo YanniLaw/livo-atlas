@@ -52,7 +52,7 @@ void LogLoopStats(const LivoSystem& system, const LivoConfig& config) {
   }
 }
 
-void FinishTrajectory(TrajectoryOutput& trajectory) {
+void FinishTrajectory(KeyframeTrajectoryWorker& trajectory) {
   trajectory.Finish();
   const auto s = trajectory.GetStats();
   // Delivery means the SDK consumer returned, including after ROS stopped.
@@ -73,34 +73,35 @@ void FinishTrajectory(TrajectoryOutput& trajectory) {
             << " last_latency_seconds=" << s.last_latency_seconds;
 }
 
-void FinishGeometry(GeometryMapOutput& geometry) {
+void FinishGeometry(GeometryMapWorker& geometry) {
   geometry.Finish();
-  const auto s = geometry.GetStats();
+  const auto stats = geometry.GetStats();
   LOG(INFO) << std::setprecision(9)
-            << "livo_atlas geometry map: observed=" << s.observed
-            << " submitted=" << s.submitted << " coalesced=" << s.coalesced
-            << " delivered=" << s.delivered
-            << " resource_limited=" << s.resource_limited
-            << " failed=" << s.failed << " revision=" << s.last_revision
-            << " pose_version=" << s.last_pose_version
-            << " frames=" << s.last_frame_count
-            << " optimized_frames=" << s.last_optimized_frame_count
-            << " submaps=" << s.last_submap_count
-            << " source_voxels=" << s.last_source_voxel_count
-            << " points=" << s.last_point_count
-            << " peak_work_payloads=" << s.peak_work_payloads
-            << " peak_pending=" << s.peak_pending
-            << " cache_hits=" << s.geometry.cache_hits
-            << " cache_evictions=" << s.geometry.cache_evictions
-            << " cache_invalidations=" << s.geometry.cache_invalidations
-            << " peak_cached_points=" << s.geometry.peak_cached_points
-            << " full_builds=" << s.geometry.geometry.full_builds
-            << " cloud_reads=" << s.geometry.geometry.cloud_reads
-            << " timestamp_reads=" << s.timestamp_reads
-            << " max_observe_seconds=" << s.max_observe_seconds
-            << " max_poll_seconds=" << s.max_poll_seconds
-            << " max_worker_seconds=" << s.max_worker_seconds
-            << " last_latency_seconds=" << s.last_latency_seconds;
+            << "livo_atlas geometry map: observed=" << stats.observed
+            << " submitted=" << stats.submitted
+            << " coalesced=" << stats.coalesced
+            << " delivered=" << stats.delivered
+            << " resource_limited=" << stats.resource_limited
+            << " failed=" << stats.failed << " revision=" << stats.last_revision
+            << " pose_version=" << stats.last_pose_version
+            << " frames=" << stats.last_frame_count
+            << " optimized_frames=" << stats.last_optimized_frame_count
+            << " submaps=" << stats.last_submap_count
+            << " source_voxels=" << stats.last_source_voxel_count
+            << " points=" << stats.last_point_count
+            << " peak_work_payloads=" << stats.peak_work_payloads
+            << " peak_pending=" << stats.peak_pending
+            << " cache_hits=" << stats.builder.cache_hits
+            << " cache_evictions=" << stats.builder.cache_evictions
+            << " cache_invalidations=" << stats.builder.cache_invalidations
+            << " peak_cached_points=" << stats.builder.peak_cached_points
+            << " full_builds=" << stats.builder.cache.full_builds
+            << " cloud_reads=" << stats.builder.cache.cloud_reads
+            << " timestamp_reads=" << stats.timestamp_reads
+            << " max_observe_seconds=" << stats.max_observe_seconds
+            << " max_poll_seconds=" << stats.max_poll_seconds
+            << " max_worker_seconds=" << stats.max_worker_seconds
+            << " last_latency_seconds=" << stats.last_latency_seconds;
 }
 
 }  // namespace
@@ -118,7 +119,7 @@ LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, LivoConfig config)
     trajectory_publisher_ =
         std::make_unique<ros_integration::KeyframeTrajectoryPublisher>(
             *ros_node_, config_.map_publisher.map_frame);
-    trajectory_ = std::make_unique<TrajectoryOutput>(
+    trajectory_worker_ = std::make_unique<KeyframeTrajectoryWorker>(
         system_, config_.map_publisher.trajectory,
         [publisher = trajectory_publisher_.get()](const auto& snapshot) {
           publisher->Publish(snapshot);
@@ -128,13 +129,13 @@ LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, LivoConfig config)
     geometry_publisher_ =
         std::make_unique<ros_integration::GeometryMapPublisher>(
             *ros_node_, config_.map_publisher.map_frame);
-    geometry_ = std::make_unique<GeometryMapOutput>(
+    geometry_map_worker_ = std::make_unique<GeometryMapWorker>(
         system_, config_.map_publisher.geometry, config_.system.geometry,
         [publisher = geometry_publisher_.get()](const auto& snapshot) {
           publisher->Publish(snapshot);
         });
   }
-  if (trajectory_ || geometry_ || config_.gaussian.enabled) {
+  if (trajectory_worker_ || geometry_map_worker_ || config_.gaussian.enabled) {
     system_.SetOnlineSubmapDeltaCallback(
         [this](const auto& update) { ObserveSubmapDelta(update); });
   }
@@ -159,9 +160,11 @@ bool LivoNode::Finish() {
   try {
     // Withdraw preview output before terminal backend work can block.
     gaussian_.StopPreview();
-    system_.DrainSensors([](const auto& result, const auto&, double elapsed) {
-      ros_detail::LogFrontendUpdate(result.kind, elapsed, /*published=*/false);
-    });
+    system_.DrainSensors(
+        [](const auto& result, const auto&, double frontend_seconds) {
+          ros_detail::LogFrontendUpdate(result.kind, frontend_seconds,
+                                        /*published=*/false);
+        });
   } catch (...) {
     system_.RecordFailure(std::current_exception());
     LogSensorStats();
@@ -171,8 +174,8 @@ bool LivoNode::Finish() {
   system_.Finish();
   LogLoopStats(system_, config_);
   const bool succeeded = gaussian_.Finish(config_.gaussian);
-  if (trajectory_) FinishTrajectory(*trajectory_);
-  if (geometry_) FinishGeometry(*geometry_);
+  if (trajectory_worker_) FinishTrajectory(*trajectory_worker_);
+  if (geometry_map_worker_) FinishGeometry(*geometry_map_worker_);
   return succeeded;
 }
 
@@ -195,20 +198,20 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
   ProcessingCallbacks callbacks;
   callbacks.on_frontend_result = [&](const FrontendResult& result,
                                      const ColoredCloud::ConstPtr& cloud,
-                                     double elapsed) {
+                                     double frontend_seconds) {
     std::optional<MapCorrection> correction;
     if (config_.map_publisher.enabled && result.kind != UpdateKind::kVisual &&
         middleware_ok()) {
       correction = system_.GetMapCorrection();
     }
-    PublishResult(result, cloud, elapsed, correction);
+    PublishResult(result, cloud, frontend_seconds, correction);
   };
   if (config_.system.propagate_imu) {
     callbacks.on_imu_propagation = [this](const PropagationResult& result) {
       PublishImu(result);
     };
   }
-  if (trajectory_ || geometry_ || config_.gaussian.enabled) {
+  if (trajectory_worker_ || geometry_map_worker_ || config_.gaussian.enabled) {
     // Outputs may have work while sensor synchronization is waiting.
     callbacks.poll_outputs = [this] { PollOutputs(); };
   }
@@ -277,14 +280,14 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
 }
 
 void LivoNode::ObserveSubmapDelta(const OnlineSubmapDelta& update) {
-  if (trajectory_) trajectory_->ObserveDelta(update);
-  if (geometry_) geometry_->ObserveDelta(update);
+  if (trajectory_worker_) trajectory_worker_->ObserveDelta(update);
+  if (geometry_map_worker_) geometry_map_worker_->ObserveDelta(update);
   gaussian_.ObserveDelta(update);
 }
 
 void LivoNode::PollOutputs() {
-  if (trajectory_) trajectory_->Poll();
-  if (geometry_) geometry_->Poll();
+  if (trajectory_worker_) trajectory_worker_->SchedulePendingBuild();
+  if (geometry_map_worker_) geometry_map_worker_->SchedulePendingBuild();
   gaussian_.Poll();
 }
 

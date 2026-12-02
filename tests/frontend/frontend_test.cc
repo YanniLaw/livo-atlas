@@ -184,7 +184,7 @@ TEST(FrontendTest, PredictsBiasCovariancesWithAndWithoutBiasEstimation) {
     auto& imu = options.imu;
     imu.enabled = true;
     imu.estimate_bias = estimate_bias;
-    imu.initialization_frames = 1;
+    imu.initialization_samples = 1;
     imu.gyroscope_bias_covariance = 0.25;
     imu.accelerometer_bias_covariance = 0.5;
     Frontend frontend(options);
@@ -230,7 +230,7 @@ TEST(FrontendTest, EmptyVisualInputDoesNotUpdate) {
 TEST(FrontendTest, ImuDiagnosticsExposeOriginalUncorrectedMeans) {
   auto options = MakeOptions();
   options.imu.enabled = true;
-  options.imu.initialization_frames = 1;
+  options.imu.initialization_samples = 1;
   Frontend frontend(options);
   auto input = MakeScan(100, UpdateKind::kLidarInertial);
   const auto initialized = frontend.Process(&input);

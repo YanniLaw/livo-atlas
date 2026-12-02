@@ -36,7 +36,7 @@ bool SameSnapshot(const PoseSnapshot& a, const PoseSnapshot& b);
 void CheckAdmissionDiagnostics(const cv::FileNode& node,
                                const OnlineSubmapStore& store,
                                const std::vector<double>& timestamps,
-                               std::uint64_t query_id,
+                               std::uint64_t query_submap_id,
                                const PoseSnapshot& base);
 void CheckVerification(const cv::FileNode& node, const OnlineSubmap& target,
                        const OnlineSubmap& source, const PoseSnapshot& base);

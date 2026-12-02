@@ -562,10 +562,10 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
   LogStageTiming("synchronization", sync_start);
   const auto start = std::chrono::steady_clock::now();
   const auto result = frontend_.Process(&measurements_);
-  const double elapsed =
+  const double frontend_seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
           .count();
-  if (options_.stage_timing) LogStageSeconds("frontend_process", elapsed);
+  if (options_.stage_timing) LogStageSeconds("frontend_process", frontend_seconds);
   if (result.updated && options_.propagate_imu) {
     latest_estimate_ = result.estimate;
     latest_estimate_time_ = result.timestamp;
@@ -582,7 +582,7 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
       throw;
     }
   }
-  if (result.updated && callback) callback(result, colored_cloud, elapsed);
+  if (result.updated && callback) callback(result, colored_cloud, frontend_seconds);
   return status;
 }
 

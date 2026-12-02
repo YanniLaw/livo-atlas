@@ -56,7 +56,7 @@ void AdmissionFields(LoopAdmissionOptions& o, Visit visit) {
   visit("max_hypothesis_translation_m", o.max_hypothesis_translation_m);
   visit("max_hypothesis_rotation_deg", o.max_hypothesis_rotation_deg);
   visit("correlated_submap_gap", o.correlated_submap_gap);
-  visit("max_factor_residual", o.max_factor_residual);
+  visit("max_factor_residual", o.max_whitened_residual_norm);
   visit("max_accepted_residual_increase", o.max_accepted_residual_increase);
   visit("max_pose_correction_m", o.max_pose_correction_m);
   visit("max_pose_correction_deg", o.max_pose_correction_deg);

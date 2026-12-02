@@ -126,7 +126,8 @@ TEST_F(OnlineSubmapStoreTest, FrozenPoseFileReproducesGrowingView) {
   EXPECT_EQ(reader.ReadPoseSnapshot(1).frame_count, 3u);
   EXPECT_DOUBLE_EQ(reader.MaterializePoseSnapshot(1, 4)
                        .poses.back()
-                       .map_from_body.translation.x(),
+                       .parent_from_body()
+                       .translation.x(),
                    13);
   EXPECT_EQ(Bytes(path / "poses/1.yml"), first);
   EXPECT_THROW(reader.MaterializePoseSnapshot(1, 5), std::invalid_argument);
@@ -280,10 +281,10 @@ poses:
   EXPECT_EQ(snapshot.frame_count, 3u);
   EXPECT_EQ(snapshot.tail_policy,
             PoseTailPolicy::kProjectedLastOptimizedAnchor);
-  EXPECT_DOUBLE_EQ(snapshot.poses[2].map_from_body.translation.x(), 12);
+  EXPECT_DOUBLE_EQ(snapshot.poses[2].parent_from_body().translation.x(), 12);
   Add(4);
   const auto grown = reader.MaterializePoseSnapshot(1, 4);
-  EXPECT_DOUBLE_EQ(grown.poses[3].map_from_body.translation.x(), 13);
+  EXPECT_DOUBLE_EQ(grown.poses[3].parent_from_body().translation.x(), 13);
   EXPECT_EQ(Bytes(pose_file), bytes);
 }
 

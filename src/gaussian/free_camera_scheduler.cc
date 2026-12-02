@@ -30,7 +30,7 @@ void OnlineGaussianMapper::TraceFreeCameraSync(
   VLOG(1) << "livo_atlas camera trace: steady_us=" << SteadyMicros()
           << " event=map_sync request=" << pending_free_camera_->request_id
           << " detail=" << detail << " map_sequence=" << map.map_sequence
-          << " acknowledged_map=" << acknowledged_map_
+          << " acknowledged_map=" << acknowledged_map_sequence_
           << " pose_version=" << map.pose_version
           << " attempts=" << free_camera_sync_attempts_;
 }
@@ -162,7 +162,7 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
     return false;
   }
   Command command;
-  if (map.map_sequence != acknowledged_map_) {
+  if (map.map_sequence != acknowledged_map_sequence_) {
     TraceFreeCameraWait("map_sync");
     // Acknowledgement can trail a new keyframe even within one pose version.
     // Bound the extra write by the content turn so coalescing cannot renew it.
@@ -203,7 +203,7 @@ bool OnlineGaussianMapper::DispatchFreeCamera(const GaussianMapSnapshot& map) {
       VLOG(1) << "livo_atlas camera preview turn: steady_us=" << SteadyMicros()
               << " request=" << request_id << " preview=" << unsaved_->job_id
               << " map_sequence=" << map.map_sequence
-              << " acknowledged_map=" << acknowledged_map_
+              << " acknowledged_map=" << acknowledged_map_sequence_
               << " pose_version=" << map.pose_version;
     }
   } else {

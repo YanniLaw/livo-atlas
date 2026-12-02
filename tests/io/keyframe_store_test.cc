@@ -277,12 +277,14 @@ TEST_F(KeyframeStoreTest,
   const auto poses = reader.ReadPoses(1);
   ASSERT_EQ(poses.size(), 1u);
   EXPECT_EQ(poses[0].id, 0u);
-  const auto rebuilt = TransformKeyframeCloud(frame, poses[0].map_from_body);
+  const auto rebuilt =
+      TransformKeyframeCloud(frame, poses[0].parent_from_body());
   EXPECT_FLOAT_EQ(rebuilt[0].x, 11);
   EXPECT_FLOAT_EQ(rebuilt[0].y, 0);
   EXPECT_FLOAT_EQ(rebuilt[0].z, 0);
-  EXPECT_EQ(reader.ReadPoses(kLargeVersion)[0].map_from_body.translation.x(),
-            20);
+  EXPECT_EQ(
+      reader.ReadPoses(kLargeVersion)[0].parent_from_body().translation.x(),
+      20);
   EXPECT_EQ(Contents(directory_ / "frames/0/frame.yml"), original);
   EXPECT_EQ(frame.odom_from_body.translation, Eigen::Vector3d(1, 2, 3));
   EXPECT_FLOAT_EQ(frame.cloud->front().x, 1);

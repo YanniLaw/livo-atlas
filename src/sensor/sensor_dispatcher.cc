@@ -139,8 +139,8 @@ void SensorDispatcher::SampleCombinedPeaks(
   const std::lock_guard<std::mutex> lock(mutex_);
   for (std::size_t i = 0; i < counters_.size(); ++i) {
     auto& counters = counters_[i];
-    counters.combined_peak =
-        std::max(counters.combined_peak, buffered[i] + counters.pending);
+    counters.sampled_combined_peak = std::max(counters.sampled_combined_peak,
+                                              buffered[i] + counters.pending);
   }
 }
 

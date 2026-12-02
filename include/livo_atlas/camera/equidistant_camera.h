@@ -12,7 +12,8 @@ class EquidistantCamera final : public Camera {
   explicit EquidistantCamera(const CameraConfig& config);
   using Camera::Project;
   using Camera::Unproject;
-  Eigen::Vector2d Project(const Eigen::Vector2d& point) const override;
+  Eigen::Vector2d Project(
+      const Eigen::Vector2d& normalized_point) const override;
   Eigen::Vector3d Unproject(const Eigen::Vector2d& pixel) const override;
 
  private:

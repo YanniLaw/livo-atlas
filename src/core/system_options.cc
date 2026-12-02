@@ -98,9 +98,9 @@ SystemOptions PrepareSystemOptions(SystemOptions options) {
         options.colorizer.minimum_color_distance, pre.blind,
         front.surface_filter_size, options.imu_time_offset,
         options.exposure_time, voxel_options.max_voxel_size_,
-        voxel_options.planner_threshold_, voxel_options.sigma_num_,
+        voxel_options.max_plane_normal_variance, voxel_options.sigma_num_,
         voxel_options.beam_err_, voxel_options.dept_err_,
-        voxel_options.sliding_thresh}) {
+        voxel_options.slide_distance_m}) {
     if (!std::isfinite(value)) {
       throw std::invalid_argument("runtime configuration must be finite");
     }
@@ -115,14 +115,14 @@ SystemOptions PrepareSystemOptions(SystemOptions options) {
       pre.blind < 0 || pre.lidar_type < kLivox || pre.lidar_type > kRobosense) {
     throw std::invalid_argument("invalid preprocess configuration");
   }
-  if (front.surface_filter_size <= 0 || imu.initialization_frames <= 0 ||
+  if (front.surface_filter_size <= 0 || imu.initialization_samples <= 0 ||
       voxel_options.max_layer_ < 0 ||
       static_cast<std::size_t>(voxel_options.max_layer_) >=
           voxel_options.layer_init_num_.size() ||
       voxel_options.max_voxel_size_ <= 0 ||
       voxel_options.max_points_num_ <= 0 ||
       voxel_options.max_iterations_ <= 0 || visual.max_iterations <= 0 ||
-      voxel_options.half_map_size <= 0) {
+      voxel_options.half_map_size_voxels <= 0) {
     throw std::invalid_argument("invalid frontend or map bounds");
   }
   for (int count : voxel_options.layer_init_num_) {

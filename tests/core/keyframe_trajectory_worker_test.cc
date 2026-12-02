@@ -1,4 +1,4 @@
-#include "livo_atlas/core/trajectory_output.h"
+#include "livo_atlas/core/keyframe_trajectory_worker.h"
 
 #include <gtest/gtest.h>
 
@@ -19,7 +19,7 @@ namespace livo_atlas {
 namespace {
 using Clock = std::chrono::steady_clock;
 
-class TrajectoryOutputTest : public testing::Test {
+class KeyframeTrajectoryWorkerTest : public testing::Test {
  protected:
   void SetUp() override {
     options_ = test::Options(FrontendMode::kLidarOnly);
@@ -42,14 +42,15 @@ class TrajectoryOutputTest : public testing::Test {
     std::filesystem::remove_all(options_.exporter.directory);
   }
 
-  void Start(int limit = 20, TrajectoryOutput::Consumer consumer = {},
+  void Start(int limit = 20,
+             KeyframeTrajectoryWorker::SnapshotCallback on_snapshot = {},
              bool incremental = false) {
-    TrajectoryOutputOptions options;
+    KeyframeTrajectoryWorkerOptions options;
     options.enabled = true;
     options.max_frequency_hz = 10;
     options.max_keyframes = limit;
-    if (!consumer) {
-      consumer = [this](const TrajectorySnapshot& snapshot) {
+    if (!on_snapshot) {
+      on_snapshot = [this](const TrajectorySnapshot& snapshot) {
         std::unique_lock<std::mutex> lock(mutex_);
         entered_ = true;
         condition_.notify_all();
@@ -59,7 +60,8 @@ class TrajectoryOutputTest : public testing::Test {
         condition_.notify_all();
       };
     }
-    output_ = std::make_unique<TrajectoryOutput>(*system_, options, consumer);
+    output_ = std::make_unique<KeyframeTrajectoryWorker>(*system_, options,
+                                                         on_snapshot);
     if (incremental) {
       system_->SetOnlineSubmapDeltaCallback(
           [this](const auto& update) { output_->ObserveDelta(update); });
@@ -80,7 +82,7 @@ class TrajectoryOutputTest : public testing::Test {
   bool Pump(const std::function<bool()>& ready) {
     const auto deadline = Clock::now() + std::chrono::seconds(3);
     while (Clock::now() < deadline) {
-      output_->Poll();
+      output_->SchedulePendingBuild();
       if (ready()) return true;
       std::unique_lock<std::mutex> lock(mutex_);
       condition_.wait_for(lock, std::chrono::milliseconds(1));
@@ -118,7 +120,7 @@ class TrajectoryOutputTest : public testing::Test {
 
   SystemOptions options_;
   std::unique_ptr<LivoSystem> system_;
-  std::unique_ptr<TrajectoryOutput> output_;
+  std::unique_ptr<KeyframeTrajectoryWorker> output_;
   std::mutex mutex_;
   std::condition_variable condition_;
   std::vector<TrajectorySnapshot> snapshots_;
@@ -128,7 +130,8 @@ class TrajectoryOutputTest : public testing::Test {
   int scan_ = 0;
 };
 
-TEST_F(TrajectoryOutputTest, CapturesTheLatestIncrementalFrontierOnDispatch) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       CapturesTheLatestIncrementalFrontierOnDispatch) {
   Start(20, {}, /*incremental=*/true);
   FeedTo(1);
   Optimize();
@@ -143,12 +146,13 @@ TEST_F(TrajectoryOutputTest, CapturesTheLatestIncrementalFrontierOnDispatch) {
   ASSERT_EQ(delivered.keyframes.size(), current->poses.size());
   for (std::size_t i = 0; i < delivered.keyframes.size(); ++i) {
     EXPECT_TRUE(delivered.keyframes[i].parent_from_body.translation.isApprox(
-        current->poses[i].map_from_body.translation));
+        current->poses[i].parent_from_body().translation));
   }
   EXPECT_GT(output_->GetStats().coalesced, 0u);
 }
 
-TEST_F(TrajectoryOutputTest, RejectsAnIncrementalFrontierWithoutMatchingPoses) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       RejectsAnIncrementalFrontierWithoutMatchingPoses) {
   Start(20, {}, /*incremental=*/true);
   FeedTo(1);
   OnlineSubmapDelta update;
@@ -164,7 +168,8 @@ TEST_F(TrajectoryOutputTest, RejectsAnIncrementalFrontierWithoutMatchingPoses) {
   EXPECT_TRUE(Snapshot(0).keyframes.empty());
 }
 
-TEST_F(TrajectoryOutputTest, EmptyThenGrowingAndOptimizedAtTheSameSensorTime) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       EmptyThenGrowingAndOptimizedAtTheSameSensorTime) {
   Start();
   ASSERT_TRUE(WaitForSize(1));
   const auto empty = Snapshot(0);
@@ -206,19 +211,20 @@ TEST_F(TrajectoryOutputTest, EmptyThenGrowingAndOptimizedAtTheSameSensorTime) {
   EXPECT_TRUE(output_->GetStats().finished);
 }
 
-TEST_F(TrajectoryOutputTest, SlowConsumerDoesNotStarveCompletedRevisions) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       SlowConsumerDoesNotStarveCompletedRevisions) {
   blocked_ = true;
   Start();
-  output_->Poll();
+  output_->SchedulePendingBuild();
   {
     std::unique_lock<std::mutex> lock(mutex_);
     ASSERT_TRUE(condition_.wait_for(lock, std::chrono::seconds(3),
                                     [&] { return entered_; }));
   }
   FeedTo(1);
-  output_->Poll();
+  output_->SchedulePendingBuild();
   FeedTo(2);
-  output_->Poll();
+  output_->SchedulePendingBuild();
   EXPECT_EQ(output_->GetStats().peak_work_payloads, 1);
   EXPECT_EQ(output_->GetStats().peak_pending, 1);
   Release();
@@ -231,7 +237,8 @@ TEST_F(TrajectoryOutputTest, SlowConsumerDoesNotStarveCompletedRevisions) {
   EXPECT_GE(delivered_at_[1] - delivered_at_[0], std::chrono::milliseconds(90));
 }
 
-TEST_F(TrajectoryOutputTest, CachesOnlyTimestampMetadataForTheFixedPrefix) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       CachesOnlyTimestampMetadataForTheFixedPrefix) {
   Start();
   FeedTo(1);
   ASSERT_TRUE(WaitForSize(1));
@@ -249,7 +256,7 @@ TEST_F(TrajectoryOutputTest, CachesOnlyTimestampMetadataForTheFixedPrefix) {
                    raw.keyframes[0].timestamp);
 }
 
-TEST_F(TrajectoryOutputTest,
+TEST_F(KeyframeTrajectoryWorkerTest,
        ResourceLimitKeepsFrontierAndDoesNotReadMissingFiles) {
   Start(1);
   FeedTo(2);
@@ -266,7 +273,7 @@ TEST_F(TrajectoryOutputTest,
   EXPECT_NO_THROW(output_->Finish());
 }
 
-TEST_F(TrajectoryOutputTest, ReadFailureStopsOnlyTheDerivedOutput) {
+TEST_F(KeyframeTrajectoryWorkerTest, ReadFailureStopsOnlyTheDerivedOutput) {
   Start();
   FeedTo(1);
   std::filesystem::remove(options_.exporter.directory /
@@ -283,7 +290,8 @@ TEST_F(TrajectoryOutputTest, ReadFailureStopsOnlyTheDerivedOutput) {
   EXPECT_EQ(output_->GetStats().delivered, 1);
 }
 
-TEST_F(TrajectoryOutputTest, DefaultBudgetDoesNotRetainAnOversizedSnapshot) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       DefaultBudgetDoesNotRetainAnOversizedSnapshot) {
   Start(20000);
   auto poses = std::make_shared<PoseSnapshot>();
   poses->frame_count = 20001;
@@ -302,7 +310,8 @@ TEST_F(TrajectoryOutputTest, DefaultBudgetDoesNotRetainAnOversizedSnapshot) {
   EXPECT_EQ(output_->GetStats().timestamp_reads, 0);
 }
 
-TEST_F(TrajectoryOutputTest, SinkFailureIsNotRetriedOrPropagatedToTheSystem) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       SinkFailureIsNotRetriedOrPropagatedToTheSystem) {
   std::atomic<int> calls{0};
   Start(20, [&](const auto&) {
     ++calls;
@@ -317,23 +326,23 @@ TEST_F(TrajectoryOutputTest, SinkFailureIsNotRetriedOrPropagatedToTheSystem) {
   EXPECT_FALSE(output_->GetStats().error.empty());
 }
 
-TEST_F(TrajectoryOutputTest, DestructorDoesNotReadTheExpiredSystem) {
+TEST_F(KeyframeTrajectoryWorkerTest, DestructorDoesNotReadTheExpiredSystem) {
   Start();
   FeedTo(1);
-  output_->Poll();
+  output_->SchedulePendingBuild();
   system_->SetOnlineSubmapCallback({});
   system_->Finish();
   system_.reset();
   EXPECT_NO_THROW(output_.reset());
 }
 
-TEST_F(TrajectoryOutputTest, StopsWhileTheWorkerReturnsToIdle) {
-  TrajectoryOutputOptions options;
+TEST_F(KeyframeTrajectoryWorkerTest, StopsWhileTheWorkerReturnsToIdle) {
+  KeyframeTrajectoryWorkerOptions options;
   options.enabled = true;
   // Race both stop paths against the worker returning from delivery to wait.
   for (int i = 0; i < 2000; ++i) {
-    TrajectoryOutput output(*system_, options, [](const auto&) {});
-    output.Poll();
+    KeyframeTrajectoryWorker output(*system_, options, [](const auto&) {});
+    output.SchedulePendingBuild();
     const auto deadline = Clock::now() + std::chrono::seconds(3);
     while (output.GetStats().delivered == 0 && Clock::now() < deadline)
       std::this_thread::yield();
@@ -342,7 +351,7 @@ TEST_F(TrajectoryOutputTest, StopsWhileTheWorkerReturnsToIdle) {
   }
 }
 
-TEST_F(TrajectoryOutputTest, RestartHasANewProducerAndAResetRevision) {
+TEST_F(KeyframeTrajectoryWorkerTest, RestartHasANewProducerAndAResetRevision) {
   Start();
   ASSERT_TRUE(WaitForSize(1));
   const auto first = Snapshot(0);
@@ -354,7 +363,8 @@ TEST_F(TrajectoryOutputTest, RestartHasANewProducerAndAResetRevision) {
   EXPECT_EQ(Snapshot(1).revision, 1);
 }
 
-TEST_F(TrajectoryOutputTest, InvalidNotificationDoesNotEscapeTheObserver) {
+TEST_F(KeyframeTrajectoryWorkerTest,
+       InvalidNotificationDoesNotEscapeTheObserver) {
   Start();
   ASSERT_TRUE(WaitForSize(1));
   auto bad = std::make_shared<PoseSnapshot>();
@@ -368,7 +378,7 @@ TEST_F(TrajectoryOutputTest, InvalidNotificationDoesNotEscapeTheObserver) {
   EXPECT_GT(Snapshot(1).revision, Snapshot(0).revision);
 }
 
-TEST_F(TrajectoryOutputTest, ReadFrontierMismatchDeliversAnErrorState) {
+TEST_F(KeyframeTrajectoryWorkerTest, ReadFrontierMismatchDeliversAnErrorState) {
   Start();
   ASSERT_TRUE(WaitForSize(1));
   auto bad = std::make_shared<PoseSnapshot>();

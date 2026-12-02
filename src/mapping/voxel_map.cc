@@ -78,7 +78,7 @@ void VoxelOctreeNode::InitializePlane(
       1.0 / plane->points_size_;
   // && evalsReal(evalsMid) > 0.05
   //&& evalsReal(evalsMid) > 0.01
-  if (evalsReal(evalsMin) < planer_threshold_) {
+  if (evalsReal(evalsMin) < max_plane_normal_variance_) {
     for (int i = 0; i < points.size(); i++) {
       Eigen::Matrix<double, 6, 3> J;
       Eigen::Matrix3d F;
@@ -167,7 +167,7 @@ void VoxelOctreeNode::SplitOctreeNode() {
     if (leaves_[leafnum] == nullptr) {
       leaves_[leafnum] = new VoxelOctreeNode(
           max_layer_, layer_ + 1, layer_init_num_[layer_ + 1], max_points_num_,
-          planer_threshold_);
+          max_plane_normal_variance_);
       leaves_[leafnum]->layer_init_num_ = layer_init_num_;
       leaves_[leafnum]->voxel_center_[0] =
           voxel_center_[0] + (2 * xyz[0] - 1) * quater_length_;
@@ -244,7 +244,7 @@ void VoxelOctreeNode::Update(const PointWithCovariance &pv) {
         } else {
           leaves_[leafnum] = new VoxelOctreeNode(
               max_layer_, layer_ + 1, layer_init_num_[layer_ + 1],
-              max_points_num_, planer_threshold_);
+              max_points_num_, max_plane_normal_variance_);
           leaves_[leafnum]->layer_init_num_ = layer_init_num_;
           leaves_[leafnum]->voxel_center_[0] =
               voxel_center_[0] + (2 * xyz[0] - 1) * quater_length_;
@@ -308,7 +308,7 @@ VoxelOctreeNode *VoxelOctreeNode::Insert(const PointWithCovariance &pv) {
     } else {
       leaves_[leafnum] = new VoxelOctreeNode(
           max_layer_, layer_ + 1, layer_init_num_[layer_ + 1], max_points_num_,
-          planer_threshold_);
+          max_plane_normal_variance_);
       leaves_[leafnum]->layer_init_num_ = layer_init_num_;
       leaves_[leafnum]->voxel_center_[0] =
           voxel_center_[0] + (2 * xyz[0] - 1) * quater_length_;
@@ -535,7 +535,7 @@ void VoxelMapManager::TransformLidar(
 
 void VoxelMapManager::BuildVoxelMap() {
   float voxel_size = config_setting_.max_voxel_size_;
-  float planer_threshold = config_setting_.planner_threshold_;
+  float max_plane_normal_variance = config_setting_.max_plane_normal_variance;
   int max_layer = config_setting_.max_layer_;
   int max_points_num = config_setting_.max_points_num_;
   std::vector<int> layer_init_num = config_setting_.layer_init_num_;
@@ -581,8 +581,9 @@ void VoxelMapManager::BuildVoxelMap() {
       voxel_map_[position]->temp_points_.push_back(p_v);
       voxel_map_[position]->new_points_++;
     } else {
-      VoxelOctreeNode *octo_tree = new VoxelOctreeNode(
-          max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
+      VoxelOctreeNode *octo_tree =
+          new VoxelOctreeNode(max_layer, 0, layer_init_num[0], max_points_num,
+                              max_plane_normal_variance);
       voxel_map_[position] = octo_tree;
       voxel_map_[position]->quater_length_ = voxel_size / 4;
       voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
@@ -615,7 +616,7 @@ Eigen::Vector3f VoxelMapManager::RGBFromVoxel(const Vector3d &input_point) {
 void VoxelMapManager::UpdateVoxelMap(
     const std::vector<PointWithCovariance> &input_points) {
   float voxel_size = config_setting_.max_voxel_size_;
-  float planer_threshold = config_setting_.planner_threshold_;
+  float max_plane_normal_variance = config_setting_.max_plane_normal_variance;
   int max_layer = config_setting_.max_layer_;
   int max_points_num = config_setting_.max_points_num_;
   std::vector<int> layer_init_num = config_setting_.layer_init_num_;
@@ -635,8 +636,9 @@ void VoxelMapManager::UpdateVoxelMap(
     if (iter != voxel_map_.end()) {
       voxel_map_[position]->Update(p_v);
     } else {
-      VoxelOctreeNode *octo_tree = new VoxelOctreeNode(
-          max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
+      VoxelOctreeNode *octo_tree =
+          new VoxelOctreeNode(max_layer, 0, layer_init_num[0], max_points_num,
+                              max_plane_normal_variance);
       voxel_map_[position] = octo_tree;
       voxel_map_[position]->layer_init_num_ = layer_init_num;
       voxel_map_[position]->quater_length_ = voxel_size / 4;
@@ -841,7 +843,7 @@ void VoxelMapManager::GetUpdatePlane(
 
 void VoxelMapManager::SlideMap() {
   if ((position_last_ - last_slide_position).norm() <
-      config_setting_.sliding_thresh) {
+      config_setting_.slide_distance_m) {
     return;
   }
 
@@ -856,12 +858,13 @@ void VoxelMapManager::SlideMap() {
   }
   // VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1],
   // (int64_t)loc_xyz[2]);//discrete global
-  RemoveOutsideBounds((std::int64_t)loc_xyz[0] + config_setting_.half_map_size,
-                      (std::int64_t)loc_xyz[0] - config_setting_.half_map_size,
-                      (std::int64_t)loc_xyz[1] + config_setting_.half_map_size,
-                      (std::int64_t)loc_xyz[1] - config_setting_.half_map_size,
-                      (std::int64_t)loc_xyz[2] + config_setting_.half_map_size,
-                      (std::int64_t)loc_xyz[2] - config_setting_.half_map_size);
+  RemoveOutsideBounds(
+      (std::int64_t)loc_xyz[0] + config_setting_.half_map_size_voxels,
+      (std::int64_t)loc_xyz[0] - config_setting_.half_map_size_voxels,
+      (std::int64_t)loc_xyz[1] + config_setting_.half_map_size_voxels,
+      (std::int64_t)loc_xyz[1] - config_setting_.half_map_size_voxels,
+      (std::int64_t)loc_xyz[2] + config_setting_.half_map_size_voxels,
+      (std::int64_t)loc_xyz[2] - config_setting_.half_map_size_voxels);
   return;
 }
 

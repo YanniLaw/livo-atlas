@@ -1,4 +1,4 @@
-#include "livo_atlas/gaussian/gaussian_render_output.h"
+#include "livo_atlas/gaussian/gaussian_render_dispatcher.h"
 
 #include <algorithm>
 #include <random>
@@ -33,10 +33,10 @@ bool SameHeader(const GaussianRenderSnapshot& a,
 
 }  // namespace
 
-GaussianRenderOutput::GaussianRenderOutput(GaussianRenderOptions options,
-                                           Consumer consumer)
+GaussianRenderDispatcher::GaussianRenderDispatcher(
+    GaussianRenderOptions options, PublishCallback publish)
     : options_(std::move(options)),
-      consumer_(std::move(consumer)),
+      publish_(std::move(publish)),
       producer_id_(options_.enabled ? ProducerId() : "") {
   if (!options_.enabled) return;
   // The CPU scheduler uses only the interval. Frame names are validated by the
@@ -44,41 +44,42 @@ GaussianRenderOutput::GaussianRenderOutput(GaussianRenderOptions options,
   if (options_.minimum_interval.count() < 100 ||
       options_.minimum_interval.count() > 60000)
     throw std::invalid_argument("Invalid Gaussian output interval");
-  if (!consumer_) throw std::invalid_argument("Missing Gaussian consumer");
-  thread_ = std::thread(&GaussianRenderOutput::Run, this);
+  if (!publish_) throw std::invalid_argument("Missing Gaussian consumer");
+  thread_ = std::thread(&GaussianRenderDispatcher::Run, this);
 }
 
-GaussianRenderOutput::~GaussianRenderOutput() { Finish(); }
+GaussianRenderDispatcher::~GaussianRenderDispatcher() { Finish(); }
 
-void GaussianRenderOutput::Queue(GaussianRenderSnapshot source, bool urgent) {
+void GaussianRenderDispatcher::Queue(GaussianRenderSnapshot source,
+                                     bool urgent) {
   // Called under mutex. Replacing the slot releases its previous RGB reference.
-  if (pending_) ++stats_.coalesced;
+  if (pending_snapshot_) ++stats_.coalesced;
   source.producer_id = producer_id_;
   source.revision = ++stats_.last_revision;
-  pending_ = std::move(source);
+  pending_snapshot_ = std::move(source);
   urgent_ = urgent_ || urgent;
   ++stats_.submitted;
   stats_.pending = stats_.peak_pending = 1;
   condition_.notify_one();
 }
 
-void GaussianRenderOutput::Fail(const char* reason) {
+void GaussianRenderDispatcher::Fail(const char* reason) {
   // Called under mutex. The error event itself is never retried on failure.
   if (stats_.failed) return;
   ++stats_.failed;
   stats_.error = reason;
-  pending_.reset();
+  pending_snapshot_.reset();
   stats_.pending = 0;
   latest_render_.reset();
-  if (latest_) {
-    auto error = *latest_;
+  if (last_snapshot_header_) {
+    auto error = *last_snapshot_header_;
     error.status = GaussianRenderStatus::kError;
     error.reason = reason;
     Queue(std::move(error), true);
   }
 }
 
-void GaussianRenderOutput::Observe(
+void GaussianRenderDispatcher::Observe(
     const GaussianRenderSnapshot& source) noexcept {
   if (!options_.enabled) return;
   std::lock_guard<std::mutex> lock(mutex_);
@@ -86,31 +87,32 @@ void GaussianRenderOutput::Observe(
   ++stats_.observed;
   try {
     ValidateGaussianRenderSnapshotHeader(source, false);
-    if (latest_ && SameHeader(*latest_, source) &&
+    if (last_snapshot_header_ && SameHeader(*last_snapshot_header_, source) &&
         latest_render_.lock() == source.render)
       return;
     const bool exceptional = source.status == GaussianRenderStatus::kError ||
                              source.status == GaussianRenderStatus::kDisabled ||
                              source.status == GaussianRenderStatus::kStopping ||
                              source.status == GaussianRenderStatus::kStopped;
-    const bool urgent =
-        !latest_ || latest_->status != source.status || exceptional;
+    const bool urgent = !last_snapshot_header_ ||
+                        last_snapshot_header_->status != source.status ||
+                        exceptional;
     // Release the old pending payload before taking a new RGB reference. The
     // in-flight callback may still own a different image.
-    if (pending_) {
+    if (pending_snapshot_) {
       ++stats_.coalesced;
-      pending_.reset();
+      pending_snapshot_.reset();
       stats_.pending = 0;
     }
-    latest_ = source;
-    latest_->render.reset();
+    last_snapshot_header_ = source;
+    last_snapshot_header_->render.reset();
     latest_render_ = source.render;
     Queue(source, urgent);
     if (source.status == GaussianRenderStatus::kStopped) closing_ = true;
   } catch (...) {
     // A malformed image may still have a usable source header. Never invent a
     // source for an invalid identity, and never retain the malformed pixels.
-    if (!latest_ && source.session_id.size() == 32 &&
+    if (!last_snapshot_header_ && source.session_id.size() == 32 &&
         source.producer_id.size() <= 32 && source.reason.size() <= 64) {
       try {
         auto context = source;
@@ -118,7 +120,7 @@ void GaussianRenderOutput::Observe(
         context.status = GaussianRenderStatus::kError;
         context.reason = "invalid_snapshot";
         ValidateGaussianRenderSnapshotHeader(context, false);
-        latest_ = std::move(context);
+        last_snapshot_header_ = std::move(context);
       } catch (...) {
       }
     }
@@ -126,18 +128,19 @@ void GaussianRenderOutput::Observe(
   }
 }
 
-void GaussianRenderOutput::Run() noexcept {
+void GaussianRenderDispatcher::Run() noexcept {
   auto next = Clock::now();
   std::unique_lock<std::mutex> lock(mutex_);
   while (true) {
-    condition_.wait(lock, [&] { return closing_ || pending_.has_value(); });
-    if (!pending_ && closing_) break;
+    condition_.wait(lock,
+                    [&] { return closing_ || pending_snapshot_.has_value(); });
+    if (!pending_snapshot_ && closing_) break;
     if (!urgent_ && !closing_ && Clock::now() < next) {
       condition_.wait_until(lock, next, [&] { return closing_ || urgent_; });
       continue;
     }
-    auto source = std::move(*pending_);
-    pending_.reset();
+    auto source = std::move(*pending_snapshot_);
+    pending_snapshot_.reset();
     urgent_ = false;
     stats_.pending = 0;
     stats_.in_flight = stats_.peak_in_flight = 1;
@@ -165,7 +168,7 @@ void GaussianRenderOutput::Run() noexcept {
     lock.unlock();
     if (!failure) {
       try {
-        published = consumer_(source);
+        published = publish_(source);
       } catch (...) {
         failure = "publication_failed";
       }
@@ -188,22 +191,23 @@ void GaussianRenderOutput::Run() noexcept {
   }
 }
 
-void GaussianRenderOutput::Finish() noexcept {
+void GaussianRenderDispatcher::Finish() noexcept {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stats_.finished) return;
     const bool already_terminal = closing_;
     closing_ = true;
     if (!stats_.failed && !already_terminal) {
-      pending_.reset();
+      pending_snapshot_.reset();
       stats_.pending = 0;
-      if (latest_ && options_.enabled) {
-        auto stopped = *latest_;
+      if (last_snapshot_header_ && options_.enabled) {
+        auto stopped = *last_snapshot_header_;
         stopped.status = GaussianRenderStatus::kStopped;
-        stopped.reason = latest_->reason == "mapper_failed" ||
-                                 latest_->reason == "render_disabled"
-                             ? latest_->reason
-                             : "stopped";
+        stopped.reason =
+            last_snapshot_header_->reason == "mapper_failed" ||
+                    last_snapshot_header_->reason == "render_disabled"
+                ? last_snapshot_header_->reason
+                : "stopped";
         Queue(std::move(stopped), true);
       }
     }
@@ -212,13 +216,13 @@ void GaussianRenderOutput::Finish() noexcept {
   }
   if (thread_.joinable()) thread_.join();
   std::lock_guard<std::mutex> lock(mutex_);
-  latest_.reset();
-  pending_.reset();
+  last_snapshot_header_.reset();
+  pending_snapshot_.reset();
   stats_.pending = stats_.in_flight = 0;
   stats_.finished = true;
 }
 
-GaussianRenderOutputStats GaussianRenderOutput::GetStats() const {
+GaussianRenderDispatcherStats GaussianRenderDispatcher::GetStats() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return stats_;
 }

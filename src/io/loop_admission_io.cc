@@ -100,8 +100,9 @@ void WriteCheck(cv::FileStorage& yaml, const char* name,
 void WriteQuery(cv::FileStorage& yaml, const LoopSubmapInfo& source,
                 const LoopAdmissionInput& input,
                 const LoopAdmissionResult& result, double elapsed_seconds) {
-  yaml << "schema_version" << 1 << "query_id" << std::to_string(input.query_id)
-       << "status" << LoopAdmissionStatusName(result.status) << "base_version"
+  yaml << "schema_version" << 1 << "query_id"
+       << std::to_string(input.query_submap_id) << "status"
+       << LoopAdmissionStatusName(result.status) << "base_version"
        << std::to_string(input.poses.version) << "pose_version"
        << std::to_string(input.poses.version + (result.proposal ? 1 : 0))
        << "frame_count" << std::to_string(input.poses.frame_count)
@@ -155,9 +156,10 @@ void WriteQuery(cv::FileStorage& yaml, const LoopSubmapInfo& source,
 void WriteProposal(cv::FileStorage& yaml, const LoopAdmissionInput& input,
                    const LoopAdmissionResult& result) {
   const auto& proposal = *result.proposal;
-  yaml << "schema_version" << 1 << "query_id" << std::to_string(input.query_id)
-       << "pose_version" << std::to_string(input.poses.version + 1)
-       << "frame_count" << std::to_string(input.poses.frame_count);
+  yaml << "schema_version" << 1 << "query_id"
+       << std::to_string(input.query_submap_id) << "pose_version"
+       << std::to_string(input.poses.version + 1) << "frame_count"
+       << std::to_string(input.poses.frame_count);
   WriteMembership(yaml, "target", proposal.loop.target);
   WriteMembership(yaml, "source", proposal.loop.source);
   const auto& c = proposal.loop.constraint;
@@ -588,7 +590,7 @@ void CheckVerification(const cv::FileNode& node, const OnlineSubmap& target,
 void CheckAdmissionDiagnostics(const cv::FileNode& node,
                                const OnlineSubmapStore& store,
                                const std::vector<double>& timestamps,
-                               std::uint64_t query_id,
+                               std::uint64_t query_submap_id,
                                const PoseSnapshot& base) {
   loop_options::ValidateKeys(
       node, {"schema_version", "query_id", "status", "base_version",
@@ -605,16 +607,16 @@ void CheckAdmissionDiagnostics(const cv::FileNode& node,
       "detected"};
   RequireDiagnostic(statuses.count(status) && base.frame_count &&
                     meta::Integer(node["schema_version"]) == 1 &&
-                    meta::Id(node["query_id"]) == query_id &&
+                    meta::Id(node["query_id"]) == query_submap_id &&
                     meta::Id(node["base_version"]) == base.version &&
                     meta::Id(node["pose_version"]) ==
                         base.version + (status == "proposed") &&
                     meta::Id(node["frame_count"]) == base.frame_count);
   Nonnegative(node["elapsed_seconds"]);
   const auto source = ReadMembership(node["source"]);
-  RequireDiagnostic(source.primary.id == query_id &&
+  RequireDiagnostic(source.primary.id == query_submap_id &&
                     source.primary.keyframe_ids.back() < base.frame_count &&
-                    SameMembership(source, store.Read(query_id)) &&
+                    SameMembership(source, store.Read(query_submap_id)) &&
                     meta::Number(node["first_timestamp"]) ==
                         timestamps.at(source.primary.keyframe_ids.front()) &&
                     meta::Number(node["last_timestamp"]) ==
@@ -629,8 +631,8 @@ void CheckAdmissionDiagnostics(const cv::FileNode& node,
   for (const auto& row : candidates) {
     RequireDiagnostic(row.isMap());
     const auto target_id = meta::Id(row["target_id"]);
-    RequireDiagnostic(target_id < query_id &&
-                      meta::Id(row["source_id"]) == query_id &&
+    RequireDiagnostic(target_id < query_submap_id &&
+                      meta::Id(row["source_id"]) == query_submap_id &&
                       targets.insert(target_id).second);
     const auto target = store.Read(target_id);
     RequireDiagnostic(target.state == OnlineSubmapState::kSealed &&
@@ -665,11 +667,11 @@ void CheckAdmissionDiagnostics(const cv::FileNode& node,
                                      "measurement", "prediction"});
     const auto target_id = meta::Id(row["target_id"]);
     const auto source_id = meta::Id(row["source_id"]);
-    RequireDiagnostic(target_id < source_id && source_id <= query_id &&
+    RequireDiagnostic(target_id < source_id && source_id <= query_submap_id &&
                       checked.emplace(target_id, source_id).second);
     const bool is_new = Flag(row["new_constraint"]);
-    RequireDiagnostic(!is_new ||
-                      (source_id == query_id && targets.count(target_id)));
+    RequireDiagnostic(
+        !is_new || (source_id == query_submap_id && targets.count(target_id)));
     new_constraints += is_new;
     const auto measured = CheckGeometry(row["measurement"]);
     RequireDiagnostic(measured != row["prediction"].empty());

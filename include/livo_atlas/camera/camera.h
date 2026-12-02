@@ -26,9 +26,10 @@ class Camera {
 
   double cy() const { return cy_; }
 
-  virtual Eigen::Vector2d Project(const Eigen::Vector2d& point) const = 0;
-  Eigen::Vector2d Project(const Eigen::Vector3d& point) const {
-    return Project(Eigen::Vector2d(point.head<2>() / point.z()));
+  virtual Eigen::Vector2d Project(
+      const Eigen::Vector2d& normalized_point) const = 0;
+  Eigen::Vector2d Project(const Eigen::Vector3d& camera_point) const {
+    return Project(Eigen::Vector2d(camera_point.head<2>() / camera_point.z()));
   }
   virtual Eigen::Vector3d Unproject(const Eigen::Vector2d& pixel) const = 0;
   Eigen::Vector3d Unproject(double u, double v) const {

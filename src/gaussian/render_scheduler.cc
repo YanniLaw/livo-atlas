@@ -66,7 +66,7 @@ bool OnlineGaussianMapper::DispatchRender(const GaussianMapSnapshot& map) {
   Command command;
   // Admission always rebuilds the references from this exact map. A pending
   // request owns no asset references while training/checkpoint/prune runs.
-  if (map.map_sequence != acknowledged_map_) {
+  if (map.map_sequence != acknowledged_map_sequence_) {
     SetRenderWait("synchronization", map.map_sequence);
     if (render_sync_attempted_ && content) {
       // One missed synchronization spends this opportunity. Keep the demand,

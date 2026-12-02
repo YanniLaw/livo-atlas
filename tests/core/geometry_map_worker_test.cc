@@ -1,4 +1,6 @@
-#include "livo_atlas/core/geometry_map_output.h"
+#include "livo_atlas/core/geometry_map_worker.h"
+
+#include <gtest/gtest.h>
 
 #include <atomic>
 #include <chrono>
@@ -11,15 +13,13 @@
 #include <thread>
 #include <vector>
 
-#include <gtest/gtest.h>
-
 #include "core/fixtures.h"
 
 namespace livo_atlas {
 namespace {
 using Clock = std::chrono::steady_clock;
 
-class GeometryMapOutputTest : public testing::Test {
+class GeometryMapWorkerTest : public testing::Test {
  protected:
   void SetUp() override {
     options_ = test::Options(FrontendMode::kLidarOnly);
@@ -43,15 +43,15 @@ class GeometryMapOutputTest : public testing::Test {
   }
 
   void Start(int max_frames = 20, int max_bytes = 8388608,
-             GeometryMapOutput::Consumer consumer = {},
+             GeometryMapWorker::SnapshotCallback on_snapshot = {},
              bool incremental = false) {
-    GeometryMapOutputOptions output_options;
+    GeometryMapWorkerOptions output_options;
     output_options.enabled = true;
     output_options.max_frequency_hz = 2;
     output_options.max_keyframes = max_frames;
     output_options.map.max_message_bytes = max_bytes;
-    if (!consumer) {
-      consumer = [this](const GeometryMapSnapshot& snapshot) {
+    if (!on_snapshot) {
+      on_snapshot = [this](const GeometryMapSnapshot& snapshot) {
         std::unique_lock<std::mutex> lock(mutex_);
         entered_ = true;
         condition_.notify_all();
@@ -60,8 +60,8 @@ class GeometryMapOutputTest : public testing::Test {
         condition_.notify_all();
       };
     }
-    output_ = std::make_unique<GeometryMapOutput>(*system_, output_options,
-                                                  options_.geometry, consumer);
+    output_ = std::make_unique<GeometryMapWorker>(
+        *system_, output_options, options_.geometry, on_snapshot);
     if (incremental) {
       system_->SetOnlineSubmapDeltaCallback(
           [this](const auto& update) { output_->ObserveDelta(update); });
@@ -82,7 +82,7 @@ class GeometryMapOutputTest : public testing::Test {
   bool Pump(const std::function<bool()>& ready) {
     const auto deadline = Clock::now() + std::chrono::seconds(4);
     while (Clock::now() < deadline) {
-      output_->Poll();
+      output_->SchedulePendingBuild();
       if (ready()) return true;
       std::unique_lock<std::mutex> lock(mutex_);
       condition_.wait_for(lock, std::chrono::milliseconds(1));
@@ -120,7 +120,7 @@ class GeometryMapOutputTest : public testing::Test {
 
   SystemOptions options_;
   std::unique_ptr<LivoSystem> system_;
-  std::unique_ptr<GeometryMapOutput> output_;
+  std::unique_ptr<GeometryMapWorker> output_;
   std::mutex mutex_;
   std::condition_variable condition_;
   std::vector<GeometryMapSnapshot> snapshots_;
@@ -129,7 +129,7 @@ class GeometryMapOutputTest : public testing::Test {
   int scan_ = 0;
 };
 
-TEST_F(GeometryMapOutputTest, DeltasCoalesceAndCaptureTheCommittedVersion) {
+TEST_F(GeometryMapWorkerTest, DeltasCoalesceAndCaptureTheCommittedVersion) {
   Start(20, 8388608, {}, /*incremental=*/true);
   FeedTo(2);
   Optimize();
@@ -149,7 +149,7 @@ TEST_F(GeometryMapOutputTest, DeltasCoalesceAndCaptureTheCommittedVersion) {
   EXPECT_EQ(Snapshot(1).sources.back().state, OnlineSubmapState::kSealed);
 }
 
-TEST_F(GeometryMapOutputTest, RejectsADeltaWithoutMatchingCommittedPoses) {
+TEST_F(GeometryMapWorkerTest, RejectsADeltaWithoutMatchingCommittedPoses) {
   Start(20, 8388608, {}, /*incremental=*/true);
   FeedTo(1);
   OnlineSubmapDelta delta;
@@ -165,7 +165,7 @@ TEST_F(GeometryMapOutputTest, RejectsADeltaWithoutMatchingCommittedPoses) {
   EXPECT_TRUE(Snapshot(0).sources.empty());
 }
 
-TEST_F(GeometryMapOutputTest, EmptyGrowthOptimizationAndFinalSeal) {
+TEST_F(GeometryMapWorkerTest, EmptyGrowthOptimizationAndFinalSeal) {
   Start();
   ASSERT_TRUE(WaitForSize(1));
   EXPECT_EQ(Snapshot(0).status, GeometryMapStatus::kReady);
@@ -198,19 +198,19 @@ TEST_F(GeometryMapOutputTest, EmptyGrowthOptimizationAndFinalSeal) {
   EXPECT_EQ(output_->GetStats().last_submap_count, 2u);
 }
 
-TEST_F(GeometryMapOutputTest, SlowConsumerDeliversOldThenLatest) {
+TEST_F(GeometryMapWorkerTest, SlowConsumerDeliversOldThenLatest) {
   blocked_ = true;
   Start();
-  output_->Poll();
+  output_->SchedulePendingBuild();
   {
     std::unique_lock<std::mutex> lock(mutex_);
     ASSERT_TRUE(condition_.wait_for(lock, std::chrono::seconds(3),
                                     [&] { return entered_; }));
   }
   FeedTo(1);
-  output_->Poll();
+  output_->SchedulePendingBuild();
   FeedTo(3);
-  output_->Poll();
+  output_->SchedulePendingBuild();
   Release();
   ASSERT_TRUE(WaitForSize(2));
   EXPECT_EQ(Snapshot(0).frame_count, 0u);
@@ -221,7 +221,7 @@ TEST_F(GeometryMapOutputTest, SlowConsumerDeliversOldThenLatest) {
   EXPECT_GT(output_->GetStats().coalesced, 0u);
 }
 
-TEST_F(GeometryMapOutputTest,
+TEST_F(GeometryMapWorkerTest,
        FrameLimitClearsWithoutReadingAndDoesNotStopSystem) {
   Start(1);
   FeedTo(2);
@@ -232,22 +232,22 @@ TEST_F(GeometryMapOutputTest,
   EXPECT_EQ(Snapshot(0).frame_count, 2u);
   EXPECT_TRUE(Snapshot(0).sources.empty());
   EXPECT_TRUE(Snapshot(0).points.empty());
-  EXPECT_EQ(output_->GetStats().geometry.geometry.cloud_reads, 0u);
+  EXPECT_EQ(output_->GetStats().builder.cache.cloud_reads, 0u);
   EXPECT_NO_THROW(system_->Finish());
   EXPECT_NO_THROW(output_->Finish());
 }
 
-TEST_F(GeometryMapOutputTest, ByteLimitClearsWithoutReading) {
+TEST_F(GeometryMapWorkerTest, ByteLimitClearsWithoutReading) {
   Start(20, 4096);
   FeedTo(1);
   std::filesystem::remove_all(options_.exporter.directory /
                               "keyframes/frames/0");
   ASSERT_TRUE(WaitForSize(1));
   EXPECT_EQ(Snapshot(0).status, GeometryMapStatus::kResourceLimited);
-  EXPECT_EQ(output_->GetStats().geometry.geometry.cloud_reads, 0u);
+  EXPECT_EQ(output_->GetStats().builder.cache.cloud_reads, 0u);
 }
 
-TEST_F(GeometryMapOutputTest, FinalSealAdvancesResourceLimitedRevision) {
+TEST_F(GeometryMapWorkerTest, FinalSealAdvancesResourceLimitedRevision) {
   Start(1, 8388608, {}, /*incremental=*/true);
   FeedTo(3);
   ASSERT_TRUE(WaitForSize(1));
@@ -265,7 +265,7 @@ TEST_F(GeometryMapOutputTest, FinalSealAdvancesResourceLimitedRevision) {
   EXPECT_GT(after.revision, before.revision);
 }
 
-TEST_F(GeometryMapOutputTest, FirstResourceStateBypassesFrequencyLimit) {
+TEST_F(GeometryMapWorkerTest, FirstResourceStateBypassesFrequencyLimit) {
   Start(1);
   ASSERT_TRUE(WaitForSize(1));
   FeedTo(2);
@@ -275,7 +275,7 @@ TEST_F(GeometryMapOutputTest, FirstResourceStateBypassesFrequencyLimit) {
   EXPECT_LT(Clock::now() - start, std::chrono::milliseconds(400));
 }
 
-TEST_F(GeometryMapOutputTest, InvalidMembershipIsReportedWithoutThrowing) {
+TEST_F(GeometryMapWorkerTest, InvalidMembershipIsReportedWithoutThrowing) {
   Start();
   FeedTo(1);
   ASSERT_TRUE(WaitForSize(1));
@@ -291,7 +291,7 @@ TEST_F(GeometryMapOutputTest, InvalidMembershipIsReportedWithoutThrowing) {
   EXPECT_TRUE(Snapshot(1).sources.empty());
 }
 
-TEST_F(GeometryMapOutputTest, RejectsReadViewBehindThePoseFrontier) {
+TEST_F(GeometryMapWorkerTest, RejectsReadViewBehindThePoseFrontier) {
   Start();
   ASSERT_TRUE(WaitForSize(1));
   auto poses = std::make_shared<PoseSnapshot>();
@@ -312,7 +312,7 @@ TEST_F(GeometryMapOutputTest, RejectsReadViewBehindThePoseFrontier) {
   ASSERT_TRUE(Pump([&] { return borrowed.expired(); }));
 }
 
-TEST_F(GeometryMapOutputTest, OversizedInputIsNotRetained) {
+TEST_F(GeometryMapWorkerTest, OversizedInputIsNotRetained) {
   Start(1);
   auto poses = std::make_shared<PoseSnapshot>();
   poses->frame_count = 2;
@@ -328,17 +328,17 @@ TEST_F(GeometryMapOutputTest, OversizedInputIsNotRetained) {
   EXPECT_EQ(Snapshot(0).status, GeometryMapStatus::kResourceLimited);
 }
 
-TEST_F(GeometryMapOutputTest, DestructorDoesNotReadExpiredSystem) {
+TEST_F(GeometryMapWorkerTest, DestructorDoesNotReadExpiredSystem) {
   Start();
   FeedTo(1);
-  output_->Poll();
+  output_->SchedulePendingBuild();
   system_->SetOnlineSubmapCallback({});
   system_->Finish();
   system_.reset();
   EXPECT_NO_THROW(output_.reset());
 }
 
-TEST_F(GeometryMapOutputTest, ReadFailureIsIsolated) {
+TEST_F(GeometryMapWorkerTest, ReadFailureIsIsolated) {
   Start();
   FeedTo(1);
   std::filesystem::remove(options_.exporter.directory /
@@ -354,7 +354,7 @@ TEST_F(GeometryMapOutputTest, ReadFailureIsIsolated) {
   EXPECT_EQ(output_->GetStats().delivered, 1u);
 }
 
-TEST_F(GeometryMapOutputTest, SinkFailureIsNotRetried) {
+TEST_F(GeometryMapWorkerTest, SinkFailureIsNotRetried) {
   std::atomic<int> calls{0};
   Start(20, 8388608, [&](const auto&) {
     ++calls;
@@ -367,16 +367,16 @@ TEST_F(GeometryMapOutputTest, SinkFailureIsNotRetried) {
   EXPECT_EQ(calls.load(), 1);
 }
 
-TEST_F(GeometryMapOutputTest, RejectsAttachingAfterFirstFrame) {
+TEST_F(GeometryMapWorkerTest, RejectsAttachingAfterFirstFrame) {
   FeedTo(1);
-  GeometryMapOutputOptions output_options;
+  GeometryMapWorkerOptions output_options;
   output_options.enabled = true;
-  EXPECT_THROW(GeometryMapOutput(*system_, output_options, options_.geometry,
+  EXPECT_THROW(GeometryMapWorker(*system_, output_options, options_.geometry,
                                  [](const auto&) {}),
                std::invalid_argument);
 }
 
-TEST_F(GeometryMapOutputTest, SameVersionOldPoseCannotChange) {
+TEST_F(GeometryMapWorkerTest, SameVersionOldPoseCannotChange) {
   Start();
   FeedTo(1);
   ASSERT_TRUE(WaitForSize(1));
@@ -389,13 +389,13 @@ TEST_F(GeometryMapOutputTest, SameVersionOldPoseCannotChange) {
   EXPECT_EQ(Snapshot(1).status, GeometryMapStatus::kError);
 }
 
-TEST_F(GeometryMapOutputTest, StopsWhileWorkerReturnsToIdle) {
-  GeometryMapOutputOptions output_options;
+TEST_F(GeometryMapWorkerTest, StopsWhileWorkerReturnsToIdle) {
+  GeometryMapWorkerOptions output_options;
   output_options.enabled = true;
   for (int i = 0; i < 2000; ++i) {
-    GeometryMapOutput output(*system_, output_options, options_.geometry,
+    GeometryMapWorker output(*system_, output_options, options_.geometry,
                              [](const auto&) {});
-    output.Poll();
+    output.SchedulePendingBuild();
     const auto deadline = Clock::now() + std::chrono::seconds(3);
     while (output.GetStats().delivered == 0 && Clock::now() < deadline)
       std::this_thread::yield();

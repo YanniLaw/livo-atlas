@@ -100,12 +100,13 @@ void LivoNode::SubscribeSensors() {
             << ros_detail::kMaxPathPoses;
 }
 
-void LivoNode::PublishResult(
-    const FrontendResult& result, const ColoredCloud::ConstPtr& colored_cloud,
-    double elapsed, const std::optional<MapCorrection>& correction) {
+void LivoNode::PublishResult(const FrontendResult& result,
+                             const ColoredCloud::ConstPtr& colored_cloud,
+                             double frontend_seconds,
+                             const std::optional<MapCorrection>& correction) {
   const bool publish = ros::ok();
   if (publish) publisher_->Publish(result, colored_cloud, correction);
-  ros_detail::LogFrontendUpdate(result.kind, elapsed, publish);
+  ros_detail::LogFrontendUpdate(result.kind, frontend_seconds, publish);
 }
 
 void LivoNode::PublishImu(const PropagationResult& result) {

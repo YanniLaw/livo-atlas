@@ -45,10 +45,12 @@ VIOManager::~VIOManager() {
   feat_map.clear();
 }
 
-void VIOManager::SetImuToLidarExtrinsic(const Vector3d &transl,
-                                        const Matrix3d &rot) {
-  Pli = -rot.transpose() * transl;
-  Rli = rot.transpose();
+void VIOManager::SetImuFromLidarExtrinsic(
+    const Vector3d &imu_from_lidar_translation,
+    const Matrix3d &imu_from_lidar_rotation) {
+  lidar_from_imu_translation_ =
+      -imu_from_lidar_rotation.transpose() * imu_from_lidar_translation;
+  lidar_from_imu_rotation_ = imu_from_lidar_rotation.transpose();
 }
 
 void VIOManager::SetLidarToCameraExtrinsic(
@@ -73,8 +75,8 @@ void VIOManager::InitializeVio() {
   width = cam->width();
   height = cam->height();
 
-  Rci = Rcl * Rli;
-  Pci = Rcl * Pli + Pcl;
+  Rci = Rcl * lidar_from_imu_rotation_;
+  Pci = Rcl * lidar_from_imu_translation_ + Pcl;
 
   Vector3d Pic;
   Matrix3d tmp;
@@ -137,7 +139,7 @@ void VIOManager::InitializeVio() {
     // cv::waitKey(1);
   }
 
-  grid_num.resize(length);
+  cell_types_.resize(length);
   map_index.resize(length);
   map_dist.resize(length);
   update_flag.resize(length);
@@ -156,7 +158,7 @@ void VIOManager::InitializeVio() {
 }
 
 void VIOManager::ResetGrid() {
-  std::fill(grid_num.begin(), grid_num.end(), TYPE_UNKNOWN);
+  std::fill(cell_types_.begin(), cell_types_.end(), TYPE_UNKNOWN);
   std::fill(map_index.begin(), map_index.end(), 0);
   std::fill(map_dist.begin(), map_dist.end(), 10000.0f);
   std::fill(update_flag.begin(), update_flag.end(), 0);
@@ -457,7 +459,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
           voxel_in_fov = true;
           int index = static_cast<int>(pc[1] / grid_size) * grid_n_width +
                       static_cast<int>(pc[0] / grid_size);
-          grid_num[index] = TYPE_MAP;
+          cell_types_[index] = TYPE_MAP;
           Vector3d obs_vec(new_frame_->CameraPositionInWorld() - pt->pos_);
           float cur_dist = obs_vec.norm();
           if (cur_dist <= map_dist[index]) {
@@ -475,7 +477,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
   // RayCasting Module
   if (raycast_en) {
     for (int i = 0; i < length; i++) {
-      if (grid_num[i] == TYPE_MAP || border_flag[i] == 1) continue;
+      if (cell_types_[i] == TYPE_MAP || border_flag[i] == 1) continue;
 
       // int row = static_cast<int>(i / grid_n_width) * grid_size + grid_size /
       // 2; int col = (i - static_cast<int>(i / grid_n_width) * grid_n_width) *
@@ -538,7 +540,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
               voxel_in_fov = true;
               int index = static_cast<int>(pc[1] / grid_size) * grid_n_width +
                           static_cast<int>(pc[0] / grid_size);
-              grid_num[index] = TYPE_MAP;
+              cell_types_[index] = TYPE_MAP;
               Vector3d obs_vec(new_frame_->CameraPositionInWorld() - pt->pos_);
 
               float cur_dist = obs_vec.norm();
@@ -581,7 +583,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
   // t_2=t_3=t_4=t_5=0;
 
   for (int i = 0; i < length; i++) {
-    if (grid_num[i] == TYPE_MAP) {
+    if (cell_types_[i] == TYPE_MAP) {
       VisualPoint *pt = retrieve_voxel_points[i];
       // visual_sub_map_cur.push_back(pt); // before
 
@@ -635,7 +637,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
             int count = 0;
             for (auto itm = pt->obs_.begin(), itme = pt->obs_.end();
                  itm != itme; ++itm) {
-              if ((*itm)->id_ == ref_patch_temp->id_) continue;
+              if ((*itm)->frame_id == ref_patch_temp->frame_id) continue;
               float *patch_cache = (*itm)->patch_;
 
               for (int ind = 0; ind < patch_size_total; ind++) {
@@ -680,7 +682,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
 
         search_level = SelectSearchLevel(A_cur_ref_zero, 2);
       } else {
-        auto iter_warp = warp_map.find(ref_ftr->id_);
+        auto iter_warp = warp_map.find(ref_ftr->frame_id);
         if (iter_warp != warp_map.end()) {
           search_level = iter_warp->second.search_level;
           A_cur_ref_zero = iter_warp->second.A_cur_ref;
@@ -693,7 +695,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
 
           search_level = SelectSearchLevel(A_cur_ref_zero, 2);
 
-          warp_map.emplace(ref_ftr->id_,
+          warp_map.emplace(ref_ftr->frame_id,
                            PatchWarp(search_level, A_cur_ref_zero));
         }
       }
@@ -719,7 +721,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
         double ncc = ComputeNcc(patch_wrap.data(), patch_buffer.data(),
                                 patch_size_total);
         if (ncc < ncc_thre) {
-          // grid_num[i] = TYPE_UNKNOWN;
+          // cell_types_[i] = TYPE_UNKNOWN;
           continue;
         }
       }
@@ -771,13 +773,13 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
       int index = static_cast<int>(pc[1] / grid_size) * grid_n_width +
                   static_cast<int>(pc[0] / grid_size);
 
-      if (grid_num[index] != TYPE_MAP) {
+      if (cell_types_[index] != TYPE_MAP) {
         float cur_value = livo_atlas::ShiTomasiScore(img, pc[0], pc[1]);
         // if (cur_value < 5) continue;
         if (cur_value > scan_value[index]) {
           scan_value[index] = cur_value;
           append_voxel_points[index] = pg[i];
-          grid_num[index] = TYPE_POINTCLOUD;
+          cell_types_[index] = TYPE_POINTCLOUD;
         }
       }
     }
@@ -793,19 +795,19 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
       int index = static_cast<int>(pc[1] / grid_size) * grid_n_width +
                   static_cast<int>(pc[0] / grid_size);
 
-      if (grid_num[index] != TYPE_MAP) {
+      if (cell_types_[index] != TYPE_MAP) {
         float cur_value = livo_atlas::ShiTomasiScore(img, pc[0], pc[1]);
         if (cur_value > scan_value[index]) {
           scan_value[index] = cur_value;
           append_voxel_points[index] = visual_submap->add_from_voxel_map[j];
-          grid_num[index] = TYPE_POINTCLOUD;
+          cell_types_[index] = TYPE_POINTCLOUD;
         }
       }
     }
   }
 
   for (int i = 0; i < length; i++) {
-    if (grid_num[i] == TYPE_POINTCLOUD)  // && (scan_value[i]>=50))
+    if (cell_types_[i] == TYPE_POINTCLOUD)  // && (scan_value[i]>=50))
     {
       PointWithCovariance pt_var = append_voxel_points[i];
       Vector3d pt = pt_var.point_w;
@@ -826,7 +828,7 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
       Feature *ftr_new =
           new Feature(pt_new, patch, pc, f, new_frame_->T_f_w_, 0);
       ftr_new->img_ = img;
-      ftr_new->id_ = new_frame_->id_;
+      ftr_new->frame_id = new_frame_->id_;
       ftr_new->inv_expo_time_ = state->inv_expo_time;
 
       pt_new->AddFeatureObservation(ftr_new);
@@ -865,7 +867,7 @@ void VIOManager::UpdateVisualMapPoints(cv::Mat img) {
     // TODO: condition: distance and view_angle
     // Step 1: time
     Feature *last_feature = pt->obs_.back();
-    // if(new_frame_->id_ >= last_feature->id_ + 10) add_flag = true; // 10
+    // if(new_frame_->id_ >= last_feature->frame_id + 10) add_flag = true; // 10
 
     // Step 2: delta_pose
     Sophus::SE3 pose_ref = last_feature->T_f_w_;
@@ -898,7 +900,7 @@ void VIOManager::UpdateVisualMapPoints(cv::Mat img) {
                                                visual_submap->search_levels[i]);
       patch_temp.release();
       ftr_new->img_ = img;
-      ftr_new->id_ = new_frame_->id_;
+      ftr_new->frame_id = new_frame_->id_;
       ftr_new->inv_expo_time_ = state->inv_expo_time;
       pt->AddFeatureObservation(ftr_new.get());
       ftr_new.release();
@@ -1006,7 +1008,7 @@ void VIOManager::UpdateReferencePatches(
 
       for (auto itm = pt->obs_.begin(), itme = pt->obs_.end(); itm != itme;
            ++itm) {
-        if ((*itm)->id_ == ref_patch_temp->id_) continue;
+        if ((*itm)->frame_id == ref_patch_temp->frame_id) continue;
         float *patch_cache = (*itm)->patch_;
 
         float other_mean = (*itm)->mean_;
@@ -1161,7 +1163,7 @@ void VIOManager::ProjectReferencePatches(
       cv::circle(ref_cur_combine_temp, cv::Point2f(pc_prior[0], pc_prior[1]), 1,
                  cv::Scalar(255, 255, 255), -1, 8);
       debug_images_.push_back({std::to_string(new_frame_->id_) + "_" +
-                                   std::to_string(ref_ftr->id_) + "_" +
+                                   std::to_string(ref_ftr->frame_id) + "_" +
                                    std::to_string(num) + ".png",
                                ref_cur_combine_temp.clone()});
 

@@ -100,9 +100,7 @@ void LidarPreprocessor::ProcessPoints(
         pl_full[i].y = points[i].y;
         pl_full[i].z = points[i].z;
         pl_full[i].intensity = points[i].reflectivity;
-        pl_full[i].curvature =
-            points[i].offset_time /
-            float(1000000);  // use curvature as time of each laser points
+        SetPointTimeOffsetMs(pl_full[i], points[i].offset_time / 1e6f);
 
         bool is_new = false;
         if ((std::abs(pl_full[i].x - pl_full[i - 1].x) > 1e-7) ||
@@ -142,28 +140,22 @@ void LidarPreprocessor::ProcessPoints(
         pl_full[i].y = points[i].y;
         pl_full[i].z = points[i].z;
         pl_full[i].intensity = points[i].reflectivity;
-        pl_full[i].curvature =
-            points[i].offset_time /
-            float(1000000);  // use curvature as time of each laser points
-
-        if (i == 0)
-          pl_full[i].curvature = std::fabs(pl_full[i].curvature) < 1.0
-                                     ? pl_full[i].curvature
-                                     : 0.0;
-        else {
-          pl_full[i].curvature =
-              std::fabs(pl_full[i].curvature - pl_full[i - 1].curvature) < 1.0
-                  ? pl_full[i].curvature
-                  : pl_full[i - 1].curvature +
-                        0.004166667f;  // float(100/24000)
+        float offset_ms = points[i].offset_time / 1e6f;
+        if (i == 0) {
+          if (std::fabs(offset_ms) >= 1.0) offset_ms = 0.0f;
+        } else {
+          const float previous_offset_ms = PointTimeOffsetMs(pl_full[i - 1]);
+          if (std::fabs(offset_ms - previous_offset_ms) >= 1.0) {
+            offset_ms = previous_offset_ms + 0.004166667f;
+          }
         }
+        SetPointTimeOffsetMs(pl_full[i], offset_ms);
 
         if (valid_num % point_filter_num == 0) {
           if (pl_full[i].x * pl_full[i].x + pl_full[i].y * pl_full[i].y +
                   pl_full[i].z * pl_full[i].z >=
               blind_sqr) {
             pl_surf.push_back(pl_full[i]);
-            // pl_full[i].curvature);
           }
         }
       }
@@ -198,7 +190,7 @@ void LidarPreprocessor::ProcessPoints(
     added_pt.normal_y = pl_orig.points[i].g;
     added_pt.normal_z = pl_orig.points[i].b;
 
-    added_pt.curvature = 0.0;
+    SetPointTimeOffsetMs(added_pt, 0.0);
     pl_surf.points.push_back(added_pt);
   }
 }
@@ -235,7 +227,7 @@ void LidarPreprocessor::ProcessPoints(
       if (yaw_angle >= 180.0) yaw_angle -= 360.0;
       if (yaw_angle <= -180.0) yaw_angle += 360.0;
 
-      added_pt.curvature = pl_orig.points[i].t / 1e6;
+      SetPointTimeOffsetMs(added_pt, pl_orig.points[i].t / 1e6);
       if (pl_orig.points[i].ring < N_SCANS) {
         pl_buff[pl_orig.points[i].ring].push_back(added_pt);
       }
@@ -283,13 +275,13 @@ void LidarPreprocessor::ProcessPoints(
       if (yaw_angle >= 180.0) yaw_angle -= 360.0;
       if (yaw_angle <= -180.0) yaw_angle += 360.0;
 
-      added_pt.curvature = pl_orig.points[i].t / 1e6;
+      SetPointTimeOffsetMs(added_pt, pl_orig.points[i].t / 1e6);
 
       pl_surf.points.push_back(added_pt);
     }
     std::sort(pl_surf.points.begin(), pl_surf.points.end(),
               [](const Point &a, const Point &b) {
-                return a.curvature < b.curvature;
+                return PointTimeOffsetMs(a) < PointTimeOffsetMs(b);
               });
   }
 }
@@ -347,7 +339,7 @@ void LidarPreprocessor::ProcessPoints(
       added_pt.y = pl_orig.points[i].y;
       added_pt.z = pl_orig.points[i].z;
       added_pt.intensity = pl_orig.points[i].intensity;
-      added_pt.curvature = pl_orig.points[i].time / 1000.0;  // units: ms
+      float offset_ms = pl_orig.points[i].time / 1000.0;
 
       if (!given_offset_time) {
         if (layer >= MAX_LINE_NUM) continue;
@@ -355,24 +347,23 @@ void LidarPreprocessor::ProcessPoints(
         if (is_first[layer]) {
           yaw_fp[layer] = yaw_angle;
           is_first[layer] = false;
-          added_pt.curvature = 0.0;
           yaw_last[layer] = yaw_angle;
-          time_last[layer] = added_pt.curvature;
+          time_last[layer] = 0.0f;
           continue;
         }
 
         if (yaw_angle <= yaw_fp[layer]) {
-          added_pt.curvature = (yaw_fp[layer] - yaw_angle) / omega_l;
+          offset_ms = (yaw_fp[layer] - yaw_angle) / omega_l;
         } else {
-          added_pt.curvature = (yaw_fp[layer] - yaw_angle + 360.0) / omega_l;
+          offset_ms = (yaw_fp[layer] - yaw_angle + 360.0) / omega_l;
         }
 
-        if (added_pt.curvature < time_last[layer])
-          added_pt.curvature += 360.0 / omega_l;
+        if (offset_ms < time_last[layer]) offset_ms += 360.0 / omega_l;
 
         yaw_last[layer] = yaw_angle;
-        time_last[layer] = added_pt.curvature;
+        time_last[layer] = offset_ms;
       }
+      SetPointTimeOffsetMs(added_pt, offset_ms);
 
       pl_buff[layer].points.push_back(added_pt);
     }
@@ -407,7 +398,7 @@ void LidarPreprocessor::ProcessPoints(
       added_pt.y = pl_orig.points[i].y;
       added_pt.z = pl_orig.points[i].z;
       added_pt.intensity = pl_orig.points[i].intensity;
-      added_pt.curvature = pl_orig.points[i].time / 1000.0;
+      float offset_ms = pl_orig.points[i].time / 1000.0;
 
       if (!given_offset_time) {
         int layer = pl_orig.points[i].ring;
@@ -417,30 +408,25 @@ void LidarPreprocessor::ProcessPoints(
         if (is_first[layer]) {
           yaw_fp[layer] = yaw_angle;
           is_first[layer] = false;
-          added_pt.curvature = 0.0;
           yaw_last[layer] = yaw_angle;
-          time_last[layer] = added_pt.curvature;
+          time_last[layer] = 0.0f;
           continue;
         }
 
         // compute offset time
         if (yaw_angle <= yaw_fp[layer]) {
-          added_pt.curvature = (yaw_fp[layer] - yaw_angle) / omega_l;
+          offset_ms = (yaw_fp[layer] - yaw_angle) / omega_l;
         } else {
-          added_pt.curvature = (yaw_fp[layer] - yaw_angle + 360.0) / omega_l;
+          offset_ms = (yaw_fp[layer] - yaw_angle + 360.0) / omega_l;
         }
 
-        if (added_pt.curvature < time_last[layer])
-          added_pt.curvature += 360.0 / omega_l;
-
-        // added_pt.curvature = pl_orig.points[i].t;
+        if (offset_ms < time_last[layer]) offset_ms += 360.0 / omega_l;
 
         yaw_last[layer] = yaw_angle;
-        time_last[layer] = added_pt.curvature;
+        time_last[layer] = offset_ms;
       }
+      SetPointTimeOffsetMs(added_pt, offset_ms);
 
-      // %lf, condition: %d\n", i, layer, yaw_angle, added_pt.curvature,
-      // prints);
       if (i % point_filter_num == 0) {
         if (added_pt.x * added_pt.x + added_pt.y * added_pt.y +
                 added_pt.z * added_pt.z >
@@ -472,7 +458,8 @@ void LidarPreprocessor::ProcessPoints(
     added_pt.z = pl_orig.points[i].z;
     added_pt.intensity =
         static_cast<float>(pl_orig.points[i].intensity) / 255.0f;
-    added_pt.curvature = (pl_orig.points[i].timestamp - time_head) * 1000.f;
+    SetPointTimeOffsetMs(added_pt,
+                         (pl_orig.points[i].timestamp - time_head) * 1000.f);
 
     if (i % point_filter_num == 0) {
       if (added_pt.x * added_pt.x + added_pt.y * added_pt.y +
@@ -486,7 +473,7 @@ void LidarPreprocessor::ProcessPoints(
 
   // define a lambda function for the comparison
   auto comparePoints = [](const Point &a, const Point &b) -> bool {
-    return a.curvature < b.curvature;
+    return PointTimeOffsetMs(a) < PointTimeOffsetMs(b);
   };
 
   // sort the points using the comparison function
@@ -545,7 +532,7 @@ void LidarPreprocessor::ProcessPoints(
       added_pt.y = pl_orig.points[i].y;
       added_pt.z = pl_orig.points[i].z;
       added_pt.intensity = pl_orig.points[i].intensity;
-      added_pt.curvature = pl_orig.points[i].timestamp / 1000.0;  // units: ms
+      float offset_ms = pl_orig.points[i].timestamp / 1000.0;
 
       if (!given_offset_time) {
         if (layer >= MAX_LINE_NUM) continue;
@@ -553,24 +540,23 @@ void LidarPreprocessor::ProcessPoints(
         if (is_first[layer]) {
           yaw_fp[layer] = yaw_angle;
           is_first[layer] = false;
-          added_pt.curvature = 0.0;
           yaw_last[layer] = yaw_angle;
-          time_last[layer] = added_pt.curvature;
+          time_last[layer] = 0.0f;
           continue;
         }
 
         if (yaw_angle <= yaw_fp[layer]) {
-          added_pt.curvature = (yaw_fp[layer] - yaw_angle) / omega_l;
+          offset_ms = (yaw_fp[layer] - yaw_angle) / omega_l;
         } else {
-          added_pt.curvature = (yaw_fp[layer] - yaw_angle + 360.0) / omega_l;
+          offset_ms = (yaw_fp[layer] - yaw_angle + 360.0) / omega_l;
         }
 
-        if (added_pt.curvature < time_last[layer])
-          added_pt.curvature += 360.0 / omega_l;
+        if (offset_ms < time_last[layer]) offset_ms += 360.0 / omega_l;
 
         yaw_last[layer] = yaw_angle;
-        time_last[layer] = added_pt.curvature;
+        time_last[layer] = offset_ms;
       }
+      SetPointTimeOffsetMs(added_pt, offset_ms);
 
       pl_buff[layer].points.push_back(added_pt);
     }
@@ -605,12 +591,11 @@ void LidarPreprocessor::ProcessPoints(
       added_pt.y = pl_orig.points[i].y;
       added_pt.z = pl_orig.points[i].z;
       added_pt.intensity = pl_orig.points[i].intensity;
-      added_pt.curvature = (pl_orig.points[i].timestamp - time_head) * 1000.f;
+      SetPointTimeOffsetMs(added_pt,
+                           (pl_orig.points[i].timestamp - time_head) * 1000.f);
 
       // pl_orig.points[i].timestamp);
 
-      // %lf, condition: %d\n", i, layer, yaw_angle, added_pt.curvature,
-      // prints);
       if (i % point_filter_num == 0) {
         if (added_pt.x * added_pt.x + added_pt.y * added_pt.y +
                 added_pt.z * added_pt.z >
@@ -649,12 +634,13 @@ void LidarPreprocessor::ProcessPoints(
     added_pt.y = pt.y;
     added_pt.z = pt.z;
     added_pt.intensity = pt.intensity;
-    added_pt.curvature = (pt.timestamp - time_head) * 1000.0;
+    SetPointTimeOffsetMs(added_pt, (pt.timestamp - time_head) * 1000.0);
     pl_surf.points.push_back(added_pt);
   }
-  std::sort(
-      pl_surf.points.begin(), pl_surf.points.end(),
-      [](const Point &a, const Point &b) { return a.curvature < b.curvature; });
+  std::sort(pl_surf.points.begin(), pl_surf.points.end(),
+            [](const Point &a, const Point &b) {
+              return PointTimeOffsetMs(a) < PointTimeOffsetMs(b);
+            });
 }
 
 void LidarPreprocessor::ClassifyFeatures(
@@ -890,7 +876,7 @@ void LidarPreprocessor::ClassifyFeatures(
         ap.x = pl[j].x;
         ap.y = pl[j].y;
         ap.z = pl[j].z;
-        ap.curvature = pl[j].curvature;
+        SetPointTimeOffsetMs(ap, PointTimeOffsetMs(pl[j]));
         pl_surf.push_back(ap);
 
         last_surface = -1;
@@ -901,16 +887,17 @@ void LidarPreprocessor::ClassifyFeatures(
       }
       if (last_surface != -1) {
         Point ap;
+        float offset_sum_ms = 0.0f;
         for (uint k = last_surface; k < j; k++) {
           ap.x += pl[k].x;
           ap.y += pl[k].y;
           ap.z += pl[k].z;
-          ap.curvature += pl[k].curvature;
+          offset_sum_ms += PointTimeOffsetMs(pl[k]);
         }
         ap.x /= (j - last_surface);
         ap.y /= (j - last_surface);
         ap.z /= (j - last_surface);
-        ap.curvature /= (j - last_surface);
+        SetPointTimeOffsetMs(ap, offset_sum_ms / (j - last_surface));
         pl_surf.push_back(ap);
       }
       last_surface = -1;

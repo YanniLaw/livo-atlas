@@ -26,7 +26,9 @@ class OnlineSubmapArchive {
   OnlineSubmapDelta WritePoses(std::shared_ptr<const PoseSnapshot> candidate);
 
   PoseSnapshot MaterializePoses() const;
-  const std::vector<RigidTransform>& raw_poses() const { return raw_poses_; }
+  const std::vector<RigidTransform>& odometry_poses() const {
+    return odometry_poses_;
+  }
   std::optional<MapCorrection> correction() const { return correction_; }
 
  private:
@@ -34,7 +36,7 @@ class OnlineSubmapArchive {
 
   OnlineSubmapBuilder builder_;
   OnlineSubmapStore store_;
-  std::vector<RigidTransform> raw_poses_;
+  std::vector<RigidTransform> odometry_poses_;
   std::shared_ptr<const PoseSnapshot> frozen_;
   std::optional<MapCorrection> correction_{MapCorrection{}};
 };

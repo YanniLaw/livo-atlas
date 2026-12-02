@@ -12,8 +12,10 @@ set(livo_atlas_public_headers
   common/so3_math.h
   common/terminal_colors.h
   core/gaussian_render_options.h
-  core/geometry_map_output.h
-  core/geometry_map_output_options.h
+  core/geometry_map_worker.h
+  core/geometry_map_worker_options.h
+  core/keyframe_trajectory_worker.h
+  core/keyframe_trajectory_worker_options.h
   core/livo_config.h
   core/livo_system.h
   core/map_publisher_options.h
@@ -21,8 +23,6 @@ set(livo_atlas_public_headers
   core/online_submap_update.h
   core/parameter_reader.h
   core/system_options.h
-  core/trajectory_output.h
-  core/trajectory_output_options.h
   frontend/calibration.h
   frontend/diagnostics.h
   frontend/frontend.h
@@ -42,7 +42,7 @@ set(livo_atlas_public_headers
   gaussian/gaussian_map_index.h
   gaussian/gaussian_projection.h
   gaussian/gaussian_render.h
-  gaussian/gaussian_render_output.h
+  gaussian/gaussian_render_dispatcher.h
   gaussian/gaussian_render_policy.h
   gaussian/gaussian_render_snapshot.h
   gaussian/holdout_split.h

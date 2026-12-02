@@ -16,23 +16,24 @@ OnlineSubmapArchive::OnlineSubmapArchive(
 
 PoseFrontier OnlineSubmapArchive::GetPoseFrontier() const {
   auto frontier = frozen_->frontier();
-  frontier.frame_count = raw_poses_.size();
+  frontier.frame_count = odometry_poses_.size();
   return frontier;
 }
 
 PoseSnapshot OnlineSubmapArchive::MaterializePoses() const {
-  return MaterializePoseSnapshot(*frozen_, raw_poses_, raw_poses_.size());
+  return MaterializePoseSnapshot(*frozen_, odometry_poses_,
+                                 odometry_poses_.size());
 }
 
 OnlineSubmapDelta OnlineSubmapArchive::Append(
     std::shared_ptr<const Keyframe> keyframe) {
   auto revisions = builder_.AddKeyframe(keyframe->id, keyframe->timestamp,
                                        keyframe->odom_from_body);
-  raw_poses_.push_back(keyframe->odom_from_body);
+  odometry_poses_.push_back(keyframe->odom_from_body);
   for (const auto& revision : revisions) store_.AppendRevision(revision);
   const auto appended =
-      pose_math::MaterializeAppendedPose(*frozen_, raw_poses_);
-  if (correction_) correction_->frame_count = raw_poses_.size();
+      pose_math::MaterializeAppendedPose(*frozen_, odometry_poses_);
+  if (correction_) correction_->frame_count = odometry_poses_.size();
   return {std::move(keyframe), std::move(revisions), GetPoseFrontier(), {}, {},
           appended};
 }
@@ -46,7 +47,7 @@ std::optional<OnlineSubmapDelta> OnlineSubmapArchive::SealInput() {
 
 PoseSnapshot OnlineSubmapArchive::PreparePoseUpdate(
     const PoseUpdate& update) const {
-  return MakePoseSnapshot(update, *frozen_, raw_poses_);
+  return MakePoseSnapshot(update, *frozen_, odometry_poses_);
 }
 
 OnlineSubmapDelta OnlineSubmapArchive::WritePoses(
@@ -61,11 +62,11 @@ OnlineSubmapDelta OnlineSubmapArchive::WritePoses(
   std::optional<MapCorrection> correction;
   if (candidate->tail_policy == PoseTailPolicy::kProjectedLastOptimizedAnchor) {
     const auto anchor = candidate->optimized_frame_count - 1;
-    correction = MapCorrection{
-        candidate->version, candidate->frame_count,
-        candidate->optimized_frame_count,
-        pose_math::ProjectedCorrection(
-            candidate->poses[anchor].parent_from_body(), raw_poses_[anchor])};
+    correction = MapCorrection{candidate->version, candidate->frame_count,
+                               candidate->optimized_frame_count,
+                               pose_math::ProjectedCorrection(
+                                   candidate->poses[anchor].parent_from_body(),
+                                   odometry_poses_[anchor])};
   }
   store_.WritePoseSnapshot(*candidate);
   frozen_ = std::move(candidate);

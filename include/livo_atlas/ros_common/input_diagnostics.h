@@ -34,8 +34,8 @@ class InputDiagnostics {
   }
 
   void RecordTransportLoss(Sensor sensor, std::uint64_t count) {
-    transport_[static_cast<std::size_t>(sensor)].lost.fetch_add(
-        count, std::memory_order_relaxed);
+    transport_[static_cast<std::size_t>(sensor)]
+        .observed_message_losses.fetch_add(count, std::memory_order_relaxed);
   }
 
   void LogSensorStats(const LivoSystem& system) const;
@@ -44,7 +44,7 @@ class InputDiagnostics {
   struct TransportCounters {
     std::atomic<std::uint64_t> received{0};
     std::atomic<std::uint64_t> conversion_rejected{0};
-    std::atomic<std::uint64_t> lost{0};
+    std::atomic<std::uint64_t> observed_message_losses{0};
   };
 
   const bool stage_timing_;
@@ -86,11 +86,12 @@ inline void LogPropagationInterval(SteadyClock::time_point* previous) {
   *previous = now;
 }
 
-inline void LogFrontendUpdate(UpdateKind kind, double elapsed, bool published) {
+inline void LogFrontendUpdate(UpdateKind kind, double frontend_seconds,
+                              bool published) {
   LOG(INFO) << "livo_atlas update kind="
             << (kind == UpdateKind::kVisual ? "vio" : "lio")
             << " frontend_process_seconds=" << std::fixed
-            << std::setprecision(9) << elapsed
+            << std::setprecision(9) << frontend_seconds
             << " ros_published=" << (published ? 1 : 0);
 }
 

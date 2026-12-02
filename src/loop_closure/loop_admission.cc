@@ -88,7 +88,7 @@ void ValidateInput(const LoopAdmissionInput& input,
       throw std::invalid_argument("Loop metadata does not match the pose view");
     }
   }
-  (void)FindSubmap(input.submaps, input.query_id);
+  (void)FindSubmap(input.submaps, input.query_submap_id);
   std::set<std::pair<std::uint64_t, std::uint64_t>> endpoints;
   for (const auto& loop : input.accepted_loops) {
     const auto& c = loop.constraint;
@@ -145,7 +145,7 @@ bool ResidualsPass(const PoseGraphResult& trial, std::size_t accepted_count,
   for (const auto* residuals :
        {&trial.odometry_residuals, &trial.loop_residuals}) {
     for (const auto& residual : *residuals) {
-      if (residual.final_whitened_norm > options.max_factor_residual)
+      if (residual.final_whitened_norm > options.max_whitened_residual_norm)
         return false;
     }
   }
@@ -215,7 +215,8 @@ void ValidateLoopAdmissionOptions(const LoopAdmissionOptions& o) {
       !IsValidNoiseSigma(o.loop_rotation_sigma_rad) ||
       !Positive(o.max_hypothesis_translation_m) ||
       !Positive(o.max_hypothesis_rotation_deg) ||
-      o.max_hypothesis_rotation_deg > 180 || !Positive(o.max_factor_residual) ||
+      o.max_hypothesis_rotation_deg > 180 ||
+      !Positive(o.max_whitened_residual_norm) ||
       !std::isfinite(o.max_accepted_residual_increase) ||
       o.max_accepted_residual_increase < 0 ||
       !Positive(o.max_pose_correction_m) ||
@@ -255,7 +256,7 @@ LoopAdmissionResult PrepareLoopAdmission(
     info.frame_count = input.poses.frame_count;
     info.optimized_frame_count = input.poses.optimized_frame_count;
   }
-  const auto& query = FindSubmap(submaps, input.query_id);
+  const auto& query = FindSubmap(submaps, input.query_submap_id);
   const auto candidates = FindLoopCandidates(query, submaps, options.search);
   for (const auto& candidate : candidates)
     result.candidates.push_back({candidate, {}});
@@ -267,7 +268,7 @@ LoopAdmissionResult FinishLoopAdmission(
     const LoopAdmissionOptions& options, LoopAdmissionResult result,
     bool stage_timing) {
   if (result.candidates.empty()) return result;
-  const auto& query = FindSubmap(input.submaps, input.query_id);
+  const auto& query = FindSubmap(input.submaps, input.query_submap_id);
   std::vector<LoopHypothesis> hypotheses;
   for (const auto& report : result.candidates) {
     if (report.verification.status == LoopStatus::kVerified) {
@@ -367,7 +368,7 @@ LoopAdmissionResult ProposeLoopUpdate(const LoopAdmissionInput& input,
   for (auto& report : result.candidates) {
     const auto& target_info =
         FindSubmap(input.submaps, report.candidate.target_id);
-    const auto& query = FindSubmap(input.submaps, input.query_id);
+    const auto& query = FindSubmap(input.submaps, input.query_submap_id);
     const auto target =
         ReadGeometry(target_info.membership, input.poses, reader);
     const auto source = ReadGeometry(query.membership, input.poses, reader);

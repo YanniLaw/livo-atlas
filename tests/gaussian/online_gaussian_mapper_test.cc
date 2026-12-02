@@ -416,8 +416,12 @@ TEST_F(OnlineGaussianMapperTest, IncrementalPreviewUsesCoalescedFrontier) {
     group.membership_revision = id + 1;
     group.primary.keyframe_ids.push_back(id);
     const auto poses = Poses(id);
-    mapper_->ObserveDelta({Frame(id), {group}, poses->frontier(), {}, {},
-                           poses->poses.back().map_from_body});
+    mapper_->ObserveDelta({Frame(id),
+                           {group},
+                           poses->frontier(),
+                           {},
+                           {},
+                           poses->poses.back().parent_from_body()});
   }
   ASSERT_TRUE(Wait([&] { return mapper_->GetStats().accepted == 1; }));
   const auto preview = mapper_->GetLatestPreview();

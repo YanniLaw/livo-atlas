@@ -12,7 +12,7 @@
 
 #include "livo_atlas/app/gaussian_view_bridge.h"
 #include "livo_atlas/common/logging.h"
-#include "livo_atlas/gaussian/gaussian_render_output.h"
+#include "livo_atlas/gaussian/gaussian_render_dispatcher.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
 #if LIVO_ATLAS_ROS_VERSION == 1
 #include "livo_atlas/ros1/gaussian_render_publisher.h"
@@ -133,12 +133,12 @@ GaussianMapping::GaussianMapping(RosNode& node, LivoSystem& system,
     free_camera_ = std::make_unique<GaussianViewBridge>(node);
   }
   if (config.gaussian_render.enabled) {
-    publisher_ = std::make_unique<GaussianRenderPublisher>(
+    render_publisher_ = std::make_unique<GaussianRenderPublisher>(
         node, config.gaussian_render.optical_frame,
         config.map_publisher.map_frame);
-    publication_ = std::make_unique<GaussianRenderOutput>(
+    render_dispatcher_ = std::make_unique<GaussianRenderDispatcher>(
         config.gaussian_render,
-        [publisher = publisher_.get()](const auto& snapshot) {
+        [publisher = render_publisher_.get()](const auto& snapshot) {
           return publisher->Publish(snapshot);
         });
   }
@@ -175,16 +175,17 @@ void GaussianMapping::Poll() {
     ReportJointRender(*render);
     logged_render_job_id_ = render->request.job_id;
   }
-  if (publication_) publication_->Observe(mapper_->GetRenderSnapshot());
+  if (render_dispatcher_)
+    render_dispatcher_->Observe(mapper_->GetRenderSnapshot());
 }
 
 void GaussianMapping::StopPreview() {
   free_camera_.reset();
-  if (!publication_) return;
+  if (!render_dispatcher_) return;
 
   // A closed ROS context is counted as unavailable.
-  publication_->Finish();
-  const auto s = publication_->GetStats();
+  render_dispatcher_->Finish();
+  const auto s = render_dispatcher_->GetStats();
   LOG(INFO) << std::fixed << std::setprecision(9)
             << "livo_atlas gaussian publication: observed=" << s.observed
             << " submitted=" << s.submitted << " coalesced=" << s.coalesced
@@ -298,7 +299,7 @@ bool GaussianMapping::Finish(const OnlineGaussianOptions& options) {
               << " needs_rebuild=" << s.needs_rebuild << " dirty=" << s.dirty
               << " asset_bytes=" << s.asset_bytes
               << " incomplete=" << s.incomplete_shutdown
-              << " effective_training=" << s.effective_training;
+              << " effective_training=" << s.effective_training_jobs;
   }
   if (s.incomplete_shutdown) {
     // Keep the last confirmed identities available in the node log even

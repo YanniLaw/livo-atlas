@@ -96,16 +96,16 @@ Optimizer::Optimizer(PoseGraphOptions options) : options_(options) {
 
 void Optimizer::AddKeyframe(std::uint64_t id,
                             const RigidTransform& odom_from_body) {
-  if (id != raw_poses_.size()) {
+  if (id != odometry_poses_.size()) {
     throw std::invalid_argument("Keyframe IDs must be contiguous from zero");
   }
   ValidatePose(odom_from_body);
-  raw_poses_.push_back(odom_from_body);
+  odometry_poses_.push_back(odom_from_body);
 }
 
 void Optimizer::AddLoopConstraint(const LoopConstraint& constraint) {
   if (constraint.from_id >= constraint.to_id ||
-      constraint.to_id >= raw_poses_.size() ||
+      constraint.to_id >= odometry_poses_.size() ||
       constraint.to_id - constraint.from_id <= 1 ||
       !ValidSigma(constraint.rotation_sigma_rad) ||
       !ValidSigma(constraint.translation_sigma_m)) {
@@ -123,7 +123,7 @@ void Optimizer::AddLoopConstraint(const LoopConstraint& constraint) {
 
 PoseGraphResult Optimizer::Optimize(const PoseSnapshot& current) const {
   ValidatePoseSnapshot(current);
-  const auto count = raw_poses_.size();
+  const auto count = odometry_poses_.size();
   if (count == 0 || count > current.frame_count ||
       count < current.optimized_frame_count) {
     throw std::invalid_argument("Pose graph does not cover a valid prefix");
@@ -133,7 +133,7 @@ PoseGraphResult Optimizer::Optimize(const PoseSnapshot& current) const {
   }
   if (current.version == 0) {
     for (std::size_t i = 0; i < count; ++i) {
-      if (!SamePose(current.poses[i].parent_from_body(), raw_poses_[i])) {
+      if (!SamePose(current.poses[i].parent_from_body(), odometry_poses_[i])) {
         throw std::invalid_argument("Version zero differs from raw poses");
       }
     }
@@ -145,7 +145,7 @@ PoseGraphResult Optimizer::Optimize(const PoseSnapshot& current) const {
   std::vector<gtsam::Pose3> odometry;
   odometry.reserve(count);
   for (std::size_t i = 0; i < count; ++i) {
-    odometry.push_back(ToGtsam(raw_poses_[i]));
+    odometry.push_back(ToGtsam(odometry_poses_[i]));
     initial.insert(i, ToGtsam(current.poses[i].parent_from_body()));
   }
   graph.emplace_shared<gtsam::PriorFactor<gtsam::Pose3>>(

@@ -77,15 +77,15 @@ class LoopTaskTest : public testing::Test {
   LoopTask Task(std::uint64_t count = 4) {
     auto view = frames_->CaptureReadView();
     LoopAdmissionInput input;
-    input.query_id = 2;
+    input.query_submap_id = 2;
     input.poses = store_->MaterializePoseSnapshot(0, count);
     for (const auto& pose : input.poses.poses)
-      input.raw_poses.push_back(pose.map_from_body);
+      input.raw_poses.push_back(pose.parent_from_body());
     for (std::uint64_t id = 0; id + 1 < count; ++id) {
       auto group = store_->Read(id);
       input.submaps.push_back({group, 10.0 + id, 10.0 + id,
-                               input.poses.poses[id].map_from_body, 0, count,
-                               0});
+                               input.poses.poses[id].parent_from_body(), 0,
+                               count, 0});
     }
     std::vector<double> timestamps;
     for (std::uint64_t id = 0; id < count; ++id) timestamps.push_back(10 + id);
@@ -138,7 +138,7 @@ class ManualThreadPool : public ThreadPoolInterface {
 TEST_F(LoopTaskTest, FailedQueryDoesNotTimeSkippedBatches) {
   for (std::uint64_t id = 4; id < 9; ++id) Append(id);
   auto task = Task(9);
-  task.input.query_id = 7;
+  task.input.query_submap_id = 7;
   fs::remove(root_ / "frames/5/cloud.pcd");
   const auto options = loop_test::NearbyOptions();
   ManualThreadPool pool;
@@ -281,7 +281,7 @@ TEST_F(LoopTaskTest, QueryStageTimingIsOptIn) {
 TEST_F(LoopTaskTest, ParallelCandidatesRespectBudgetAndSearchOrder) {
   for (std::uint64_t id = 4; id < 9; ++id) Append(id);
   auto task = Task(9);
-  task.input.query_id = 7;
+  task.input.query_submap_id = 7;
   for (const int threads : {1, 4, 6}) {
     for (const int resident : {2, 3, 6}) {
       SCOPED_TRACE(threads);
@@ -335,7 +335,7 @@ TEST_F(LoopTaskTest, ParallelCandidatesRespectBudgetAndSearchOrder) {
 TEST_F(LoopTaskTest, PoolShutdownDrainsAllDependentBatches) {
   for (std::uint64_t id = 4; id < 9; ++id) Append(id);
   auto task = Task(9);
-  task.input.query_id = 7;
+  task.input.query_submap_id = 7;
   const auto options = loop_test::NearbyOptions();
   for (const int threads : {1, 4, 6}) {
     std::promise<std::shared_ptr<LoopTaskResult>> completed;
@@ -362,7 +362,7 @@ TEST_F(LoopTaskTest, PoolShutdownDrainsAllDependentBatches) {
 TEST_F(LoopTaskTest, PartialRegistrationCanDrainAfterEverySubmissionFailure) {
   for (std::uint64_t id = 4; id < 9; ++id) Append(id);
   auto task = Task(9);
-  task.input.query_id = 7;
+  task.input.query_submap_id = 7;
   const auto options = loop_test::NearbyOptions();
   // Five candidates in three batches use 3 preparation + 5 verification +
   // 3 batch completions + 1 query completion. Fail each submission in turn.
@@ -400,7 +400,7 @@ TEST_F(LoopTaskTest, EmptyAndBudgetLimitedQueriesDoNotReadGeometry) {
     if (limited) {
       options.max_keyframes = 3;
     } else {
-      task.input.query_id = 0;
+      task.input.query_submap_id = 0;
     }
     auto result =
         std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
@@ -471,8 +471,8 @@ TEST_F(LoopTaskTest, DispatchFrontierAndGeometryViews) {
       loop_test::NearbyOptions());
   ASSERT_TRUE(direct.proposal);
   for (std::size_t i = 0; i < 4; ++i) {
-    EXPECT_LT((direct.proposal->update.poses[i].map_from_body.translation -
-               result.proposal->update.poses[i].map_from_body.translation)
+    EXPECT_LT((direct.proposal->update.poses[i].parent_from_body().translation -
+               result.proposal->update.poses[i].parent_from_body().translation)
                   .norm(),
               1e-9);
   }

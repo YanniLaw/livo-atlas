@@ -118,14 +118,15 @@ TEST(PoseGraphSystemTest, DelayedUpdateRebuildsGeometryAndPreservesFrontend) {
                   PoseTailPolicy::kProjectedLastOptimizedAnchor);
         const auto anchor = candidate.update.optimized_frame_count - 1;
         const auto& optimized_anchor =
-            candidate.update.poses[anchor].map_from_body;
+            candidate.update.poses[anchor].parent_from_body();
         const Eigen::Matrix3d correction =
             optimized_anchor.rotation * raw[anchor].rotation.transpose();
         const Eigen::Vector3d expected_tail =
             optimized_anchor.translation +
             correction * (raw.back().translation - raw[anchor].translation);
-        EXPECT_TRUE(corrected->poses.back().map_from_body.translation.isApprox(
-            expected_tail, 1e-8));
+        EXPECT_TRUE(
+            corrected->poses.back().parent_from_body().translation.isApprox(
+                expected_tail, 1e-8));
 
         const auto rebuilt = system.GetGeometrySubmap(0);
         EXPECT_EQ(rebuilt.pose_version, 1u);

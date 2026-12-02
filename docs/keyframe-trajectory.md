@@ -94,10 +94,10 @@ Header 使用最后一个关键帧的采集时间；空状态和非 Ready 为 0�
 `PoseSnapshot` 和按 ID 排序的完整时间数组，返回普通拥有数据的结果。
 调用者负责为纯构建结果指定 producer/revision；无效来源抛 `invalid_argument`。
 
-[TrajectoryOutput](../include/livo_atlas/core/trajectory_output.h) 连接 `LivoSystem`。
+[KeyframeTrajectoryWorker](../include/livo_atlas/core/keyframe_trajectory_worker.h) 连接 `LivoSystem`。
 共享 `main` 在输入第一帧之前用 `SetOnlineSubmapDeltaCallback` 注册
 `ObserveDelta`。使用完整快照的 SDK 调用方可继续调用 `Observe`。
-系统所有者负责通知、`Poll` 和 `Finish`。工作线程读取固定的
+系统所有者负责通知、`SchedulePendingBuild()` 和 `Finish`。工作线程读取固定的
 `KeyframeReadView`、缓存时间并调用消费者。消费者在调用期间借用 `const TrajectorySnapshot&`，
 需要保留时自行复制，回调只处理已交付的结果。
 
@@ -108,7 +108,7 @@ Header 使用最后一个关键帧的采集时间；空状态和非 Ready 为 0�
 快照回调的 SDK 消费者可在每次通知中取得位姿历史。
 
 正常停止先停止节点处理，再调用 `LivoSystem::Finish()` 排空位姿图，
-最后 `TrajectoryOutput::Finish()` 排空最终状态并 join。Finish 幂等。
+最后 `KeyframeTrajectoryWorker::Finish()` 排空最终状态并 join。Finish 幂等。
 析构只停止并 join，不再次访问系统。发布句柄和消费者捕获的资产必须活到 join 结束。
 ROS context 关闭后发布器跳过转换和发送；SDK 完成消费仍可记录为 delivered，
 因此统计 `delivered` 表示消费者正常返回，不能解释为订阅者已收到。

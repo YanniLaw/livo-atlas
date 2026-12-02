@@ -18,7 +18,7 @@
 | `TrajectoryOutput` | `KeyframeTrajectoryWorker` | 在后台补齐关键帧时间戳，根据位姿快照生成关键帧轨迹。加上 `Keyframe` 能与前端高频里程计轨迹区分。 |
 | `GaussianRenderOutput` | `GaussianRenderDispatcher` | 接收 `GetRenderSnapshot()` 的结果，保留最新待发项并在 CPU 线程上回调。就绪图像、失效和停止都经过这条路径。项目中的 `GetLatestPreview()` 专指另一条单子图预览链路。 |
 
-沿用 `GeometryMapSnapshot`、`TrajectorySnapshot`、`GaussianRenderSnapshot` 表示可交付的数据。ROS 两端已有 `GeometryMapPublisher`、`KeyframeTrajectoryPublisher`、`GaussianRenderPublisher`，它们负责构造并发布 ROS 消息。节点成员建议相应命名为 `geometry_map_worker_`、`trajectory_worker_`，高斯接线中的 `publication_` 和 `publisher_` 分别建议使用 `render_dispatcher_` 和 `render_publisher_`。[几何地图线程](../../../include/livo_atlas/core/geometry_map_output.h) · [轨迹线程](../../../include/livo_atlas/core/trajectory_output.h) · [渲染分发线程](../../../include/livo_atlas/gaussian/gaussian_render_output.h)
+沿用 `GeometryMapSnapshot`、`TrajectorySnapshot`、`GaussianRenderSnapshot` 表示可交付的数据。ROS 两端已有 `GeometryMapPublisher`、`KeyframeTrajectoryPublisher`、`GaussianRenderPublisher`，它们负责构造并发布 ROS 消息。节点成员建议相应命名为 `geometry_map_worker_`、`trajectory_worker_`，高斯接线中的 `publication_` 和 `publisher_` 分别建议使用 `render_dispatcher_` 和 `render_publisher_`。[几何地图线程](../../../include/livo_atlas/core/geometry_map_worker.h) · [轨迹线程](../../../include/livo_atlas/core/keyframe_trajectory_worker.h) · [渲染分发线程](../../../include/livo_atlas/gaussian/gaussian_render_dispatcher.h)
 
 ### 优先整理的数据结构与成员
 

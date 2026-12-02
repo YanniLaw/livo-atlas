@@ -338,8 +338,8 @@ void ReadImuOptions(ParameterReader& reader, SystemOptions& options) {
       reader.Number("imu.b_gyr_cov", imu.gyroscope_bias_covariance);
   imu.accelerometer_bias_covariance =
       reader.Number("imu.b_acc_cov", imu.accelerometer_bias_covariance);
-  imu.initialization_frames =
-      reader.Integer("imu.imu_int_frame", imu.initialization_frames);
+  imu.initialization_samples =
+      reader.Integer("imu.imu_int_frame", imu.initialization_samples);
   imu.enabled = reader.Boolean("imu.imu_en", options.image_enabled);
   imu.estimate_gravity =
       reader.Boolean("imu.gravity_est_en", imu.estimate_gravity);
@@ -391,8 +391,8 @@ void ReadLidarOptions(ParameterReader& reader, SystemOptions& options) {
       reader.Integer("lio.max_layer", voxel_options.max_layer_);
   voxel_options.max_voxel_size_ =
       reader.Number("lio.voxel_size", voxel_options.max_voxel_size_);
-  voxel_options.planner_threshold_ =
-      reader.Number("lio.min_eigen_value", voxel_options.planner_threshold_);
+  voxel_options.max_plane_normal_variance = reader.Number(
+      "lio.min_eigen_value", voxel_options.max_plane_normal_variance);
   voxel_options.sigma_num_ =
       reader.Number("lio.sigma_num", voxel_options.sigma_num_);
   voxel_options.beam_err_ =
@@ -407,10 +407,10 @@ void ReadLidarOptions(ParameterReader& reader, SystemOptions& options) {
       reader.Integer("lio.max_iterations", voxel_options.max_iterations_);
   voxel_options.map_sliding_en =
       reader.Boolean("local_map.map_sliding_en", voxel_options.map_sliding_en);
-  voxel_options.half_map_size =
-      reader.Integer("local_map.half_map_size", voxel_options.half_map_size);
-  voxel_options.sliding_thresh =
-      reader.Number("local_map.sliding_thresh", voxel_options.sliding_thresh);
+  voxel_options.half_map_size_voxels = reader.Integer(
+      "local_map.half_map_size", voxel_options.half_map_size_voxels);
+  voxel_options.slide_distance_m =
+      reader.Number("local_map.sliding_thresh", voxel_options.slide_distance_m);
 }
 
 void ReadFrontendOptions(ParameterReader& reader, SystemOptions& options) {

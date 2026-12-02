@@ -62,7 +62,7 @@ TEST(TrajectorySnapshotTest, ProjectsRawRotationWithoutMovingTranslation) {
       Eigen::Matrix3d::Identity(), 1e-12));
   EXPECT_TRUE(result.keyframes[0].parent_from_body.translation.isApprox(
       Eigen::Vector3d(4, 5, 6), 1e-12));
-  EXPECT_DOUBLE_EQ(poses.poses[0].map_from_body.rotation(0, 0), 1.00002);
+  EXPECT_DOUBLE_EQ(poses.poses[0].parent_from_body().rotation(0, 0), 1.00002);
 }
 
 TEST(TrajectorySnapshotTest, EmptyHistoryIsReady) {

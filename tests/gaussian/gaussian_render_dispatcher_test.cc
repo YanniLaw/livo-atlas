@@ -1,4 +1,4 @@
-#include "livo_atlas/gaussian/gaussian_render_output.h"
+#include "livo_atlas/gaussian/gaussian_render_dispatcher.h"
 
 #include <gtest/gtest.h>
 
@@ -34,9 +34,9 @@ GaussianRenderOptions Enabled() {
   return result;
 }
 
-TEST(GaussianRenderOutputTest, DisabledDoesNoWorkAndCreatesNoSource) {
+TEST(GaussianRenderDispatcherTest, DisabledDoesNoWorkAndCreatesNoSource) {
   int calls = 0;
-  GaussianRenderOutput output({}, [&](const auto&) {
+  GaussianRenderDispatcher output({}, [&](const auto&) {
     ++calls;
     return true;
   });
@@ -47,12 +47,13 @@ TEST(GaussianRenderOutputTest, DisabledDoesNoWorkAndCreatesNoSource) {
   EXPECT_TRUE(output.GetStats().finished);
 }
 
-TEST(GaussianRenderOutputTest, BlockedConsumerKeepsOnlyLatestPendingAndJoins) {
+TEST(GaussianRenderDispatcherTest,
+     BlockedConsumerKeepsOnlyLatestPendingAndJoins) {
   std::mutex mutex;
   std::condition_variable condition;
   bool entered = false, released = false;
   std::vector<GaussianRenderSnapshot> received;
-  GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+  GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
     std::unique_lock<std::mutex> lock(mutex);
     if (!entered) {
       entered = true;
@@ -103,10 +104,10 @@ TEST(GaussianRenderOutputTest, BlockedConsumerKeepsOnlyLatestPendingAndJoins) {
   EXPECT_TRUE(first.expired());
 }
 
-TEST(GaussianRenderOutputTest, InvalidationBypassesRateAndDeduplicates) {
+TEST(GaussianRenderDispatcherTest, InvalidationBypassesRateAndDeduplicates) {
   auto options = Enabled();
   options.minimum_interval = 60s;
-  GaussianRenderOutput output(options, [](const auto&) { return true; });
+  GaussianRenderDispatcher output(options, [](const auto&) { return true; });
   auto snapshot = test::ReadyRenderSnapshot();
   output.Observe(snapshot);
   ASSERT_TRUE(Wait([&] { return output.GetStats().published == 1; }));
@@ -120,10 +121,11 @@ TEST(GaussianRenderOutputTest, InvalidationBypassesRateAndDeduplicates) {
   output.Finish();
 }
 
-TEST(GaussianRenderOutputTest, FirstReadyAfterWaitingBypassesStatusTraffic) {
+TEST(GaussianRenderDispatcherTest,
+     FirstReadyAfterWaitingBypassesStatusTraffic) {
   auto options = Enabled();
   options.minimum_interval = 60s;
-  GaussianRenderOutput output(options, [](const auto&) { return true; });
+  GaussianRenderDispatcher output(options, [](const auto&) { return true; });
   auto ready = test::ReadyRenderSnapshot();
   auto waiting = ready;
   waiting.render.reset();
@@ -136,10 +138,10 @@ TEST(GaussianRenderOutputTest, FirstReadyAfterWaitingBypassesStatusTraffic) {
   output.Finish();
 }
 
-TEST(GaussianRenderOutputTest, SameNonreadyStatusDoesNotBypassTheInterval) {
+TEST(GaussianRenderDispatcherTest, SameNonreadyStatusDoesNotBypassTheInterval) {
   auto options = Enabled();
   options.minimum_interval = 60s;
-  GaussianRenderOutput output(options, [](const auto&) { return true; });
+  GaussianRenderDispatcher output(options, [](const auto&) { return true; });
   auto source = test::ReadyRenderSnapshot();
   source.render.reset();
   source.status = GaussianRenderStatus::kWaiting;
@@ -154,10 +156,10 @@ TEST(GaussianRenderOutputTest, SameNonreadyStatusDoesNotBypassTheInterval) {
   output.Finish();
 }
 
-TEST(GaussianRenderOutputTest, ObservedStoppedIsPublishedOnlyOnce) {
+TEST(GaussianRenderDispatcherTest, ObservedStoppedIsPublishedOnlyOnce) {
   for (bool wait_for_callback : {false, true}) {
     int calls = 0;
-    GaussianRenderOutput output(Enabled(), [&](const auto&) {
+    GaussianRenderDispatcher output(Enabled(), [&](const auto&) {
       ++calls;
       return true;
     });
@@ -174,10 +176,10 @@ TEST(GaussianRenderOutputTest, ObservedStoppedIsPublishedOnlyOnce) {
   }
 }
 
-TEST(GaussianRenderOutputTest, InvalidCaptureTimeNeverReachesTheConsumer) {
+TEST(GaussianRenderDispatcherTest, InvalidCaptureTimeNeverReachesTheConsumer) {
   for (double time : {-1., 2147483648.}) {
     std::vector<GaussianRenderStatus> received;
-    GaussianRenderOutput output(Enabled(), [&](const auto& source) {
+    GaussianRenderDispatcher output(Enabled(), [&](const auto& source) {
       received.push_back(source.status);
       EXPECT_EQ(source.reason, "invalid_snapshot");
       return true;
@@ -195,9 +197,9 @@ TEST(GaussianRenderOutputTest, InvalidCaptureTimeNeverReachesTheConsumer) {
   }
 }
 
-TEST(GaussianRenderOutputTest, ReusedOlderContentKeepsItsValidFence) {
+TEST(GaussianRenderDispatcherTest, ReusedOlderContentKeepsItsValidFence) {
   std::vector<GaussianRenderStatus> received;
-  GaussianRenderOutput output(Enabled(), [&](const auto& source) {
+  GaussianRenderDispatcher output(Enabled(), [&](const auto& source) {
     received.push_back(source.status);
     return true;
   });
@@ -215,10 +217,10 @@ TEST(GaussianRenderOutputTest, ReusedOlderContentKeepsItsValidFence) {
   EXPECT_EQ(output.GetStats().failed, 0u);
 }
 
-TEST(GaussianRenderOutputTest, FutureContentCannotBecomeReady) {
+TEST(GaussianRenderDispatcherTest, FutureContentCannotBecomeReady) {
   for (int mode = 0; mode < 3; ++mode) {
     std::vector<GaussianRenderStatus> received;
-    GaussianRenderOutput output(Enabled(), [&](const auto& source) {
+    GaussianRenderDispatcher output(Enabled(), [&](const auto& source) {
       received.push_back(source.status);
       return true;
     });
@@ -239,10 +241,10 @@ TEST(GaussianRenderOutputTest, FutureContentCannotBecomeReady) {
   }
 }
 
-TEST(GaussianRenderOutputTest, FailureClearsPixelsAndTriesErrorOnlyOnce) {
+TEST(GaussianRenderDispatcherTest, FailureClearsPixelsAndTriesErrorOnlyOnce) {
   for (bool malformed : {false, true}) {
     std::vector<GaussianRenderSnapshot> received;
-    GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+    GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
       received.push_back(value);
       if (value.status == GaussianRenderStatus::kReady)
         throw std::runtime_error("Controlled publication failure");
@@ -268,8 +270,8 @@ TEST(GaussianRenderOutputTest, FailureClearsPixelsAndTriesErrorOnlyOnce) {
   }
 }
 
-TEST(GaussianRenderOutputTest, UnavailableContextIsNotCountedAsPublished) {
-  GaussianRenderOutput output(Enabled(), [](const auto&) { return false; });
+TEST(GaussianRenderDispatcherTest, UnavailableContextIsNotCountedAsPublished) {
+  GaussianRenderDispatcher output(Enabled(), [](const auto&) { return false; });
   output.Observe(test::ReadyRenderSnapshot());
   EXPECT_TRUE(Wait([&] { return output.GetStats().unavailable == 1; }));
   output.Finish();
@@ -277,12 +279,13 @@ TEST(GaussianRenderOutputTest, UnavailableContextIsNotCountedAsPublished) {
   EXPECT_EQ(output.GetStats().unavailable, 2u);
 }
 
-TEST(GaussianRenderOutputTest, FinishWithdrawsPendingWhileConsumerIsBlocked) {
+TEST(GaussianRenderDispatcherTest,
+     FinishWithdrawsPendingWhileConsumerIsBlocked) {
   std::mutex mutex;
   std::condition_variable condition;
   bool entered = false, released = false;
   std::vector<GaussianRenderSnapshot> received;
-  GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+  GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
     std::unique_lock<std::mutex> lock(mutex);
     if (!entered) {
       entered = true;
@@ -324,9 +327,9 @@ TEST(GaussianRenderOutputTest, FinishWithdrawsPendingWhileConsumerIsBlocked) {
   EXPECT_TRUE(output.GetStats().finished);
 }
 
-TEST(GaussianRenderOutputTest, BadHeaderAfterReadyRevokesItsPixels) {
+TEST(GaussianRenderDispatcherTest, BadHeaderAfterReadyRevokesItsPixels) {
   std::vector<GaussianRenderSnapshot> received;
-  GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+  GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
     received.push_back(value);
     return true;
   });
@@ -345,10 +348,10 @@ TEST(GaussianRenderOutputTest, BadHeaderAfterReadyRevokesItsPixels) {
   EXPECT_FALSE(received.back().render);
 }
 
-TEST(GaussianRenderOutputTest, FirstBadPixelsKeepOnlyAUsableSourceHeader) {
+TEST(GaussianRenderDispatcherTest, FirstBadPixelsKeepOnlyAUsableSourceHeader) {
   for (bool usable_identity : {true, false}) {
     std::vector<GaussianRenderSnapshot> received;
-    GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+    GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
       received.push_back(value);
       return true;
     });
@@ -369,9 +372,9 @@ TEST(GaussianRenderOutputTest, FirstBadPixelsKeepOnlyAUsableSourceHeader) {
   }
 }
 
-TEST(GaussianRenderOutputTest, JoinedStatusPreservesMapperFailureCategory) {
+TEST(GaussianRenderDispatcherTest, JoinedStatusPreservesMapperFailureCategory) {
   std::vector<GaussianRenderSnapshot> received;
-  GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+  GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
     received.push_back(value);
     return true;
   });
@@ -387,11 +390,11 @@ TEST(GaussianRenderOutputTest, JoinedStatusPreservesMapperFailureCategory) {
   EXPECT_FALSE(received.back().render);
 }
 
-TEST(GaussianRenderOutputTest, ProducerRestartSeparatesRevisionDomains) {
+TEST(GaussianRenderDispatcherTest, ProducerRestartSeparatesRevisionDomains) {
   std::string first, second;
   auto snapshot = test::ReadyRenderSnapshot();
   {
-    GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+    GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
       first = value.producer_id;
       return true;
     });
@@ -399,7 +402,7 @@ TEST(GaussianRenderOutputTest, ProducerRestartSeparatesRevisionDomains) {
     output.Finish();
   }
   {
-    GaussianRenderOutput output(Enabled(), [&](const auto& value) {
+    GaussianRenderDispatcher output(Enabled(), [&](const auto& value) {
       second = value.producer_id;
       return true;
     });

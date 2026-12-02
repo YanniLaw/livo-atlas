@@ -61,7 +61,7 @@ struct OnlineGaussianStats {
   std::uint64_t map_sequence = 0, indexed = 0, missing = 0, needs_rebuild = 0;
   std::uint64_t dirty = 0, asset_bytes = 0;
   // Confirmed training with depth supervision, gradients and parameter changes.
-  std::uint64_t effective_training = 0;
+  std::uint64_t effective_training_jobs = 0;
   bool incomplete_shutdown = false;
   bool has_submap = false, finished = false;
   double max_observe_seconds = 0, max_poll_seconds = 0,
@@ -139,7 +139,11 @@ class OnlineGaussianMapper {
     Source source;
     std::shared_ptr<const GaussianPreview> preview;
     std::optional<std::uint64_t> submap_id;
-    std::uint64_t generation = 0, pose_version = 0, state_sequence = 0;
+    std::uint64_t generation = 0, pose_version = 0;
+    // Prune, mapper status and evaluation status use independent revisions.
+    std::uint64_t map_sequence = 0;
+    std::uint64_t status_sequence = 0;
+    std::uint64_t evaluation_sequence = 0;
     bool accept = false, ready = false;
     std::string preview_name;
     GaussianTarget target;
@@ -259,7 +263,7 @@ class OnlineGaussianMapper {
   std::vector<std::uint64_t> remote_frame_ids_;
   std::optional<bool> decision_;
   std::uint64_t generation_ = 0, next_job_ = 1, remote_generation_ = 0;
-  std::uint64_t state_sequence_ = 0, saved_status_sequence_ = 0;
+  std::uint64_t status_sequence_ = 0, saved_status_sequence_ = 0;
   bool connected_ = false, remote_known_ = false, busy_ = false;
   bool awaiting_decision_ = false, failed_ = false, finished_ = false;
   std::string saved_preview_name_;
@@ -272,7 +276,7 @@ class OnlineGaussianMapper {
   std::optional<GaussianTarget> remote_target_;
   std::shared_ptr<const GaussianMapSnapshot> map_to_ack_;
   std::optional<std::uint64_t> prune_asset_;
-  std::uint64_t next_asset_ = 1, acknowledged_map_ = 0;
+  std::uint64_t next_asset_ = 1, acknowledged_map_sequence_ = 0;
   int foreground_attempts_ = 0;
   int render_attempts_ = 0;
   bool render_sync_attempted_ = false;

@@ -50,10 +50,10 @@ TEST(PoseSnapshotTest, TailExtensionKeepsFrozenPrefix) {
   const auto frozen = MakePoseSnapshot(Update(0, 2), {}, Raw(3));
   EXPECT_EQ(frozen.frame_count, 3u);
   EXPECT_EQ(frozen.optimized_frame_count, 2u);
-  EXPECT_DOUBLE_EQ(frozen.poses[2].map_from_body.translation.x(), 12);
+  EXPECT_DOUBLE_EQ(frozen.poses[2].parent_from_body().translation.x(), 12);
   const auto view = MaterializePoseSnapshot(frozen, Raw(4), 4);
   EXPECT_EQ(view.version, 1u);
-  EXPECT_DOUBLE_EQ(view.poses[3].map_from_body.translation.x(), 13);
+  EXPECT_DOUBLE_EQ(view.poses[3].parent_from_body().translation.x(), 13);
   EXPECT_EQ(frozen.poses.size(), 3u);
   EXPECT_THROW(MaterializePoseSnapshot(frozen, Raw(4), 2),
                std::invalid_argument);
@@ -76,7 +76,7 @@ TEST(PoseSnapshotTest, VersionZeroHasNoTailAnchor) {
   const auto raw = MaterializePoseSnapshot({}, Raw(3), 3);
   EXPECT_EQ(raw.parent_frame, PoseFrame::kOdom);
   EXPECT_EQ(raw.optimized_frame_count, 0u);
-  EXPECT_DOUBLE_EQ(raw.poses[2].map_from_body.translation.x(), 2);
+  EXPECT_DOUBLE_EQ(raw.poses[2].parent_from_body().translation.x(), 2);
   EXPECT_TRUE(MaterializePoseSnapshot(raw, Raw(3), 0).poses.empty());
 }
 
@@ -129,9 +129,10 @@ TEST(PoseSnapshotTest, ProjectedTailHandlesValidApproximateRotations) {
   const auto snapshot = MakePoseSnapshot(update, {}, raw);
   EXPECT_EQ(snapshot.tail_policy, update.tail_policy);
   ASSERT_EQ(snapshot.poses.size(), 2u);
-  EXPECT_TRUE(ValidateExtrinsic(snapshot.poses[1].map_from_body).empty());
-  EXPECT_NEAR(snapshot.poses[1].map_from_body.translation.x(), 1000, 1e-10);
-  EXPECT_NEAR(snapshot.poses[1].map_from_body.rotation(0, 0), 1, 1e-12);
+  EXPECT_TRUE(ValidateExtrinsic(snapshot.poses[1].parent_from_body()).empty());
+  EXPECT_NEAR(snapshot.poses[1].parent_from_body().translation.x(), 1000,
+              1e-10);
+  EXPECT_NEAR(snapshot.poses[1].parent_from_body().rotation(0, 0), 1, 1e-12);
   EXPECT_DOUBLE_EQ(raw[0].rotation(0, 0), 1.000045);
   EXPECT_DOUBLE_EQ(raw[1].rotation(0, 0), 1.000045);
 
@@ -139,7 +140,7 @@ TEST(PoseSnapshotTest, ProjectedTailHandlesValidApproximateRotations) {
   grown_raw.push_back(raw[1]);
   grown_raw.back().translation.x() = 2000;
   const auto grown = MaterializePoseSnapshot(snapshot, grown_raw, 3);
-  EXPECT_NEAR(grown.poses[2].map_from_body.translation.x(), 2000, 1e-10);
+  EXPECT_NEAR(grown.poses[2].parent_from_body().translation.x(), 2000, 1e-10);
   EXPECT_EQ(snapshot.frame_count, 2u);
 }
 
@@ -162,7 +163,7 @@ TEST(PoseSnapshotTest, ProjectedTailUsesOneRigidCorrection) {
   update.tail_policy = PoseTailPolicy::kProjectedLastOptimizedAnchor;
   update.poses.push_back({0, {ry, Eigen::Vector3d(4, -1, 2)}});
   const auto snapshot = MakePoseSnapshot(update, {}, raw);
-  const auto& tail = snapshot.poses[1].map_from_body;
+  const auto& tail = snapshot.poses[1].parent_from_body();
   Eigen::Matrix3d expected_rotation;
   expected_rotation << 0, 1, 0, -1, 0, 0, 0, 0, 1;
   EXPECT_TRUE(tail.rotation.isApprox(expected_rotation, 1e-12));
@@ -177,7 +178,7 @@ TEST(PoseSnapshotTest, ProjectedTailRejectsStretchedFrozenPose) {
   update.poses.push_back({0, {}});
   auto snapshot = MakePoseSnapshot(update, {}, raw);
   snapshot.poses[1].map_from_body.rotation(0, 0) = 1.00004;
-  ASSERT_TRUE(ValidateExtrinsic(snapshot.poses[1].map_from_body).empty());
+  ASSERT_TRUE(ValidateExtrinsic(snapshot.poses[1].parent_from_body()).empty());
   EXPECT_THROW(MaterializePoseSnapshot(snapshot, raw, 2),
                std::invalid_argument);
 
@@ -194,9 +195,9 @@ TEST(PoseSnapshotTest, ProjectedUpdateNormalizesItsOwnPoseCopies) {
   update.poses.push_back({0, {}});
   update.poses[0].map_from_body.rotation(0, 0) = 1.000045;
   const auto snapshot = MakePoseSnapshot(update, {}, raw);
-  EXPECT_NEAR(snapshot.poses[0].map_from_body.rotation(0, 0), 1, 1e-12);
-  EXPECT_NEAR(snapshot.poses[1].map_from_body.translation.x(), 1, 1e-12);
-  EXPECT_DOUBLE_EQ(update.poses[0].map_from_body.rotation(0, 0), 1.000045);
+  EXPECT_NEAR(snapshot.poses[0].parent_from_body().rotation(0, 0), 1, 1e-12);
+  EXPECT_NEAR(snapshot.poses[1].parent_from_body().translation.x(), 1, 1e-12);
+  EXPECT_DOUBLE_EQ(update.poses[0].parent_from_body().rotation(0, 0), 1.000045);
 }
 
 }  // namespace

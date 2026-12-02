@@ -53,7 +53,8 @@ class LoopClosureStore {
                   std::uint64_t current_version, std::uint64_t frame_count);
   void WriteCoalesced(std::uint64_t first, std::uint64_t last,
                       std::uint64_t count);
-  void WriteResourceLimit(std::uint64_t query_id, std::uint64_t frame_count);
+  void WriteResourceLimit(std::uint64_t query_submap_id,
+                          std::uint64_t frame_count);
   void WriteFailure(std::exception_ptr error) noexcept;
   void Finish(const LoopSessionStats& stats);
 

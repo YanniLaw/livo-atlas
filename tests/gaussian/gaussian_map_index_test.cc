@@ -79,8 +79,12 @@ TEST(GaussianMapIndexTest, DeltaMatchesFullAcrossRolloverAndOptimization) {
     auto frame = std::make_shared<Keyframe>();
     frame->id = poses.frame_count - 1;
     full.Observe({frame, revisions, std::make_shared<PoseSnapshot>(poses), {}});
-    delta.ObserveDelta({frame, revisions, poses.frontier(), {}, {},
-                        poses.poses.back().map_from_body});
+    delta.ObserveDelta({frame,
+                        revisions,
+                        poses.frontier(),
+                        {},
+                        {},
+                        poses.poses.back().parent_from_body()});
   };
   const auto commit = [&](const PoseSnapshot& poses) {
     Observe(full, poses);
@@ -101,9 +105,12 @@ TEST(GaussianMapIndexTest, DeltaMatchesFullAcrossRolloverAndOptimization) {
   auto frame = std::make_shared<Keyframe>();
   frame->id = 2;
   const auto rolled = Poses(3);
-  EXPECT_THROW(delta.ObserveDelta({frame, {Group(0, 0, 2, true), second_group},
-                                   rolled.frontier(), {}, {},
-                                   rolled.poses.back().map_from_body}),
+  EXPECT_THROW(delta.ObserveDelta({frame,
+                                   {Group(0, 0, 2, true), second_group},
+                                   rolled.frontier(),
+                                   {},
+                                   {},
+                                   rolled.poses.back().parent_from_body()}),
                std::invalid_argument);
   EXPECT_EQ(delta.GetPoseSnapshot(), first);
   EXPECT_EQ(delta.Snapshot().entries.front().group.state,
