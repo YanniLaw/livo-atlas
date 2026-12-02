@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "livo_atlas/core/map_publication_options.h"
+#include "livo_atlas/core/map_publisher_options.h"
 #include "livo_atlas/ros_common/trajectory_messages.h"
 
 namespace livo_atlas::ros1 {
@@ -16,10 +16,10 @@ namespace livo_atlas::ros1 {
 KeyframeTrajectoryPublisher::KeyframeTrajectoryPublisher(ros::NodeHandle& node,
                                                          std::string map_frame)
     : map_frame_(std::move(map_frame)) {
-  MapPublicationOptions options;
+  MapPublisherOptions options;
   options.enabled = true;
   options.map_frame = map_frame_;
-  ValidateMapPublicationOptions(options);
+  ValidateMapPublisherOptions(options);
   trajectory_ = node.advertise<livo_atlas::KeyframeTrajectory>(
       "/keyframe_trajectory", 1, true);
   path_ = node.advertise<nav_msgs::Path>("/keyframe_path", 1, true);

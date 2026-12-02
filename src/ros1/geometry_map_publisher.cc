@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "livo_atlas/core/map_publication_options.h"
+#include "livo_atlas/core/map_publisher_options.h"
 #include "livo_atlas/ros_common/geometry_messages.h"
 
 namespace livo_atlas::ros1 {
@@ -16,10 +16,10 @@ namespace livo_atlas::ros1 {
 GeometryMapPublisher::GeometryMapPublisher(ros::NodeHandle& node,
                                            std::string map_frame)
     : map_frame_(std::move(map_frame)) {
-  MapPublicationOptions options;
+  MapPublisherOptions options;
   options.enabled = options.geometry.enabled = true;
   options.map_frame = map_frame_;
-  ValidateMapPublicationOptions(options);
+  ValidateMapPublisherOptions(options);
   geometry_map_ =
       node.advertise<livo_atlas::GeometryMap>("/geometry_map", 1, true);
   global_map_ =

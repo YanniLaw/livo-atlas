@@ -158,7 +158,7 @@ livo_atlas_test(trajectory_snapshot_test tests/mapping/trajectory_snapshot_test.
 livo_atlas_test(trajectory_output_test tests/core/trajectory_output_test.cc)
 livo_atlas_test(geometry_map_output_test tests/core/geometry_map_output_test.cc)
 livo_atlas_test(map_correction_system_test tests/core/map_correction_system_test.cc)
-livo_atlas_test(map_publication_options_test tests/core/map_publication_options_test.cc)
+livo_atlas_test(map_publisher_options_test tests/core/map_publisher_options_test.cc)
 livo_atlas_test(submap_pose_change_test tests/mapping/submap_pose_change_test.cc)
 livo_atlas_test(submap_store_test tests/io/submap_store_test.cc)
 livo_atlas_test(online_submap_store_test tests/io/online_submap_store_test.cc)

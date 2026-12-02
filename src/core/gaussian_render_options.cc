@@ -3,17 +3,17 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "livo_atlas/core/map_publication_options.h"
+#include "livo_atlas/core/map_publisher_options.h"
 
 namespace livo_atlas {
 
 void ValidateGaussianRenderOptions(const GaussianRenderOptions& options,
                                    const std::string& map_frame) {
   if (!options.enabled) return;
-  MapPublicationOptions parent;
+  MapPublisherOptions parent;
   parent.enabled = true;
   parent.map_frame = map_frame;
-  ValidateMapPublicationOptions(parent);
+  ValidateMapPublisherOptions(parent);
   if (map_frame.size() > 256)
     throw std::invalid_argument("Gaussian parent frame exceeds 256 bytes");
   const auto& frame = options.optical_frame;

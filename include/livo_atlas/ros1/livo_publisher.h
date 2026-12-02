@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "livo_atlas/common/filter_state.h"
-#include "livo_atlas/core/map_publication_options.h"
+#include "livo_atlas/core/map_publisher_options.h"
 #include "livo_atlas/frontend/frontend_result.h"
 #include "livo_atlas/frontend/synchronized_measurements.h"
 #include "livo_atlas/mapping/map_correction.h"
@@ -35,10 +35,10 @@ namespace ros1 {
 class LivoPublisher {
  public:
   explicit LivoPublisher(FrontendMode mode, int image_queue_size = 1,
-                         MapPublicationOptions map_publication = {},
+                         MapPublisherOptions map_options = {},
                          bool stage_timing = false);
   // Catch callers passing the former path limit in place of the timing flag.
-  LivoPublisher(FrontendMode, int, MapPublicationOptions, int) = delete;
+  LivoPublisher(FrontendMode, int, MapPublisherOptions, int) = delete;
   ~LivoPublisher();
   LivoPublisher(const LivoPublisher&) = delete;
   LivoPublisher& operator=(const LivoPublisher&) = delete;
@@ -59,7 +59,7 @@ class LivoPublisher {
   FrontendMode mode_;
   int image_queue_size_;
   bool stage_timing_;
-  MapPublicationOptions map_publication_;
+  MapPublisherOptions map_options_;
   std::int64_t last_global_stamp_ns_ = 0;
   ros::Publisher global_pose_;
   ros::Publisher cloud_, effect_, odometry_, path_publisher_, mavros_;

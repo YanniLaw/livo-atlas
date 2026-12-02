@@ -525,7 +525,7 @@ TEST_F(Ros1ParametersTest, GaussianSchemaValidatesBeforeOpeningOutput) {
 namespace livo_atlas::ros1 {
 namespace {
 TEST_F(Ros1ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
-  EXPECT_FALSE(ReadLivoConfig(*node_).map_publication.enabled);
+  EXPECT_FALSE(ReadLivoConfig(*node_).map_publisher.enabled);
   node_->setParam("global_output/map_frame", "world");
   EXPECT_NO_THROW(ReadLivoConfig(*node_));
   node_->setParam("global_output/enabled", true);
@@ -541,9 +541,9 @@ TEST_F(Ros1ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
   node_->setParam("global_output/map_frame", "atlas/map_2");
   node_->setParam("global_output/publish_tf", false);
   const auto config = ReadLivoConfig(*node_);
-  EXPECT_TRUE(config.map_publication.enabled);
-  EXPECT_FALSE(config.map_publication.publish_tf);
-  EXPECT_EQ(config.map_publication.map_frame, "atlas/map_2");
+  EXPECT_TRUE(config.map_publisher.enabled);
+  EXPECT_FALSE(config.map_publisher.publish_tf);
+  EXPECT_EQ(config.map_publisher.map_frame, "atlas/map_2");
   EXPECT_FALSE(config.system.loop_closure);
   EXPECT_FALSE(config.system.geometry.enabled);
   for (const auto* key :

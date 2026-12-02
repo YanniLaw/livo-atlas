@@ -16,7 +16,7 @@ set(livo_atlas_public_headers
   core/geometry_map_output_options.h
   core/livo_config.h
   core/livo_system.h
-  core/map_publication_options.h
+  core/map_publisher_options.h
   core/online_gaussian_options.h
   core/online_submap_update.h
   core/parameter_reader.h

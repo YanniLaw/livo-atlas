@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 
-#include "livo_atlas/core/map_publication_options.h"
+#include "livo_atlas/core/map_publisher_options.h"
 #include "livo_atlas/mapping/map_correction.h"
 #include "livo_atlas/ros2/livo_publisher.h"
 
@@ -87,7 +87,7 @@ class GlobalOutputTest : public ::testing::Test {
     }
   }
 
-  void Open(MapPublicationOptions options = {true, true, "map"}) {
+  void Open(MapPublisherOptions options = {true, true, "map"}) {
     publisher_ = std::make_unique<LivoPublisher>(
         *node_, FrontendMode::kLidarInertialVisual, 1, options);
     ASSERT_TRUE(Wait([&] {

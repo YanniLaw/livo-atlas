@@ -157,7 +157,7 @@ TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
   options.keyframes.enabled = options.submaps.enabled = true;
   options.submap_mode = SubmapMode::kOnline;
   parameters.system = PrepareSystemOptions(options);
-  parameters.map_publication.enabled = true;
+  parameters.map_publisher.enabled = true;
   {
     app::LivoNode mapper(node_, parameters);
     auto& system = ros_test::LivoNodeAccess::System(mapper);

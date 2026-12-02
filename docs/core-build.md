@@ -207,10 +207,10 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 
 | 功能 | 旧 C++ 接口 | 当前 C++ 接口 | YAML |
 | --- | --- | --- | --- |
-| 地图坐标系下的位姿、TF、关键帧轨迹和几何地图发布 | `GlobalOutputOptions global_output` | `MapPublicationOptions map_publication` | `global_output.*` |
+| 地图坐标系下的位姿、TF、关键帧轨迹和几何地图发布 | `GlobalOutputOptions global_output`、`MapPublicationOptions map_publication` | `MapPublisherOptions map_publisher` | `global_output.*` |
 | 高斯渲染预览发布 | `GaussianRenderOutputOptions gaussian_output` | `GaussianRenderOptions gaussian_render` | `gaussian.publish_preview`、`gaussian.preview_frame_id` |
 
-预览的最短发布间隔来自 `gaussian.joint_render_interval_ms`。建图和渲染工作进程的配置位于 `config.gaussian`。[地图发布声明](../include/livo_atlas/core/map_publication_options.h) · [预览声明](../include/livo_atlas/core/gaussian_render_options.h)
+预览的最短发布间隔来自 `gaussian.joint_render_interval_ms`。建图和渲染工作进程的配置位于 `config.gaussian`。[地图发布声明](../include/livo_atlas/core/map_publisher_options.h) · [预览声明](../include/livo_atlas/core/gaussian_render_options.h)
 
 旧的 `ros1::LivoNode` 和 `ros2::LivoNode` C++ 构造入口并入共用应用节点。
 自定义 ROS 接入可使用已有消息转换、`LivoPublisher` 与独立的 `LivoSystem`。

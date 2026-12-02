@@ -76,23 +76,22 @@ void ReadPoseGraphOptions(ParameterReader& reader, SystemOptions& options) {
   if (loop) loop->max_pending_keyframes = *options.max_pending_keyframes;
 }
 
-MapPublicationOptions ReadMapPublicationOptions(ParameterReader& reader) {
-  MapPublicationOptions publication;
-  publication.enabled =
-      reader.Boolean("global_output.enabled", publication.enabled);
-  publication.publish_tf =
-      reader.Boolean("global_output.publish_tf", publication.publish_tf);
-  publication.map_frame =
-      reader.String("global_output.map_frame", publication.map_frame);
-  publication.trajectory.enabled = reader.Boolean(
-      "global_output.trajectory.enabled", publication.trajectory.enabled);
-  publication.trajectory.max_frequency_hz =
+MapPublisherOptions ReadMapPublisherOptions(ParameterReader& reader) {
+  MapPublisherOptions options;
+  options.enabled = reader.Boolean("global_output.enabled", options.enabled);
+  options.publish_tf =
+      reader.Boolean("global_output.publish_tf", options.publish_tf);
+  options.map_frame =
+      reader.String("global_output.map_frame", options.map_frame);
+  options.trajectory.enabled = reader.Boolean(
+      "global_output.trajectory.enabled", options.trajectory.enabled);
+  options.trajectory.max_frequency_hz =
       reader.Number("global_output.trajectory.max_frequency_hz",
-                    publication.trajectory.max_frequency_hz);
-  publication.trajectory.max_keyframes =
+                    options.trajectory.max_frequency_hz);
+  options.trajectory.max_keyframes =
       reader.Integer("global_output.trajectory.max_keyframes",
-                     publication.trajectory.max_keyframes);
-  auto& geometry = publication.geometry;
+                     options.trajectory.max_keyframes);
+  auto& geometry = options.geometry;
   geometry.enabled =
       reader.Boolean("global_output.geometry.enabled", geometry.enabled);
   geometry.max_frequency_hz = reader.Number(
@@ -107,8 +106,8 @@ MapPublicationOptions ReadMapPublicationOptions(ParameterReader& reader) {
   geometry.map.max_message_bytes =
       reader.Integer("global_output.geometry.max_message_bytes",
                      geometry.map.max_message_bytes);
-  ValidateMapPublicationOptions(publication);
-  return publication;
+  ValidateMapPublisherOptions(options);
+  return options;
 }
 
 std::chrono::milliseconds ReadMilliseconds(ParameterReader& reader,
@@ -482,17 +481,17 @@ void ValidateDependencies(const LivoConfig& config) {
                           !gaussian.joint_render_enabled))
     throw std::invalid_argument(
         "Gaussian preview publication requires persistent joint rendering");
-  ValidateGaussianRenderOptions(preview, config.map_publication.map_frame);
+  ValidateGaussianRenderOptions(preview, config.map_publisher.map_frame);
   const bool has_online_submaps = options.keyframes.enabled &&
                                   options.submaps.enabled &&
                                   options.submap_mode == SubmapMode::kOnline;
-  if (config.map_publication.enabled && !has_online_submaps)
+  if (config.map_publisher.enabled && !has_online_submaps)
     throw std::invalid_argument(
         "global_output.enabled requires keyframes and online submaps");
   if (gaussian.enabled && !has_online_submaps)
     throw std::invalid_argument(
         "gaussian.enabled requires keyframes and online submaps");
-  if (config.map_publication.geometry.enabled &&
+  if (config.map_publisher.geometry.enabled &&
       options.submaps.max_keyframes > static_cast<int>(kMaxGeometryKeyframes))
     throw std::invalid_argument(
         "Geometry map output requires at most 64 members per submap");
@@ -504,11 +503,11 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
   LivoConfig config;
   ReadExecutionOptions(reader, config);
   ReadPoseGraphOptions(reader, config.system);
-  config.map_publication = ReadMapPublicationOptions(reader);
+  config.map_publisher = ReadMapPublisherOptions(reader);
   config.gaussian = ReadGaussianOptions(reader);
   config.gaussian_render = ReadGaussianRenderOptions(reader, config.gaussian);
   ReadSubmapOptions(reader, config.system);
-  ReadGeometryOptions(reader, config.map_publication.geometry.enabled,
+  ReadGeometryOptions(reader, config.map_publisher.geometry.enabled,
                       config.system.geometry);
   ReadSensorOptions(reader, config);
   ReadFrontendOptions(reader, config.system);

@@ -447,7 +447,7 @@ TEST(Ros2ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
   {
     rclcpp::Node node("global_defaults",
                       rclcpp::NodeOptions().parameter_overrides(params));
-    EXPECT_FALSE(ReadLivoConfig(node).map_publication.enabled);
+    EXPECT_FALSE(ReadLivoConfig(node).map_publisher.enabled);
   }
   params.emplace_back("global_output.enabled", true);
   {
@@ -469,9 +469,9 @@ TEST(Ros2ParametersTest, GlobalSchemaAndStorageAreValidatedBeforeOutput) {
     rclcpp::Node node("global_config",
                       rclcpp::NodeOptions().parameter_overrides(params));
     const auto config = ReadLivoConfig(node);
-    EXPECT_TRUE(config.map_publication.enabled);
-    EXPECT_FALSE(config.map_publication.publish_tf);
-    EXPECT_EQ(config.map_publication.map_frame, "atlas/map_2");
+    EXPECT_TRUE(config.map_publisher.enabled);
+    EXPECT_FALSE(config.map_publisher.publish_tf);
+    EXPECT_EQ(config.map_publisher.map_frame, "atlas/map_2");
     EXPECT_FALSE(config.system.loop_closure);
     EXPECT_FALSE(config.system.geometry.enabled);
   }

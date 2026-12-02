@@ -114,22 +114,22 @@ LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, LivoConfig config)
           [this] { events_.Notify(ProcessingEvent::kSensorReady); }),
       diagnostics_(config_.system.stage_timing),
       gaussian_(*ros_node_, system_, config_) {
-  if (config_.map_publication.trajectory.enabled) {
+  if (config_.map_publisher.trajectory.enabled) {
     trajectory_publisher_ =
         std::make_unique<ros_integration::KeyframeTrajectoryPublisher>(
-            *ros_node_, config_.map_publication.map_frame);
+            *ros_node_, config_.map_publisher.map_frame);
     trajectory_ = std::make_unique<TrajectoryOutput>(
-        system_, config_.map_publication.trajectory,
+        system_, config_.map_publisher.trajectory,
         [publisher = trajectory_publisher_.get()](const auto& snapshot) {
           publisher->Publish(snapshot);
         });
   }
-  if (config_.map_publication.geometry.enabled) {
+  if (config_.map_publisher.geometry.enabled) {
     geometry_publisher_ =
         std::make_unique<ros_integration::GeometryMapPublisher>(
-            *ros_node_, config_.map_publication.map_frame);
+            *ros_node_, config_.map_publisher.map_frame);
     geometry_ = std::make_unique<GeometryMapOutput>(
-        system_, config_.map_publication.geometry, config_.system.geometry,
+        system_, config_.map_publisher.geometry, config_.system.geometry,
         [publisher = geometry_publisher_.get()](const auto& snapshot) {
           publisher->Publish(snapshot);
         });
@@ -197,7 +197,7 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
                                      const ColoredCloud::ConstPtr& cloud,
                                      double elapsed) {
     std::optional<MapCorrection> correction;
-    if (config_.map_publication.enabled && result.kind != UpdateKind::kVisual &&
+    if (config_.map_publisher.enabled && result.kind != UpdateKind::kVisual &&
         middleware_ok()) {
       correction = system_.GetMapCorrection();
     }

@@ -344,7 +344,7 @@ class GlobalNodeTest : public GlobalOutputTest {
     options.submap_mode = SubmapMode::kOnline;
     directory_ = options.exporter.directory;
     parameters.system = PrepareSystemOptions(options);
-    parameters.map_publication = {true, true, "map"};
+    parameters.map_publisher = {true, true, "map"};
     mapper_ = std::make_unique<app::LivoNode>(node_, parameters);
     system_ = &ros_test::LivoNodeAccess::System(*mapper_);
     ASSERT_TRUE(Wait([&] {

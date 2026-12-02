@@ -1,4 +1,4 @@
-#include "livo_atlas/core/map_publication_options.h"
+#include "livo_atlas/core/map_publisher_options.h"
 
 #include <gtest/gtest.h>
 
@@ -80,7 +80,7 @@ class GlobalParameters : public ParameterReader {
   std::map<std::string, double> numbers_;
 };
 
-class MapPublicationOptionsTest : public testing::Test {
+class MapPublisherOptionsTest : public testing::Test {
  protected:
   void TearDown() override { fs::remove_all(directory_); }
 
@@ -88,21 +88,21 @@ class MapPublicationOptionsTest : public testing::Test {
       test::Options(FrontendMode::kLidarOnly).exporter.directory;
 };
 
-TEST_F(MapPublicationOptionsTest, DisabledPreservesLegacyConfiguration) {
-  MapPublicationOptions options;
+TEST_F(MapPublisherOptionsTest, DisabledPreservesLegacyConfiguration) {
+  MapPublisherOptions options;
   options.map_frame = "invalid disabled/frame/";
-  EXPECT_NO_THROW(ValidateMapPublicationOptions(options));
+  EXPECT_NO_THROW(ValidateMapPublisherOptions(options));
   GlobalParameters parameters(directory_);
   parameters.strings_["global_output.map_frame"] = options.map_frame;
   const auto config = LoadLivoConfig(parameters);
-  EXPECT_FALSE(config.map_publication.enabled);
+  EXPECT_FALSE(config.map_publisher.enabled);
   EXPECT_FALSE(config.system.keyframes.enabled);
   EXPECT_FALSE(config.system.submaps.enabled);
   EXPECT_FALSE(config.system.loop_closure);
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest, GaussianPreviewRequiresJointAndSafeFrame) {
+TEST_F(MapPublisherOptionsTest, GaussianPreviewRequiresJointAndSafeFrame) {
   GlobalParameters parameters(directory_);
   EXPECT_FALSE(LoadLivoConfig(parameters).gaussian_render.enabled);
   parameters.booleans_["gaussian.publish_preview"] = true;
@@ -139,7 +139,7 @@ TEST_F(MapPublicationOptionsTest, GaussianPreviewRequiresJointAndSafeFrame) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest,
+TEST_F(MapPublisherOptionsTest,
        LoopDetectionAndPoseGraphReadStartupParameters) {
   GlobalParameters parameters(directory_);
   EXPECT_FALSE(LoadLivoConfig(parameters).system.loop_closure);
@@ -160,7 +160,7 @@ TEST_F(MapPublicationOptionsTest,
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest, InlineBackendAndTransportConfiguration) {
+TEST_F(MapPublisherOptionsTest, InlineBackendAndTransportConfiguration) {
   GlobalParameters parameters(directory_);
   parameters.EnableOnlineStorage();
   parameters.booleans_["loop_closure.enabled"] = true;
@@ -193,7 +193,7 @@ TEST_F(MapPublicationOptionsTest, InlineBackendAndTransportConfiguration) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest, ReadsLegacyLoopFileBeforeOpeningOutputs) {
+TEST_F(MapPublisherOptionsTest, ReadsLegacyLoopFileBeforeOpeningOutputs) {
   GlobalParameters parameters(directory_ / "output");
   parameters.EnableOnlineStorage();
   parameters.booleans_["loop_closure.enabled"] = true;
@@ -210,7 +210,7 @@ TEST_F(MapPublicationOptionsTest, ReadsLegacyLoopFileBeforeOpeningOutputs) {
   EXPECT_FALSE(fs::exists(directory_ / "output"));
 }
 
-TEST_F(MapPublicationOptionsTest, GaussianJointRenderDependenciesAndRanges) {
+TEST_F(MapPublisherOptionsTest, GaussianJointRenderDependenciesAndRanges) {
   GlobalParameters parameters(directory_);
   auto defaults = LoadLivoConfig(parameters).gaussian;
   EXPECT_FALSE(defaults.joint_render_enabled);
@@ -245,8 +245,7 @@ TEST_F(MapPublicationOptionsTest, GaussianJointRenderDependenciesAndRanges) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest,
-       GaussianSpatialPolicyIsCheckedBeforeOutputIo) {
+TEST_F(MapPublisherOptionsTest, GaussianSpatialPolicyIsCheckedBeforeOutputIo) {
   GlobalParameters parameters(directory_);
   EXPECT_EQ(LoadLivoConfig(parameters).gaussian.joint_render_policy,
             GaussianRenderPolicy::kTemporal);
@@ -268,7 +267,7 @@ TEST_F(MapPublicationOptionsTest,
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest, GaussianFreeCameraRequiresPersistence) {
+TEST_F(MapPublisherOptionsTest, GaussianFreeCameraRequiresPersistence) {
   GlobalParameters parameters(directory_);
   const auto defaults = LoadLivoConfig(parameters).gaussian;
   EXPECT_FALSE(defaults.free_camera_enabled);
@@ -297,7 +296,7 @@ TEST_F(MapPublicationOptionsTest, GaussianFreeCameraRequiresPersistence) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest,
+TEST_F(MapPublisherOptionsTest,
        GaussianFinalizationRequiresPersistenceAndBudget) {
   GlobalParameters parameters(directory_);
   EXPECT_FALSE(LoadLivoConfig(parameters).gaussian.finalize_on_shutdown);
@@ -324,7 +323,7 @@ TEST_F(MapPublicationOptionsTest,
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest, GaussianRequiresPathsAndOnlineStorage) {
+TEST_F(MapPublisherOptionsTest, GaussianRequiresPathsAndOnlineStorage) {
   GlobalParameters parameters(directory_);
   EXPECT_FALSE(LoadLivoConfig(parameters).gaussian.enabled);
   parameters.booleans_["gaussian.enabled"] = true;
@@ -341,7 +340,7 @@ TEST_F(MapPublicationOptionsTest, GaussianRequiresPathsAndOnlineStorage) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest,
+TEST_F(MapPublisherOptionsTest,
        GaussianPersistenceRequiresEnabledAndPositiveTimeout) {
   GlobalParameters parameters(directory_);
   EXPECT_FALSE(LoadLivoConfig(parameters).gaussian.persist_submaps);
@@ -362,7 +361,7 @@ TEST_F(MapPublicationOptionsTest,
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest,
+TEST_F(MapPublisherOptionsTest,
        GaussianPathCheckDoesNotCreateOrOverwriteFiles) {
   fs::create_directories(directory_);
   const auto dataset = directory_ / "future-dataset/keyframes";
@@ -388,24 +387,24 @@ TEST_F(MapPublicationOptionsTest,
                std::invalid_argument);
 }
 
-TEST_F(MapPublicationOptionsTest, StartupBufferDefaultsOnAndCanBeDisabled) {
+TEST_F(MapPublisherOptionsTest, StartupBufferDefaultsOnAndCanBeDisabled) {
   GlobalParameters parameters(directory_);
   EXPECT_TRUE(LoadLivoConfig(parameters).system.buffer_before_first_lidar);
   parameters.booleans_["common.buffer_before_first_lidar"] = false;
   EXPECT_FALSE(LoadLivoConfig(parameters).system.buffer_before_first_lidar);
 }
 
-TEST_F(MapPublicationOptionsTest, ValidFrameNamesAndIndependentControls) {
-  MapPublicationOptions options;
+TEST_F(MapPublisherOptionsTest, ValidFrameNamesAndIndependentControls) {
+  MapPublisherOptions options;
   options.enabled = true;
   options.publish_tf = false;
   for (const auto* name : {"map", "atlas/map_2", "123", "_atlas"}) {
     options.map_frame = name;
-    EXPECT_NO_THROW(ValidateMapPublicationOptions(options)) << name;
+    EXPECT_NO_THROW(ValidateMapPublisherOptions(options)) << name;
   }
 }
 
-TEST_F(MapPublicationOptionsTest,
+TEST_F(MapPublisherOptionsTest,
        TrajectoryRequiresGlobalButIgnoresDisabledBudgets) {
   GlobalParameters parameters(directory_);
   parameters.EnableOnlineStorage();
@@ -415,9 +414,9 @@ TEST_F(MapPublicationOptionsTest,
   parameters.numbers_["global_output.trajectory.max_frequency_hz"] = 2;
   parameters.integers_["global_output.trajectory.max_keyframes"] = 100;
   const auto config = LoadLivoConfig(parameters);
-  EXPECT_TRUE(config.map_publication.trajectory.enabled);
-  EXPECT_DOUBLE_EQ(config.map_publication.trajectory.max_frequency_hz, 2);
-  EXPECT_EQ(config.map_publication.trajectory.max_keyframes, 100);
+  EXPECT_TRUE(config.map_publisher.trajectory.enabled);
+  EXPECT_DOUBLE_EQ(config.map_publisher.trajectory.max_frequency_hz, 2);
+  EXPECT_EQ(config.map_publisher.trajectory.max_keyframes, 100);
   EXPECT_FALSE(config.system.loop_closure);
   EXPECT_FALSE(config.system.geometry.enabled);
   EXPECT_FALSE(fs::exists(directory_));
@@ -441,19 +440,19 @@ TEST_F(MapPublicationOptionsTest,
   EXPECT_NO_THROW(LoadLivoConfig(parameters));
 }
 
-TEST_F(MapPublicationOptionsTest, RejectsUnsafeOrConflictingFrameNames) {
-  MapPublicationOptions options;
+TEST_F(MapPublisherOptionsTest, RejectsUnsafeOrConflictingFrameNames) {
+  MapPublisherOptions options;
   options.enabled = true;
   for (const auto* name :
        {"", "/map", "map/", "map//sub", "map frame", "map\nsub", "map.foo",
         ":map", u8"地图", "camera_init", "aft_mapped", "world"}) {
     options.map_frame = name;
-    EXPECT_THROW(ValidateMapPublicationOptions(options), std::invalid_argument)
+    EXPECT_THROW(ValidateMapPublisherOptions(options), std::invalid_argument)
         << name;
   }
 }
 
-TEST_F(MapPublicationOptionsTest, ReadsGlobalSchemaBeforeOutputIo) {
+TEST_F(MapPublisherOptionsTest, ReadsGlobalSchemaBeforeOutputIo) {
   GlobalParameters parameters(directory_);
   parameters.EnableOnlineStorage();
   parameters.booleans_["global_output.enabled"] = true;
@@ -462,9 +461,9 @@ TEST_F(MapPublicationOptionsTest, ReadsGlobalSchemaBeforeOutputIo) {
   // Global display does not inherit the registration cache's 64-member cap.
   parameters.integers_["submaps.max_keyframes"] = 128;
   const auto config = LoadLivoConfig(parameters);
-  EXPECT_TRUE(config.map_publication.enabled);
-  EXPECT_FALSE(config.map_publication.publish_tf);
-  EXPECT_EQ(config.map_publication.map_frame, "atlas/map_2");
+  EXPECT_TRUE(config.map_publisher.enabled);
+  EXPECT_FALSE(config.map_publisher.publish_tf);
+  EXPECT_EQ(config.map_publisher.map_frame, "atlas/map_2");
   EXPECT_TRUE(config.system.keyframes.enabled);
   EXPECT_EQ(config.system.submap_mode, SubmapMode::kOnline);
   EXPECT_EQ(config.system.submaps.max_keyframes, 128);
@@ -473,7 +472,7 @@ TEST_F(MapPublicationOptionsTest, ReadsGlobalSchemaBeforeOutputIo) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest,
+TEST_F(MapPublisherOptionsTest,
        GeometryDisplayReadsSharedOptionsIndependently) {
   GlobalParameters parameters(directory_);
   parameters.EnableOnlineStorage();
@@ -482,11 +481,11 @@ TEST_F(MapPublicationOptionsTest,
   parameters.numbers_["submaps.geometry.voxel_size"] = 0.4;
   parameters.integers_["global_output.geometry.max_points"] = 1000;
   const auto config = LoadLivoConfig(parameters);
-  EXPECT_TRUE(config.map_publication.geometry.enabled);
-  EXPECT_EQ(config.map_publication.geometry.map.max_points, 1000);
+  EXPECT_TRUE(config.map_publisher.geometry.enabled);
+  EXPECT_EQ(config.map_publisher.geometry.map.max_points, 1000);
   EXPECT_DOUBLE_EQ(config.system.geometry.voxel_size, 0.4);
   EXPECT_FALSE(config.system.geometry.enabled);
-  EXPECT_FALSE(config.map_publication.trajectory.enabled);
+  EXPECT_FALSE(config.map_publisher.trajectory.enabled);
   EXPECT_FALSE(fs::exists(directory_));
   parameters.numbers_["submaps.geometry.voxel_size"] = -1;
   EXPECT_THROW(LoadLivoConfig(parameters), std::invalid_argument);
@@ -494,7 +493,7 @@ TEST_F(MapPublicationOptionsTest,
   EXPECT_NO_THROW(LoadLivoConfig(parameters));
 }
 
-TEST_F(MapPublicationOptionsTest,
+TEST_F(MapPublisherOptionsTest,
        GeometryDisplayRejectsInvalidBudgetsAndStorage) {
   GlobalParameters parameters(directory_);
   parameters.booleans_["global_output.geometry.enabled"] = true;
@@ -529,7 +528,7 @@ TEST_F(MapPublicationOptionsTest,
   EXPECT_NO_THROW(LoadLivoConfig(parameters));
 }
 
-TEST_F(MapPublicationOptionsTest, RequiresOnlineStorageOnlyWhenEnabled) {
+TEST_F(MapPublisherOptionsTest, RequiresOnlineStorageOnlyWhenEnabled) {
   GlobalParameters parameters(directory_);
   EXPECT_NO_THROW(LoadLivoConfig(parameters));
   parameters.booleans_["global_output.enabled"] = true;
@@ -543,7 +542,7 @@ TEST_F(MapPublicationOptionsTest, RequiresOnlineStorageOnlyWhenEnabled) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublicationOptionsTest, InvalidGlobalConfigPreservesExistingOutput) {
+TEST_F(MapPublisherOptionsTest, InvalidGlobalConfigPreservesExistingOutput) {
   fs::create_directories(directory_);
   const auto sentinel = directory_ / "mat_pre.txt";
   std::ofstream(sentinel) << "keep existing output";

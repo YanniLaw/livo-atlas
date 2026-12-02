@@ -290,7 +290,7 @@ class GlobalNodeTest : public GlobalOutputTest {
     options.submap_mode = SubmapMode::kOnline;
     directory_ = options.exporter.directory;
     parameters.system = PrepareSystemOptions(options);
-    parameters.map_publication = {true, true, "map"};
+    parameters.map_publisher = {true, true, "map"};
     mapper_ = std::make_unique<app::LivoNode>(
         std::make_shared<ros::NodeHandle>(node_), parameters);
     system_ = &ros_test::LivoNodeAccess::System(*mapper_);

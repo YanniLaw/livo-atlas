@@ -135,7 +135,7 @@ GaussianMapping::GaussianMapping(RosNode& node, LivoSystem& system,
   if (config.gaussian_render.enabled) {
     publisher_ = std::make_unique<GaussianRenderPublisher>(
         node, config.gaussian_render.optical_frame,
-        config.map_publication.map_frame);
+        config.map_publisher.map_frame);
     publication_ = std::make_unique<GaussianRenderOutput>(
         config.gaussian_render,
         [publisher = publisher_.get()](const auto& snapshot) {

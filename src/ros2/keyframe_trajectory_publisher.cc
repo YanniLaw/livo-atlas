@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-#include "livo_atlas/core/map_publication_options.h"
+#include "livo_atlas/core/map_publisher_options.h"
 #include "livo_atlas/ros_common/trajectory_messages.h"
 
 namespace livo_atlas::ros2 {
@@ -15,10 +15,10 @@ KeyframeTrajectoryPublisher::KeyframeTrajectoryPublisher(rclcpp::Node& node,
                                                          std::string map_frame)
     : map_frame_(std::move(map_frame)),
       context_(node.get_node_base_interface()->get_context()) {
-  MapPublicationOptions options;
+  MapPublisherOptions options;
   options.enabled = true;
   options.map_frame = map_frame_;
-  ValidateMapPublicationOptions(options);
+  ValidateMapPublisherOptions(options);
   const auto qos = rclcpp::QoS(1).reliable().transient_local();
   trajectory_ = node.create_publisher<livo_atlas::msg::KeyframeTrajectory>(
       "/keyframe_trajectory", qos);
