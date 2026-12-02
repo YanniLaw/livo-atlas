@@ -1,9 +1,58 @@
 # 命名与职责整理清单
 
-本清单记录已实施的命名与职责迁移；表格左列为整理前名称，右列为当前入口。
-仅涉及livo-atlas，采用Google C++17命名并保留现有算法行为；验证见[本轮记录](p4-naming-validation.md)。
+本页先列出基于 `3c7dc59` 源码的命名审查建议，后半部分保存早期已实施的迁移记录。当前审查以 `include/livo_atlas/` 的 150 个头文件和 `src/` 的 116 个实现文件为索引，覆盖 16 个模块。以下是沿调用链核对过赋值、消费或状态变化的重点项。三个发布相关类及其内部结构另有[逐类审查](superpowers/plans/2026-12-03-map-publisher-naming.md#命名审查待决定)。
 
-## 已实施的整理方向
+## 当前建议（待讨论）
+
+### 先查可能用错的数据
+
+| 现名 | 建议 | 从实现能确认的含义 |
+| --- | --- | --- |
+| `VIOManager::SetImuToLidarExtrinsic(transl, rot)` | `SetImuFromLidarExtrinsic(imu_from_lidar_translation, imu_from_lidar_rotation)` | 调用方传入 `calibration.imu_from_lidar`，即将 LiDAR 坐标变换到 IMU 坐标。函数内部取逆后保存 `Rli` 和 `Pli`，相应成员可叫 `lidar_from_imu_rotation_` 和 `lidar_from_imu_translation_`。现有参数次序是平移在前。 [调用](../src/frontend/frontend.cc#L49) · [取逆](../src/frontend/vision/vio.cc#L48) |
+| `ImuOptions::initialization_frames`、`SetInitializationFrames(num)` | `initialization_samples`、`SetInitializationSampleCount(sample_count)` | 初始化对一批数据中的每条 IMU 采样自增计数。一帧雷达里可以有多条采样。初值 1 和严格大于阈值的完成条件属于现有算法。 [参数读取](../src/core/livo_config.cc#L341) · [采样循环](../src/frontend/imu/imu_processor.cc#L121) · [退出条件](../src/frontend/imu/imu_processor.cc#L559) |
+| `Feature::id_` | `frame_id` | 建立观测时赋的是 `new_frame_->id_`，后面拿它查对应参考帧的图像块变换缓存。多个特征可以共享这个 ID。`Feature` 是公开数据结构。 [创建观测](../src/frontend/vision/vio.cc#L829) · [查缓存](../src/frontend/vision/vio.cc#L683) |
+| `VoxelMapOptions::half_map_size`、`sliding_thresh` | `half_map_size_voxels`、`slide_distance_m` | 滑窗触发比较两次位置的欧氏距离。窗口边界则先将位置除以体素边长，再加减以格数表示的半宽。 [滑窗计算](../src/mapping/voxel_map.cc#L842) |
+| `planner_threshold_`、`planer_threshold_` | `max_plane_normal_variance`（配置字段），`max_plane_normal_variance_`（节点类成员） | 判断平面时，要求点坐标协方差的最小特征值**小于**阈值，即限制法线方向方差的上界。已有 YAML 键为 `lio.min_eigen_value`。 [配置映射](../src/core/livo_config.cc#L394) · [判定](../src/mapping/voxel_map.cc#L62) |
+| `KeyframePose::map_from_body` | 读位姿时使用已有的 `parent_from_body()` 和 `PoseSnapshot::parent_frame` | 版本零使用里程计坐标系，优化后使用地图坐标系。若迁移存储字段，需单独处理 SDK 中直接读写该字段的代码。 [位姿声明](../include/livo_atlas/mapping/pose_snapshot.h#L16) |
+| `LoopAdmissionInput::query_id` | `query_submap_id` | 写入的是发起查询的子图 ID。同一条归档记录里另有 `task_id` 标识这次调度，两个序号独立。 [构建回环输入](../src/pose_graph/pose_graph.cc#L400) · [写归档](../src/io/loop_closure_store.cc#L390) |
+| `max_factor_residual` | `max_whitened_residual_norm` | 准入条件实际比较每个里程计或回环因子的最终白化残差范数。阈值无量纲；米和弧度有各自的诊断量。 [计算](../src/optimization/optimizer.cc#L67) · [比较](../src/loop_closure/loop_admission.cc#L147) |
+
+### 私有状态、参数和局部变量
+
+| 现名 | 建议 | 调用处变得清楚的地方 |
+| --- | --- | --- |
+| `PoseGraph::publication_`、`awaiting_delivery_` | `pending_commit_`、`awaiting_commit_ack_` | `TakeProgress()` 取走数据就清空槽位。布尔量要等系统应用提交并完成回调后才清除，两者在此期间可以分别为空和为真。 [取走和确认](../src/pose_graph/pose_graph.cc#L212) · [系统应用](../src/core/livo_system.cc#L759) |
+| `ValidateLoopCommit()` 的 `a`、`b`、`n` | `dispatch_poses`、`current_poses`、`dispatch_frame_count` | 提交时允许多出关键帧，派发时已经存在的位姿前缀必须匹配。读者可以从名称判断比较方向。 [版本与前缀检查](../src/pose_graph/loop_commit.cc#L69) |
+| `Optimizer::raw_poses_`、`OnlineSubmapArchive::raw_poses_` | `odometry_poses_` | 两者都写入 `odom_from_body`。使用者能直接区分前端里程计位姿和后端优化位姿。 [优化器](../src/optimization/optimizer.cc#L97) · [归档](../src/pose_graph/online_submap_archive.cc#L29) |
+| `VIOManager::grid_num` | `cell_types_` | 元素保存视觉地图、点云或未知这三类标记。读取 `cell_types_[i]` 表达第 i 格的类别。 [声明](../include/livo_atlas/frontend/vision/vio.h#L103) · [写入和使用](../src/frontend/vision/vio.cc#L774) |
+| `InitializeImu()` 的 `gyr_acc` | `angular_velocity` | 直接取自 `imu.angular_velocity`，用来更新平均角速度。`acc` 容易让人代入角加速度。 [赋值和累积](../src/frontend/imu/imu_processor.cc#L125) |
+| `Feature` 构造参数 `_point`、`_patch` | `landmark`、`owned_patch` | 两个都是裸指针，但生命周期相反。特征借用地图点，接管图像块数组并在析构时释放；建立观测的调用处能看到所有权移交。若改用智能指针表达所有权，应单独审查构造和复制语义。 [构造与析构](../include/livo_atlas/frontend/vision/feature.h#L47) · [移交图像块](../src/frontend/vision/vio.cc#L896) |
+| 两个 `Camera::Project(point)` 的 `point` | 三维入参用 `camera_point`，二维入参用 `normalized_point` | 三维重载先除以深度，二维重载接收归一化平面坐标，输出才是像素。 [接口](../include/livo_atlas/camera/camera.h#L29) · [针孔投影](../src/camera/pinhole_camera.cc#L29) |
+| `LivoNode::PublishResult(..., elapsed, ...)` | `frontend_seconds` | 计时从进入到离开 `frontend_.Process()`，着色、写盘和 ROS 发布都发生在它之后。 [计时与回调](../src/core/livo_system.cc#L563) · [节点接口](../include/livo_atlas/app/livo_node.h#L68) |
+| `SensorQueueStats::combined_peak` | `sampled_combined_peak` | 采样时取“分发队列待处理数＋系统缓冲数”的最大值。它描述采到的峰值，IMU 还计入传播缓冲区。 [采样](../src/sensor/sensor_dispatcher.cc#L137) · [输入口径](../src/core/livo_system.cc#L182) |
+| `TransportCounters::lost` | `observed_message_losses` | ROS1 累加同一发布连接上向前跳过的序号，ROS2 累加中间件报告的事件。监测能力取决于接入端，零表示没有观测到丢失。 [Noetic](../src/ros1/livo_node.cc#L39) · [Humble](../src/ros2/livo_node.cc#L44) |
+| `OnlineGaussianMapper::acknowledged_map_` | `acknowledged_map_sequence_` | 这是序号。`kMapWritten` 后先保留待确认快照，只有 `kMapCommitted` 回复到达才推进这个值。 [两种回复](../src/gaussian/submap_scheduler.cc#L464) |
+| `OnlineGaussianStats::effective_training` | `effective_training_jobs` | 一次符合深度监督、有效梯度和参数更新等条件的训练任务只加一。 [计数位置](../src/gaussian/submap_scheduler.cc#L386) |
+| `Publish(path, replace, write)`、`Task::OnDependenyCompleted()` | `WriteRecordAtomically(path, replace_existing, write_record)`、`OnDependencyCompleted()` | 前者在同目录写临时 YAML 再重命名为正式记录。后者是线程池内部拼写错误，改拼写即可。 [归档写入](../src/io/loop_closure_store.cc#L37) · [依赖完成通知](../src/common/task.cc#L95) |
+
+### 需要单独决定的数据表示
+
+- **同一个命令字段传了三种序号。** `OnlineGaussianMapper::Command::state_sequence` 在清理资产时取已确认的地图序号，在保存评测时取评测序号，在保存状态时取映射器状态序号。建议让相应命令分别携带 `map_sequence`、`evaluation_sequence`、`status_sequence`。这是对命令数据的调整，要逐条核对生产、传输和应答，尤其是清理请求现有的 `map_sequence` 协议键。 [三处赋值](../src/gaussian/submap_scheduler.cc#L182) · [清理请求](../src/gaussian/submap_commands.cc#L304) · [评测应答](../src/gaussian/evaluation_scheduler.cc#L107)
+- **PCL 存储字段有特定协议。** Livox 的纳秒偏移换算为毫秒后存入 `Point::curvature`；同步器切分点云时还会调整时间原点。建议算法读写处用 `PointTimeOffsetMs` / `SetPointTimeOffsetMs` 标识含义，保留 PCL 点类型的存储布局与时间换算。 [写入](../src/sensor/lidar_preprocessor.cc#L103) · [切分与重定位](../src/sensor/synchronizer.cc#L107)
+
+### 采用和验证的顺序
+
+Cartographer 的 `last_dispatched_time_` 和 `num_finished_nodes_` 都指出了事件发生在哪一步；在只有一种回调含义的队列中，类型名 `Callback` 已经足够。对应到本工程，变换标明方向，原始数值在单位易混时标明单位，跨线程标志写清“什么已发生”，计数器写清“每次加一代表什么”。类型或紧邻的公式能说明含义时，`fx`、`fy`、像素 `u/v` 和局部雅可比 `J` 可以保留。类数据成员、结构体字段和局部变量沿用项目现有 Google C++ 约定。[Cartographer 有序队列](https://github.com/cartographer-project/cartographer/blob/master/cartographer/sensor/internal/ordered_multi_queue.h) · [Cartographer 异步约束构建](https://github.com/cartographer-project/cartographer/blob/master/cartographer/mapping/internal/constraints/constraint_builder_3d.h) · [Google C++ 变量命名](https://google.github.io/styleguide/cppguide.html#Variable_Names)
+
+1. **先做不改变接口行为的改名。** 优先整理局部变量、函数参数和私有成员。每次沿一条调用链核对赋值和使用；后端确认状态对应现有的[提交确认测试](../tests/pose_graph/pose_graph_integration_test.cc#L160)。
+2. **再迁移公开 C++ 字段。** 保留已定的 `MapPublisherOptions map_publisher`、`GaussianRenderOptions gaussian_render` 和下列六个类型名。结构体字段、头文件或函数名迁移时同步更新 SDK 调用方，逐项核对 YAML 键、ROS 消息、归档字段及日志解析器。[外参及前端测试](../tests/frontend/frontend_test.cc) · [外部 SDK 消费者](../tests/installed_admission_consumer/main.cc)
+3. **把数据表示改动单独验证。** 对高斯命令覆盖三种序号各自的请求及应答，对点内时间覆盖不同驱动和跨图像切分；实际改动后再用 Retail 和 CBD 已有数据比对输入计数、关键帧和位姿版本。[高斯测试](../tests/gaussian) · [同步测试](../tests/frontend/synchronizer_test.cc)
+
+## 历史迁移记录
+
+下面的名称和验证对应当时的整理阶段。[历史验证](p4-naming-validation.md)
+
+### 已实施的整理方向
 
 | 旧名称或位置 | 当前名称或位置 | 职责 |
 |---|---|---|
@@ -22,7 +71,7 @@
 构建目标同步迁移：`livo_atlas::core` 现在是承载完整LivoSystem的物理库，
 显式依赖前端、同步、预处理、着色与I/O；common只承载共享定义，没有单独物理库。
 
-## 用户明确保留的名称
+### 用户明确保留的名称
 
 以下六个类型保留原有名称、拼写和大小写，此约束优先于通用命名建议：
 
@@ -36,7 +85,7 @@
 整理文件归属、命名空间和兼容头时仍保留这些类型名。职责通过目录和注释说明，
 例如SubSparseMap仍表示当前视觉跟踪使用的数据，不因此将其定义为后端持久子地图。
 
-## 其他已实施的组件和数据类型
+### 其他已实施的组件和数据类型
 
 | 旧名称 | 当前名称 | 根据实际职责判断的原因 |
 |---|---|---|
@@ -56,7 +105,7 @@
 `State` 已命名为 `FilterState`，表示包含逆曝光、偏置和重力的19维前端滤波状态；
 字段、状态顺序和运算语义保留。
 
-## 配置、文件和成员保持对应
+### 配置、文件和成员保持对应
 
 | 旧名称 | 当前名称或位置 |
 |---|---|
@@ -79,7 +128,7 @@ ROS1根测试目录中的节点/转换测试移入 `tests/ros1/`，与ROS2的对
 `LivoConfig` 的命名表示完整应用配置；`SystemOptions` 等Options表示具体组件的构造选项。
 ROS参数键、话题、消息字段、坐标系及现有运行入口属于外部运行接口，单独于C++名称迁移管理。
 
-## 需要明确职责后再处理的内容
+### 需要明确职责后再处理的内容
 
 `VoxelMapManager` 同时持有体素地图、建立点面对应、执行LiDAR状态估计和维护滑动地图。
 直接改成VoxelMap会把估计职责藏起来。先保留完整职责说明；需要拆分时再明确
@@ -98,7 +147,7 @@ LiDAR更新组件与局部体素地图的边界，避免本轮命名整理演变
 `c2f` 对应 `PixelToBearing`，`f2w` 对应 `CameraToWorld`，`pos` 对应 `CameraPositionInWorld`。
 保留矩阵方向与运算正文，避免后续后端、COLMAP或3DGS接入时混用像素与三维坐标。
 
-## 命名之外已核对的约定
+### 命名之外已核对的约定
 
 - 原全局算法类型已迁入 `livo_atlas`，ROS类型继续使用ros1/ros2子命名空间。
 - 公开头已移除全局 `using namespace`，以实际依赖的规范头和限定名称替代兼容大头文件。

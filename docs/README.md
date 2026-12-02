@@ -7,7 +7,7 @@
 3. [P1-02 执行计划](superpowers/plans/2026-10-18-p1-02-calibration.md)：普通标定类型、ROS1 参数入口、相机接线及验收步骤。
 4. [P1-03 执行计划](superpowers/plans/2026-10-18-p1-03-measurements.md)：内部测量、ROS1 解码、IMU 值输入与回归步骤。
 5. [ROS1 基线复现](validation.md)：在另一台 Noetic 电脑上创建独立构建副本、回放 bag、保存证据。
-6. [C++ 编码约定](cpp-style.md)：Google 风格、依赖管理和控制实现规模的约束。
+6. [C++ 编码约定](cpp-style.md)与[框架命名审查](naming-audit.md)涵盖 Google 风格、数据所有权、坐标与单位、异步状态和统计字段。
 7. [P0 实测记录](p0-baseline.md)：原版问题、构建修复、已运行的检查及数值差异。
 8. [P1-01 实测记录](p1-01-validation.md)：独立核心、状态兼容与配对 bag 数值证据。
 9. [P1-02 实测与复现](p1-02-validation.md)：标定边界、真实启动检查、相机所有权及完整 bag 配对结果。
