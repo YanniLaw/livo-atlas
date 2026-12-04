@@ -171,6 +171,40 @@ TEST(FrontendTest, InitialImuReturnsPredictionWithoutMapping) {
   EXPECT_DOUBLE_EQ(frontend.imu_mean_acceleration_norm(), 0);
 }
 
+TEST(FrontendTest, AdvancesItsEstimateTimeAfterImuInitialization) {
+  auto options = MakeOptions();
+  options.imu.enabled = true;
+  options.imu.initialization_samples = 1;
+  Frontend frontend(options);
+  EXPECT_DOUBLE_EQ(frontend.estimate_time(), -1.0);
+
+  const auto first =
+      MakeScan(100.0, UpdateKind::kLidarInertial).ToUpdate(/*use_imu=*/true);
+  const auto initialized = frontend.Process(first);
+  EXPECT_TRUE(initialized.imu_initialized);
+  EXPECT_FALSE(initialized.updated);
+  EXPECT_DOUBLE_EQ(initialized.timestamp, 100.0);
+  EXPECT_DOUBLE_EQ(frontend.estimate_time(), 100.0);
+
+  auto next =
+      MakeScan(100.125, UpdateKind::kLidarInertial).ToUpdate(/*use_imu=*/true);
+  next.reference_time = frontend.estimate_time();
+  const auto lidar = frontend.Process(next);
+  ASSERT_TRUE(lidar.updated);
+  EXPECT_DOUBLE_EQ(frontend.estimate_time(), 100.25);
+  EXPECT_DOUBLE_EQ(lidar.timestamp, 100.25);
+
+  SynchronizedUpdate image;
+  image.kind = UpdateKind::kVisual;
+  image.timestamp = image.reference_time = frontend.estimate_time();
+  image.image = cv::Mat(512, 512, CV_8UC3, cv::Scalar(41, 53, 67));
+  const auto visual = frontend.Process(image);
+  ASSERT_TRUE(visual.updated);
+  EXPECT_EQ(image.image.type(), CV_8UC3);
+  EXPECT_EQ(image.image.at<cv::Vec3b>(0, 0), cv::Vec3b(41, 53, 67));
+  EXPECT_DOUBLE_EQ(frontend.estimate_time(), 100.25);
+}
+
 TEST(ImuProcessorTest, InitializesBothBiasNoiseCoefficientsToFrontendDefaults) {
   const ImuProcessor processor;
   EXPECT_TRUE(processor.cov_bias_gyr.isConstant(0.0001));

@@ -192,7 +192,6 @@ class LivoSystem {
   LidarPreprocessor preprocess_;
   SensorBuffers buffers_;
   SensorSynchronizer synchronizer_;
-  SynchronizedMeasurements measurements_;
   Frontend frontend_;
   CloudColorizer colorizer_;
   KeyframeSelector keyframe_selector_;

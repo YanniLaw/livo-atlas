@@ -98,27 +98,49 @@ Frontend::~Frontend() {
   map_->voxel_map_.clear();
 }
 
+FrontendResult Frontend::Process(const SynchronizedUpdate& update) {
+  // VIO can replace the image header when resizing or converting to grayscale.
+  cv::Mat image = update.image;
+  return ProcessUpdate(update, image);
+}
+
 FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
   assert(measurements != nullptr);
-  FrontendResult result;
-  result.kind = measurements->update_kind;
-  if (measurements->updates.empty() || result.kind == UpdateKind::kWaiting) {
+  if (measurements->updates.empty() ||
+      measurements->update_kind == UpdateKind::kWaiting) {
+    FrontendResult result;
+    result.kind = measurements->update_kind;
     return result;
   }
+  if (options_.imu.enabled && !imu_->imu_need_init &&
+      measurements->update_kind == UpdateKind::kLidarInertial) {
+    measurements->scan_cursor = 0;
+  }
+  const auto update = measurements->ToUpdate(options_.imu.enabled);
+  const auto result = ProcessUpdate(update, measurements->updates.back().image);
+  measurements->last_lidar_update_time = result.timestamp;
+  return result;
+}
+
+FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
+                                       cv::Mat& image) {
+  FrontendResult result;
+  result.kind = update.kind;
+  if (result.kind == UpdateKind::kWaiting) return result;
   if (!started_) {
-    first_lidar_time_ = measurements->last_lidar_update_time;
+    first_lidar_time_ = update.reference_time;
     imu_->first_lidar_time = first_lidar_time_;
     started_ = true;
     result.first_frame = true;
   }
-  imu_->Process(*measurements, state_, undistorted_);
+  estimate_time_ = imu_->Process(update, state_, undistorted_);
   result.imu_initialized = options_.imu.enabled && !imu_->imu_need_init;
   result.imu_diagnostics = imu_->diagnostics_;
   if (options_.align_gravity) AlignGravity();
   propagated_ = state_;
   map_->state_ = state_;
   map_->feats_undistort_ = undistorted_;
-  result.timestamp = measurements->last_lidar_update_time;
+  result.timestamp = estimate_time_;
   result.relative_time = result.timestamp - first_lidar_time_;
   result.prediction = state_;
   result.undistorted_cloud = undistorted_;
@@ -130,7 +152,7 @@ FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
       if (result.updated) cloud_timestamp_ = result.timestamp;
       break;
     case UpdateKind::kVisual:
-      result.updated = ProcessVisual(*measurements, result.relative_time);
+      result.updated = ProcessVisual(image, result.relative_time);
       break;
     default:
       break;
@@ -139,7 +161,7 @@ FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
   if (result.updated) {
     result.cloud_timestamp = cloud_timestamp_;
     if (result.kind == UpdateKind::kVisual) {
-      result.image_timestamp = measurements->updates.back().visual_update_time;
+      result.image_timestamp = update.timestamp;
     }
     result.world_cloud = world_;
     CaptureOutput(&result);
@@ -261,15 +283,15 @@ bool Frontend::ProcessLidar() {
   return true;
 }
 
-bool Frontend::ProcessVisual(SynchronizedMeasurements& measurements,
-                             double relative_time) {
+bool Frontend::ProcessVisual(cv::Mat& image, double relative_time) {
   if (world_->empty()) return false;
   visual_->plot_flag = std::fabs(relative_time - options_.visual.plot_time) <
                        (options_.visual.plot_frame_count / 2 * 0.1);
-  visual_->ProcessFrame(measurements.updates.back().image, points_,
-                        map_->voxel_map_, relative_time);
+  visual_->ProcessFrame(image, points_, map_->voxel_map_, relative_time);
   return true;
 }
+
+double Frontend::estimate_time() const { return estimate_time_; }
 
 const FilterState& Frontend::state() const { return state_; }
 

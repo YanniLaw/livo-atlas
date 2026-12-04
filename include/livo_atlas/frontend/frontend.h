@@ -28,24 +28,27 @@ class Frontend {
   Frontend(const Frontend&) = delete;
   Frontend& operator=(const Frontend&) = delete;
 
-  // One executor calls this once after each successful synchronization.
-  // measurements must be non-null; the IMU advances its last update time.
+  // Called by one executor for each ready update.
+  FrontendResult Process(const SynchronizedUpdate& update);
+  // Compatibility for standalone callers that share a synchronization buffer.
   FrontendResult Process(SynchronizedMeasurements* measurements);
+  double estimate_time() const;
   const FilterState& state() const;
   bool imu_needs_initialization() const;
   // Returns zero when IMU is disabled or initialization has not completed.
   double imu_mean_acceleration_norm() const;
 
  private:
+  FrontendResult ProcessUpdate(const SynchronizedUpdate& update, cv::Mat& image);
   void CaptureOutput(FrontendResult* result);
   void AlignGravity();
   void TransformLidarCloudToWorld(const PointCloud::Ptr& lidar_cloud,
                                   PointCloud* world_cloud);
   bool ProcessLidar();
-  bool ProcessVisual(SynchronizedMeasurements& measurements,
-                     double relative_time);
+  bool ProcessVisual(cv::Mat& image, double relative_time);
 
   FrontendOptions options_;
+  double estimate_time_ = -1.0;
   double cloud_timestamp_ = 0;
   FilterState state_;
   FilterState propagated_;

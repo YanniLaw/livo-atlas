@@ -14,6 +14,7 @@ which is included as part of this source code package.
 
 #include <algorithm>
 #include <cassert>
+#include <deque>
 #include <ostream>
 
 #include "livo_atlas/frontend/frontend_options.h"
@@ -112,41 +113,32 @@ void ImuProcessor::SetInitializationSampleCount(int sample_count) {
   initialization_sample_limit_ = sample_count;
 }
 
-void ImuProcessor::InitializeImu(const UpdateMeasurements &meas,
-                                 FilterState &state_inout, int &N) {
+void ImuProcessor::InitializeImu(const std::vector<Imu>& samples,
+                                FilterState& state_inout, int& sample_count) {
   /** 1. initializing the gravity, gyro bias, acc and gyro covariance
    ** 2. normalize the acceleration measurenments to unit gravity **/
   Vector3d cur_acc, cur_gyr;
 
   if (is_first_frame_) {
     Reset();
-    N = 1;
+    sample_count = 1;
     is_first_frame_ = false;
-    const auto &imu_acc = meas.imu.front().linear_acceleration;
-    const auto &angular_velocity = meas.imu.front().angular_velocity;
+    const auto &imu_acc = samples.front().linear_acceleration;
+    const auto &angular_velocity = samples.front().angular_velocity;
     mean_acceleration_ << imu_acc.x(), imu_acc.y(), imu_acc.z();
     mean_angular_velocity_ << angular_velocity.x(), angular_velocity.y(),
         angular_velocity.z();
-    // first_lidar_time = meas.lidar_frame_beg_time;
   }
 
-  for (const auto &imu : meas.imu) {
+  for (const auto &imu : samples) {
     const auto &imu_acc = imu.linear_acceleration;
     const auto &angular_velocity = imu.angular_velocity;
     cur_acc << imu_acc.x(), imu_acc.y(), imu_acc.z();
     cur_gyr << angular_velocity.x(), angular_velocity.y(), angular_velocity.z();
 
-    mean_acceleration_ += (cur_acc - mean_acceleration_) / N;
-    mean_angular_velocity_ += (cur_gyr - mean_angular_velocity_) / N;
-
-    // cov_acc = cov_acc * (N - 1.0) / N + (cur_acc -
-    // mean_acceleration_).cwiseProduct(cur_acc - mean_acceleration_) *
-    // (N - 1.0) / (N * N);
-    // cov_gyr = cov_gyr * (N - 1.0) / N +
-    // (cur_gyr - mean_angular_velocity_).cwiseProduct(
-    //     cur_gyr - mean_angular_velocity_) * (N - 1.0) / (N * N);
-
-    N++;
+    mean_acceleration_ += (cur_acc - mean_acceleration_) / sample_count;
+    mean_angular_velocity_ += (cur_gyr - mean_angular_velocity_) / sample_count;
+    ++sample_count;
   }
   IMU_mean_acc_norm = mean_acceleration_.norm();
   state_inout.gravity = -mean_acceleration_ / mean_acceleration_.norm() *
@@ -155,19 +147,18 @@ void ImuProcessor::InitializeImu(const UpdateMeasurements &meas,
       Eye3d;  // Exp(mean_acceleration_.cross(V3D(0, 0, -1 / scale_gravity)));
   state_inout.bias_g = Zero3d;  // mean_angular_velocity_;
 
-  last_imu_ = meas.imu.back();
+  last_imu_ = samples.back();
 }
 
-void ImuProcessor::PredictWithoutImu(SynchronizedMeasurements &meas,
-                                     FilterState &state_inout,
-                                     PointCloud &pcl_out) {
-  pcl_out = *(meas.lidar_cloud);
+double ImuProcessor::PredictWithoutImu(const SynchronizedUpdate& update,
+                                      FilterState& state_inout,
+                                      PointCloud& pcl_out) {
+  pcl_out = *update.cloud;
   /*** sort point clouds by offset time ***/
-  const double &pcl_beg_time = meas.scan_start_time;
+  const double pcl_beg_time = update.scan_start_time;
   std::sort(pcl_out.points.begin(), pcl_out.points.end(), TimeLess);
-  const double &pcl_end_time =
+  const double pcl_end_time =
       pcl_beg_time + PointTimeOffsetMs(pcl_out.points.back()) / 1000.0;
-  meas.last_lidar_update_time = pcl_end_time;
   const double &pcl_end_offset_time =
       PointTimeOffsetMs(pcl_out.points.back()) / 1000.0;
 
@@ -233,40 +224,30 @@ void ImuProcessor::PredictWithoutImu(SynchronizedMeasurements &meas,
       it_pcl->z = P_compensate(2);
     }
   }
+  return pcl_end_time;
 }
 
-void ImuProcessor::UndistortCloud(SynchronizedMeasurements &lidar_meas,
-                                  FilterState &state_inout,
-                                  PointCloud &pcl_out) {
+double ImuProcessor::PropagateAndUndistort(const SynchronizedUpdate& update,
+                                         FilterState& state_inout,
+                                         PointCloud& pcl_out) {
   pcl_out.clear();
   /*** add the imu of the last frame-tail to the of current frame-head ***/
-  UpdateMeasurements &meas = lidar_meas.updates.back();
-  auto v_imu = meas.imu;
+  std::deque<Imu> v_imu(update.imu.begin(), update.imu.end());
   v_imu.push_front(last_imu_);
   const double &imu_beg_time = v_imu.front().timestamp;
   const double &imu_end_time = v_imu.back().timestamp;
   const double prop_beg_time = last_propagation_end_time_;
 
-  const double prop_end_time =
-      lidar_meas.update_kind == UpdateKind::kLidarInertial
-          ? meas.lidar_update_time
-          : meas.visual_update_time;
+  const double prop_end_time = update.timestamp;
 
-  if (lidar_meas.update_kind == UpdateKind::kLidarInertial) {
-    cloud_to_undistort_.resize(lidar_meas.current_cloud->points.size());
-    cloud_to_undistort_ = *(lidar_meas.current_cloud);
-    lidar_meas.scan_cursor = 0;
+  if (update.kind == UpdateKind::kLidarInertial) {
+    cloud_to_undistort_.resize(update.cloud->points.size());
+    cloud_to_undistort_ = *update.cloud;
     imu_poses_.push_back(
         MakePose6D(0.0, last_world_acceleration_, last_angular_velocity_,
                    state_inout.vel_end, state_inout.pos_end,
                    state_inout.rot_end));
   }
-
-  // sort(pcl_out.points.begin(), pcl_out.points.end(), TimeLess);
-  // lidar_meas.debug_show();
-  // "<<prop_end_time<<", " \
-  //          <<meas.imu.size()<<" imu msgs from "<<imu_beg_time<<" to
-  //          "<<imu_end_time<<endl;
 
   /*** Initialize IMU pose ***/
   // imu_poses_.clear();
@@ -290,7 +271,8 @@ void ImuProcessor::UndistortCloud(SynchronizedMeasurements &lidar_meas,
   }
   // state_inout.cov(6, 6) = 0.01;
 
-  switch (lidar_meas.update_kind) {
+  double estimate_time = update.reference_time;
+  switch (update.kind) {
     case UpdateKind::kLidarInertial:
     case UpdateKind::kVisual:
       dt = 0;
@@ -401,7 +383,7 @@ void ImuProcessor::UndistortCloud(SynchronizedMeasurements &lidar_meas,
 
       // unbiased_gyr = V3D(imu_poses_.back().gyr[0], imu_poses_.back().gyr[1],
       // imu_poses_.back().gyr[2]);
-      lidar_meas.last_lidar_update_time = prop_end_time;
+      estimate_time = prop_end_time;
       // dt = prop_end_time - imu_end_time;
       break;
   }
@@ -446,13 +428,11 @@ void ImuProcessor::UndistortCloud(SynchronizedMeasurements &lidar_meas,
 
   //   for (auto it = imu_poses_.begin(); it != imu_poses_.end(); ++it) {
   //   }
-  //          <<"lidar_meas.size:
-  //          "<<lidar_meas.lidar_cloud->points.size()<<endl;
-  if (cloud_to_undistort_.points.size() < 1) return;
+  if (cloud_to_undistort_.empty()) return estimate_time;
 
   /*** undistort each lidar point (backward propagation), ONLY working for LIO
    * update ***/
-  if (lidar_meas.update_kind == UpdateKind::kLidarInertial) {
+  if (update.kind == UpdateKind::kLidarInertial) {
     auto it_pcl = cloud_to_undistort_.points.end() - 1;
     Matrix3d extR_Ri(imu_from_lidar_rotation_.transpose() *
                      state_inout.rot_end.transpose());
@@ -505,45 +485,46 @@ void ImuProcessor::UndistortCloud(SynchronizedMeasurements &lidar_meas,
     cloud_to_undistort_.clear();
     imu_poses_.clear();
   }
+  return estimate_time;
+}
+
+double ImuProcessor::Process(const SynchronizedUpdate& update,
+                             FilterState& state,
+                             PointCloud::Ptr undistorted_cloud) {
+  diagnostics_.clear();
+  if (!imu_enabled_) {
+    return PredictWithoutImu(update, state, *undistorted_cloud);
+  }
+  if (imu_need_init) {
+    if (!update.imu.empty()) {
+      InitializeImu(update.imu, state, initialization_sample_count_);
+      imu_need_init =
+          initialization_sample_count_ <= initialization_sample_limit_;
+    }
+    return update.reference_time;
+  }
+  return PropagateAndUndistort(update, state, *undistorted_cloud);
 }
 
 void ImuProcessor::Process(SynchronizedMeasurements& measurements,
                            FilterState& state,
                            PointCloud::Ptr undistorted_cloud) {
-  diagnostics_.clear();
   assert(measurements.lidar_cloud != nullptr);
-  if (!imu_enabled_) {
-    PredictWithoutImu(measurements, state, *undistorted_cloud);
-    return;
+  if (imu_enabled_ && !imu_need_init &&
+      measurements.update_kind == UpdateKind::kLidarInertial) {
+    measurements.scan_cursor = 0;
   }
+  measurements.last_lidar_update_time =
+      Process(measurements.ToUpdate(imu_enabled_), state, undistorted_cloud);
+}
 
-  UpdateMeasurements meas = measurements.updates.back();
-
-  if (imu_need_init) {
-    double pcl_end_time = measurements.update_kind == UpdateKind::kLidarInertial
-                              ? meas.lidar_update_time
-                              : meas.visual_update_time;
-    // measurements.last_lio_update_time = pcl_end_time;
-
-    if (meas.imu.empty()) {
-      return;
-    };
-    /// The very first lidar frame
-    InitializeImu(meas, state, initialization_sample_count_);
-
-    imu_need_init = true;
-
-    last_imu_ = meas.imu.back();
-
-    if (initialization_sample_count_ > initialization_sample_limit_) {
-      // cov_acc *= pow(G_m_s2 / mean_acceleration_.norm(), 2);
-      imu_need_init = false;
-    }
-
-    return;
+void ImuProcessor::UndistortCloud(SynchronizedMeasurements& measurements,
+                                  FilterState& state, PointCloud& cloud) {
+  if (measurements.update_kind == UpdateKind::kLidarInertial) {
+    measurements.scan_cursor = 0;
   }
-
-  UndistortCloud(measurements, state, *undistorted_cloud);
+  measurements.last_lidar_update_time = PropagateAndUndistort(
+      measurements.ToUpdate(/*use_imu=*/true), state, cloud);
 }
 
 }  // namespace livo_atlas

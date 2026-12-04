@@ -559,12 +559,14 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
   CheckInputOpen();
   const bool stage_timing = options_.stage_timing;
   TicToc update_timer(stage_timing);
-  const auto status = synchronizer_.TrySynchronize(&buffers_, &measurements_);
+  SynchronizedUpdate update;
+  const auto status =
+      synchronizer_.TrySynchronize(&buffers_, frontend_.estimate_time(), &update);
   if (status != SyncStatus::kReady) return status;
   const double synchronization_seconds = update_timer.Toc() / 1000.0;
 
   TicToc estimator_timer;
-  const auto result = frontend_.Process(&measurements_);
+  const auto result = frontend_.Process(update);
   const double frontend_seconds = estimator_timer.Toc() / 1000.0;
   if (result.updated && options_.propagate_imu) {
     latest_estimate_ = result.estimate;

@@ -272,3 +272,9 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 异步导出的 `product_export.yml` 在启动时标记为 `running`，正常排空后标记为 `complete`。预算吃满时已接收的任务会继续写完，导出标记为 `incomplete`。产品写盘失败时停止产品写入，状态记录首个失败原因和任务统计。估计日志、轨迹及位姿图归档可继续完成。
 
 [异步导出实施与验证记录](superpowers/plans/2026-12-03-async-product-export.md)
+
+## 同步器与前端边界
+
+`SensorSynchronizer` 持有 LiDAR 启动时间锚、待交付 VIO 阶段和跨图像保留的点云。等待时，待处理图像继续计入输入队列预算。一次同步交付一份 `SynchronizedUpdate`，`Frontend` 处理后通过 `estimate_time()` 提供实际推进到的时间。C++ 调用方可继续使用 `SynchronizedMeasurements` 入口。
+
+[时序规则、实施计划与验证](superpowers/plans/2026-12-05-synchronizer-frontend-boundary.md)

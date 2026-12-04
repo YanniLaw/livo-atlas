@@ -336,5 +336,81 @@ TEST_F(SynchronizerTest, LidarOnlyAcceptsSinglePoint) {
   EXPECT_EQ(output_.lidar_cloud->size(), 1);
 }
 
+TEST_F(SynchronizerTest, LioKeepsTheOutputWhileWaitingForImuCoverage) {
+  SensorSynchronizer synchronizer(FrontendMode::kLidarInertial);
+  buffers_.point_clouds.push_back(MakeCloud(100.0, {0, 125}));
+  const auto cloud = buffers_.point_clouds.front().cloud;
+  AddImu(99.875);
+  AddImu(100.125);
+  buffers_.latest_imu_time = std::nextafter(100.125, 0.0);
+  SynchronizedUpdate update;
+  update.timestamp = 19.0;
+  EXPECT_EQ(synchronizer.TrySynchronize(&buffers_, -1.0, &update),
+            SyncStatus::kWaiting);
+  EXPECT_DOUBLE_EQ(update.timestamp, 19.0);
+  EXPECT_EQ(buffers_.imu.size(), 2u);
+
+  buffers_.latest_imu_time = 100.125;
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, -1.0, &update),
+            SyncStatus::kReady);
+  EXPECT_EQ(update.kind, UpdateKind::kLidarInertial);
+  EXPECT_EQ(update.cloud, cloud);
+  EXPECT_DOUBLE_EQ(update.reference_time, 100.0);
+  EXPECT_DOUBLE_EQ(update.timestamp, 100.125);
+  ASSERT_EQ(update.imu.size(), 2u);
+  EXPECT_DOUBLE_EQ(update.imu.back().timestamp, 100.125);
+}
+
+TEST_F(SynchronizerTest, LidarOnlyKeepsNegativeEstimateTimeAfterStartup) {
+  SensorSynchronizer synchronizer(FrontendMode::kLidarOnly);
+  buffers_.point_clouds.push_back(MakeCloud(-3.0, {0, 125}));
+  SynchronizedUpdate update;
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, -1.0, &update),
+            SyncStatus::kReady);
+
+  buffers_.point_clouds.push_back(MakeCloud(-2.75, {0, 125}));
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, -2.875, &update),
+            SyncStatus::kReady);
+  EXPECT_DOUBLE_EQ(update.reference_time, -2.875);
+}
+
+TEST_F(SynchronizerTest, RetainedLivoUpdateSurvivesTheNextCut) {
+  SensorSynchronizer synchronizer;
+  AddLivoInputs();
+  SynchronizedUpdate update;
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, -1.0, &update),
+            SyncStatus::kReady);
+  const auto first = update;
+  ASSERT_EQ(first.kind, UpdateKind::kLidarInertial);
+  ASSERT_EQ(first.cloud->size(), 1u);
+  EXPECT_DOUBLE_EQ(first.reference_time, 100.0);
+  EXPECT_DOUBLE_EQ(first.timestamp, 100.125);
+  EXPECT_EQ(buffers_.images.size(), 1u);
+  EXPECT_EQ(synchronizer.TrySynchronize(&buffers_, 100.125, &update),
+            SyncStatus::kWaiting);
+
+  buffers_.point_clouds.push_back(MakeCloud(100.25, {0, 125}));
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, 100.125, &update),
+            SyncStatus::kReady);
+  EXPECT_EQ(update.kind, UpdateKind::kVisual);
+  EXPECT_EQ(update.image.at<cv::Vec3b>(0, 0), cv::Vec3b(7, 8, 9));
+  EXPECT_FALSE(update.cloud);
+  EXPECT_TRUE(update.imu.empty());
+  const auto visual = update;
+
+  AddImage(100.25);
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, 100.125, &update),
+            SyncStatus::kReady);
+  EXPECT_EQ(update.kind, UpdateKind::kLidarInertial);
+  EXPECT_DOUBLE_EQ(update.reference_time, 100.125);
+  EXPECT_DOUBLE_EQ(update.timestamp, 100.25);
+  ASSERT_EQ(update.cloud->size(), 2u);
+  EXPECT_FLOAT_EQ(update.cloud->front().x, 3);
+  EXPECT_FLOAT_EQ(PointTimeOffsetMs(update.cloud->back()), 125);
+  ASSERT_EQ(first.cloud->size(), 1u);
+  EXPECT_FLOAT_EQ(first.cloud->front().x, 2);
+  EXPECT_EQ(visual.image.at<cv::Vec3b>(0, 0), cv::Vec3b(7, 8, 9));
+}
+
 }  // namespace
 }  // namespace livo_atlas

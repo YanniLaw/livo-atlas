@@ -48,6 +48,9 @@ class ImuProcessor {
   void DisableGravityEstimation();
   void DisableBiasEstimation();
   void DisableExposureEstimation();
+  // Returns the estimate time reached by this update.
+  double Process(const SynchronizedUpdate& update, FilterState& state,
+                 PointCloud::Ptr undistorted_cloud);
   void Process(SynchronizedMeasurements& measurements, FilterState& state,
                PointCloud::Ptr undistorted_cloud);
   void UndistortCloud(SynchronizedMeasurements &lidar_meas,
@@ -70,10 +73,12 @@ class ImuProcessor {
   int lidar_type = kLivox;
 
  private:
-  void InitializeImu(const UpdateMeasurements &meas, FilterState &state,
-                     int &N);
-  void PredictWithoutImu(SynchronizedMeasurements &meas,
-                         FilterState &state_inout, PointCloud &pcl_out);
+  void InitializeImu(const std::vector<Imu>& samples, FilterState& state,
+                     int& sample_count);
+  double PredictWithoutImu(const SynchronizedUpdate& update, FilterState& state,
+                           PointCloud& cloud);
+  double PropagateAndUndistort(const SynchronizedUpdate& update,
+                              FilterState& state, PointCloud& cloud);
   PointCloud cloud_to_undistort_;
   livo_atlas::Imu last_imu_;
   PointCloud::Ptr undistorted_cloud_;
