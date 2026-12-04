@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "livo_atlas/common/filter_state.h"
+#include "livo_atlas/frontend/diagnostics.h"
 #include "livo_atlas/frontend/frontend_options.h"
 #include "livo_atlas/frontend/frontend_result.h"
 #include "livo_atlas/frontend/synchronized_measurements.h"
@@ -30,6 +31,8 @@ class Frontend {
 
   // Called by one executor for each ready update.
   FrontendResult Process(const SynchronizedUpdate& update);
+  // A non-null timing records phases of a successful LiDAR update.
+  FrontendResult Process(const SynchronizedUpdate& update, LioTiming* timing);
   // Compatibility for standalone callers that share a synchronization buffer.
   FrontendResult Process(SynchronizedMeasurements* measurements);
   double estimate_time() const;
@@ -39,12 +42,13 @@ class Frontend {
   double imu_mean_acceleration_norm() const;
 
  private:
-  FrontendResult ProcessUpdate(const SynchronizedUpdate& update, cv::Mat& image);
+  FrontendResult ProcessUpdate(const SynchronizedUpdate& update, cv::Mat& image,
+                               LioTiming* timing);
   void CaptureOutput(FrontendResult* result);
   void AlignGravity();
   void TransformLidarCloudToWorld(const PointCloud::Ptr& lidar_cloud,
                                   PointCloud* world_cloud);
-  bool ProcessLidar();
+  bool ProcessLidar(LioTiming* timing);
   bool ProcessVisual(cv::Mat& image, double relative_time);
 
   FrontendOptions options_;

@@ -25,6 +25,7 @@ which is included as part of this source code package.
 
 #include "livo_atlas/camera/camera_factory.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/tic_toc.h"
 #include "livo_atlas/frontend/imu/imu_processor.h"
 #include "livo_atlas/frontend/vision/vio.h"
 
@@ -99,9 +100,15 @@ Frontend::~Frontend() {
 }
 
 FrontendResult Frontend::Process(const SynchronizedUpdate& update) {
+  return Process(update, nullptr);
+}
+
+FrontendResult Frontend::Process(const SynchronizedUpdate& update,
+                                 LioTiming* timing) {
+  if (timing) *timing = {};
   // VIO can replace the image header when resizing or converting to grayscale.
   cv::Mat image = update.image;
-  return ProcessUpdate(update, image);
+  return ProcessUpdate(update, image, timing);
 }
 
 FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
@@ -117,13 +124,14 @@ FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
     measurements->scan_cursor = 0;
   }
   const auto update = measurements->ToUpdate(options_.imu.enabled);
-  const auto result = ProcessUpdate(update, measurements->updates.back().image);
+  const auto result =
+      ProcessUpdate(update, measurements->updates.back().image, nullptr);
   measurements->last_lidar_update_time = result.timestamp;
   return result;
 }
 
 FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
-                                       cv::Mat& image) {
+                                       cv::Mat& image, LioTiming* timing) {
   FrontendResult result;
   result.kind = update.kind;
   if (result.kind == UpdateKind::kWaiting) return result;
@@ -133,7 +141,9 @@ FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
     started_ = true;
     result.first_frame = true;
   }
+  const TicToc imu_timer(timing && update.kind != UpdateKind::kVisual);
   estimate_time_ = imu_->Process(update, state_, undistorted_);
+  const double imu_seconds = imu_timer.Toc() / 1000.0;
   result.imu_initialized = options_.imu.enabled && !imu_->imu_need_init;
   result.imu_diagnostics = imu_->diagnostics_;
   if (options_.align_gravity) AlignGravity();
@@ -148,8 +158,11 @@ FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
   switch (result.kind) {
     case UpdateKind::kLidarInertial:
     case UpdateKind::kLidarOnly:
-      result.updated = ProcessLidar();
-      if (result.updated) cloud_timestamp_ = result.timestamp;
+      result.updated = ProcessLidar(timing);
+      if (result.updated) {
+        cloud_timestamp_ = result.timestamp;
+        if (timing) timing->imu_deskew_seconds = imu_seconds;
+      }
       break;
     case UpdateKind::kVisual:
       result.updated = ProcessVisual(image, result.relative_time);
@@ -229,8 +242,9 @@ void Frontend::TransformLidarCloudToWorld(const PointCloud::Ptr& lidar_cloud,
   }
 }
 
-bool Frontend::ProcessLidar() {
+bool Frontend::ProcessLidar(LioTiming* timing) {
   if (undistorted_->empty()) return false;
+  TicToc timer(timing != nullptr);
   filter_.setInputCloud(undistorted_);
   filter_.filter(*downsampled_lidar_cloud_);
   map_->feats_down_body_ = downsampled_lidar_cloud_;
@@ -238,13 +252,25 @@ bool Frontend::ProcessLidar() {
                             downsampled_world_cloud_.get());
   map_->feats_down_world_ = downsampled_world_cloud_;
   map_->feats_down_size_ = downsampled_lidar_cloud_->points.size();
+  if (timing) {
+    timing->cloud_preparation_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
   if (!map_initialized_) {
     map_initialized_ = true;
     map_->BuildVoxelMap();
+    if (timing) {
+      timing->map_build_seconds = timer.Toc() / 1000.0;
+      timer.Tic();
+    }
   }
   map_->EstimateState(propagated_);
   state_ = map_->state_;
   points_ = map_->pv_list_;
+  if (timing) {
+    timing->state_estimation_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
 
   PointCloud::Ptr world_lidar(new PointCloud);
   TransformLidarCloudToWorld(downsampled_lidar_cloud_, world_lidar.get());
@@ -263,6 +289,10 @@ bool Frontend::ProcessLidar() {
   map_->UpdateVoxelMap(map_->pv_list_);
   points_ = map_->pv_list_;
   if (map_->config_setting_.map_sliding_en) map_->SlideMap();
+  if (timing) {
+    timing->map_update_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
 
   const PointCloud::Ptr input =
       options_.dense_cloud ? undistorted_ : downsampled_lidar_cloud_;
@@ -280,6 +310,7 @@ bool Frontend::ProcessLidar() {
     transformed.intensity = point.intensity;
   }
   world_ = world;
+  if (timing) timing->cloud_preparation_seconds += timer.Toc() / 1000.0;
   return true;
 }
 

@@ -17,6 +17,7 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/common/tic_toc.h"
 #include "livo_atlas/common/timing.h"
+#include "livo_atlas/frontend/diagnostics.h"
 #include "livo_atlas/frontend/imu/imu_propagation.h"
 #include "livo_atlas/frontend/vision/image_options.h"
 #include "livo_atlas/mapping/geometry_mapper.h"
@@ -101,6 +102,21 @@ bool ExceedsBufferLimit(const std::deque<Sample>& buffer, int max_count,
   return !buffer.empty() &&
          (buffer.size() >= static_cast<std::size_t>(max_count) ||
           !(BufferSpan(buffer, timestamp) <= max_span));
+}
+
+void LogLioTiming(const LioTiming& timing) {
+  const bool first_map = timing.map_build_seconds.has_value();
+  LogStageSeconds(first_map ? "lio_first_imu_deskew" : "lio_imu_deskew",
+                  timing.imu_deskew_seconds);
+  LogStageSeconds(first_map ? "lio_first_cloud_preparation"
+                            : "lio_cloud_preparation",
+                  timing.cloud_preparation_seconds);
+  LogStageSeconds(first_map ? "lio_first_state_estimation"
+                            : "lio_state_estimation",
+                  timing.state_estimation_seconds);
+  LogStageSeconds(first_map ? "lio_first_map_update" : "lio_map_update",
+                  timing.map_update_seconds);
+  if (first_map) LogStageSeconds("lio_map_build", *timing.map_build_seconds);
 }
 
 }  // namespace
@@ -565,8 +581,12 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
   if (status != SyncStatus::kReady) return status;
   const double synchronization_seconds = update_timer.Toc() / 1000.0;
 
+  const bool lidar_update = update.kind == UpdateKind::kLidarOnly ||
+                            update.kind == UpdateKind::kLidarInertial;
+  LioTiming lio_timing;
+  auto* timing = stage_timing && lidar_update ? &lio_timing : nullptr;
   TicToc estimator_timer;
-  const auto result = frontend_.Process(update);
+  const auto result = frontend_.Process(update, timing);
   const double frontend_seconds = estimator_timer.Toc() / 1000.0;
   if (result.updated && options_.propagate_imu) {
     latest_estimate_ = result.estimate;
@@ -598,6 +618,7 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
     LogStageSeconds("cloud_colorization", colorization_seconds);
     LogStageSeconds("frontend_export", export_seconds);
     LogStageSeconds("frontend_update_total", update_seconds);
+    if (result.updated && timing) LogLioTiming(*timing);
   }
   return status;
 }

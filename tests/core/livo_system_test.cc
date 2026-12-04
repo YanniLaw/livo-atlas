@@ -93,6 +93,25 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
                 std::string::npos);
       EXPECT_NE(log.find("livo_atlas timing stage=frontend_process seconds="),
                 std::string::npos);
+      for (const char* stage : {"imu_deskew", "cloud_preparation",
+                                "state_estimation", "map_update"}) {
+        const std::string metric = "livo_atlas timing stage=lio_";
+        const auto initial = metric + "first_" + stage + " seconds=";
+        const auto regular = metric + stage + " seconds=";
+        const auto first_update = log.find(initial);
+        const auto next_update = log.find(regular);
+        ASSERT_NE(first_update, std::string::npos) << initial;
+        ASSERT_NE(next_update, std::string::npos) << regular;
+        EXPECT_LT(first_update, next_update);
+        EXPECT_EQ(log.find(initial, first_update + initial.size()),
+                  std::string::npos);
+        EXPECT_EQ(log.find(regular, next_update + regular.size()),
+                  std::string::npos);
+      }
+      const std::string build = "livo_atlas timing stage=lio_map_build seconds=";
+      const auto build_start = log.find(build);
+      ASSERT_NE(build_start, std::string::npos);
+      EXPECT_EQ(log.find(build, build_start + build.size()), std::string::npos);
       EXPECT_NE(log.find("sensor_buffer_peak queue=lidar count=2 span_s=0.25"),
                 std::string::npos);
     } else {

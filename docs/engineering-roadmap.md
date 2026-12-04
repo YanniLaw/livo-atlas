@@ -278,3 +278,9 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 `SensorSynchronizer` 持有 LiDAR 启动时间锚、待交付 VIO 阶段和跨图像保留的点云。等待时，待处理图像继续计入输入队列预算。一次同步交付一份 `SynchronizedUpdate`，`Frontend` 处理后通过 `estimate_time()` 提供实际推进到的时间。C++ 调用方可继续使用 `SynchronizedMeasurements` 入口。
 
 [时序规则、实施计划与验证](superpowers/plans/2026-12-05-synchronizer-frontend-boundary.md)
+
+## LIO 分段计时
+
+`diagnostics.stage_timing` 同时采集 LiDAR 更新的 IMU 与去畸变、点云准备、状态估计和体素地图更新。首次建图所在更新及建图本身各有独立的统计项。Noetic 和 Humble 的回放器把这些阶段汇总到 `summary.json` 的 `stage_timing_seconds`。
+
+[采样范围、复现命令与回放结果](superpowers/plans/2026-12-05-lio-stage-timing.md)

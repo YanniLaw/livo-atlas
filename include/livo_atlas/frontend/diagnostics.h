@@ -1,12 +1,21 @@
 #ifndef LIVO_ATLAS_FRONTEND_DIAGNOSTICS_H_
 #define LIVO_ATLAS_FRONTEND_DIAGNOSTICS_H_
 
+#include <optional>
 #include <string>
 
 #include <Eigen/Core>
 #include <opencv2/core/mat.hpp>
 
 namespace livo_atlas {
+
+struct LioTiming {
+  double imu_deskew_seconds = 0.0;
+  double cloud_preparation_seconds = 0.0;
+  double state_estimation_seconds = 0.0;
+  double map_update_seconds = 0.0;
+  std::optional<double> map_build_seconds;
+};
 
 struct ImuDiagnostic {
   double relative_time = 0.0;
