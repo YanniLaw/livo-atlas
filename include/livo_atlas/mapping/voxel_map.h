@@ -203,7 +203,8 @@ class VoxelMapManager {
     feats_down_world_.reset(new PointCloud());
   };
 
-  void EstimateState(FilterState &state_propagat);
+  void EstimateState(FilterState& state_propagat);
+  void EstimateState(FilterState& state_propagat, LioEstimationTiming* timing);
   void TransformLidar(const Eigen::Matrix3d rot, const Eigen::Vector3d t,
                       const PointCloud::Ptr &input_cloud,
                       pcl::PointCloud<pcl::PointXYZI>::Ptr &trans_cloud);

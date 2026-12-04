@@ -264,7 +264,7 @@ bool Frontend::ProcessLidar(LioTiming* timing) {
       timer.Tic();
     }
   }
-  map_->EstimateState(propagated_);
+  map_->EstimateState(propagated_, timing ? &timing->estimation : nullptr);
   state_ = map_->state_;
   points_ = map_->pv_list_;
   if (timing) {

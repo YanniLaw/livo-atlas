@@ -70,6 +70,7 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
     SCOPED_TRACE(enabled);
     auto options = test::Options(FrontendMode::kLidarOnly);
     options.stage_timing = enabled;
+    options.frontend.voxel_map.max_iterations_ = 1;
     LivoSystem system(options);
     testing::internal::CaptureStderr();
     EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
@@ -94,7 +95,9 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
       EXPECT_NE(log.find("livo_atlas timing stage=frontend_process seconds="),
                 std::string::npos);
       for (const char* stage : {"imu_deskew", "cloud_preparation",
-                                "state_estimation", "map_update"}) {
+                                "state_estimation", "map_update",
+                                "estimation_setup", "residual_preparation",
+                                "residual_search", "jacobian", "ekf_update"}) {
         const std::string metric = "livo_atlas timing stage=lio_";
         const auto initial = metric + "first_" + stage + " seconds=";
         const auto regular = metric + stage + " seconds=";
@@ -112,10 +115,20 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
       const auto build_start = log.find(build);
       ASSERT_NE(build_start, std::string::npos);
       EXPECT_EQ(log.find(build, build_start + build.size()), std::string::npos);
+      const std::string iterations = "livo_atlas lio_estimation iterations=1";
+      const auto first_count = log.find(iterations);
+      ASSERT_NE(first_count, std::string::npos);
+      const auto second_count =
+          log.find(iterations, first_count + iterations.size());
+      ASSERT_NE(second_count, std::string::npos);
+      EXPECT_EQ(log.find(iterations, second_count + iterations.size()),
+                std::string::npos);
       EXPECT_NE(log.find("sensor_buffer_peak queue=lidar count=2 span_s=0.25"),
                 std::string::npos);
     } else {
       EXPECT_EQ(log.find("livo_atlas timing stage="), std::string::npos);
+      EXPECT_EQ(log.find("livo_atlas lio_estimation iterations="),
+                std::string::npos);
       EXPECT_EQ(log.find("sensor_buffer_peak"), std::string::npos);
     }
   }

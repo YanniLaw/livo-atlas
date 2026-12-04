@@ -9,12 +9,22 @@
 
 namespace livo_atlas {
 
+struct LioEstimationTiming {
+  double setup_seconds = 0.0;
+  double residual_preparation_seconds = 0.0;
+  double residual_search_seconds = 0.0;
+  double jacobian_seconds = 0.0;
+  double ekf_update_seconds = 0.0;
+  int iterations = 0;
+};
+
 struct LioTiming {
   double imu_deskew_seconds = 0.0;
   double cloud_preparation_seconds = 0.0;
   double state_estimation_seconds = 0.0;
   double map_update_seconds = 0.0;
   std::optional<double> map_build_seconds;
+  LioEstimationTiming estimation;
 };
 
 struct ImuDiagnostic {

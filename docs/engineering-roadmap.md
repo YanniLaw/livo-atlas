@@ -284,3 +284,7 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 `diagnostics.stage_timing` 同时采集 LiDAR 更新的 IMU 与去畸变、点云准备、状态估计和体素地图更新。首次建图所在更新及建图本身各有独立的统计项。Noetic 和 Humble 的回放器把这些阶段汇总到 `summary.json` 的 `stage_timing_seconds`。
 
 [采样范围、复现命令与回放结果](superpowers/plans/2026-12-05-lio-stage-timing.md)
+
+`lio_state_estimation` 进一步记录每帧准备、迭代内匹配准备、点面残差搜索、雅可比与观测权重构建、EKF 求解。各迭代的耗时累加到所属帧，实际迭代次数随该帧记录。
+
+[状态估计分段规则与实测](superpowers/plans/2026-12-05-lio-estimation-timing.md)

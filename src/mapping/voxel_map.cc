@@ -18,6 +18,8 @@ which is included as part of this source code package.
 #include <cstdint>
 #include <vector>
 
+#include "livo_atlas/common/tic_toc.h"
+
 namespace livo_atlas {
 
 void ComputeBodyCovariance(Eigen::Vector3d &pb, const float range_inc,
@@ -323,7 +325,14 @@ VoxelOctreeNode *VoxelOctreeNode::Insert(const PointWithCovariance &pv) {
   return nullptr;
 }
 
-void VoxelMapManager::EstimateState(FilterState &state_propagat) {
+void VoxelMapManager::EstimateState(FilterState& state_propagat) {
+  EstimateState(state_propagat, nullptr);
+}
+
+void VoxelMapManager::EstimateState(FilterState& state_propagat,
+                                    LioEstimationTiming* timing) {
+  if (timing) *timing = {};
+  TicToc timer(timing != nullptr);
   cross_mat_list_.clear();
   cross_mat_list_.reserve(feats_down_size_);
   body_cov_list_.clear();
@@ -357,8 +366,13 @@ void VoxelMapManager::EstimateState(FilterState &state_propagat) {
   I_STATE.setIdentity();
 
   bool flg_EKF_inited, flg_EKF_converged, EKF_stop_flg = 0;
+  if (timing) timing->setup_seconds = timer.Toc() / 1000.0;
   for (int iterCount = 0; iterCount < config_setting_.max_iterations_;
        iterCount++) {
+    if (timing) {
+      ++timing->iterations;
+      timer.Tic();
+    }
     double total_residual = 0.0;
     pcl::PointCloud<pcl::PointXYZI>::Ptr world_lidar(
         new pcl::PointCloud<pcl::PointXYZI>);
@@ -382,7 +396,15 @@ void VoxelMapManager::EstimateState(FilterState &state_propagat) {
     }
     ptpl_list_.clear();
 
+    if (timing) {
+      timing->residual_preparation_seconds += timer.Toc() / 1000.0;
+      timer.Tic();
+    }
     BuildResidualListOMP(pv_list_, ptpl_list_);
+    if (timing) {
+      timing->residual_search_seconds += timer.Toc() / 1000.0;
+      timer.Tic();
+    }
 
     for (int i = 0; i < ptpl_list_.size(); i++) {
       total_residual += std::fabs(ptpl_list_[i].dis_to_plane_);
@@ -456,6 +478,10 @@ void VoxelMapManager::EstimateState(FilterState &state_propagat) {
           ptpl_list_[i].normal_[2] * R_inv(i);
       meas_vec(i) = -ptpl_list_[i].dis_to_plane_;
     }
+    if (timing) {
+      timing->jacobian_seconds += timer.Toc() / 1000.0;
+      timer.Tic();
+    }
     EKF_stop_flg = false;
     flg_EKF_converged = false;
     /*** Iterative Kalman Filter Update ***/
@@ -508,6 +534,7 @@ void VoxelMapManager::EstimateState(FilterState &state_propagat) {
       // Eigen::Matrix<double, (DIM_STATE), 1> P_diag = _state.cov.diagonal();
       EKF_stop_flg = true;
     }
+    if (timing) timing->ekf_update_seconds += timer.Toc() / 1000.0;
     if (EKF_stop_flg) break;
   }
 

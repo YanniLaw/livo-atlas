@@ -117,6 +117,22 @@ void LogLioTiming(const LioTiming& timing) {
   LogStageSeconds(first_map ? "lio_first_map_update" : "lio_map_update",
                   timing.map_update_seconds);
   if (first_map) LogStageSeconds("lio_map_build", *timing.map_build_seconds);
+
+  const auto& estimation = timing.estimation;
+  LogStageSeconds(first_map ? "lio_first_estimation_setup"
+                            : "lio_estimation_setup",
+                  estimation.setup_seconds);
+  LogStageSeconds(first_map ? "lio_first_residual_preparation"
+                            : "lio_residual_preparation",
+                  estimation.residual_preparation_seconds);
+  LogStageSeconds(first_map ? "lio_first_residual_search"
+                            : "lio_residual_search",
+                  estimation.residual_search_seconds);
+  LogStageSeconds(first_map ? "lio_first_jacobian" : "lio_jacobian",
+                  estimation.jacobian_seconds);
+  LogStageSeconds(first_map ? "lio_first_ekf_update" : "lio_ekf_update",
+                  estimation.ekf_update_seconds);
+  LOG(INFO) << "livo_atlas lio_estimation iterations=" << estimation.iterations;
 }
 
 }  // namespace
