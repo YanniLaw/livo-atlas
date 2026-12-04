@@ -288,3 +288,7 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 `lio_state_estimation` 进一步记录每帧准备、迭代内匹配准备、点面残差搜索、雅可比与观测权重构建、EKF 求解。各迭代的耗时累加到所属帧，实际迭代次数随该帧记录。
 
 [状态估计分段规则与实测](superpowers/plans/2026-12-05-lio-estimation-timing.md)
+
+默认两线程回放中，点面残差搜索占最慢约 1% 的 LIO 更新总耗时的 49.9% 至 52.5%。两份数据的函数内采样均显示临时数组准备是可单独优化的一段，下一步先验证缓冲区复用。
+
+[两线程基线、残差搜索采样与优化范围](superpowers/plans/2026-12-05-lio-residual-profile.md)
