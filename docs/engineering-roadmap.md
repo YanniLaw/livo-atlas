@@ -297,6 +297,10 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 
 [残差缓冲区实现与配对回放结果](superpowers/plans/2026-12-05-lio-residual-buffers.md)
 
-Noetic 原速对照覆盖完整 Retail 和 CBD 前 119 秒。四次回放均收齐输入，LiDAR 和图像输入与发布的计数差在进度采样中保持有界。串行汇集占两份数据残差搜索累计耗时的约 30%，下一步先验证按命中索引汇集。
+Noetic 原速对照覆盖完整 Retail 和 CBD 前 119 秒。四次回放均收齐输入，LiDAR 和图像输入与发布的计数差在进度采样中保持有界。串行汇集占两份数据残差搜索累计耗时的约 30%。
 
 [原速运行结果与残差汇集采样](superpowers/plans/2026-12-05-lio-realtime-replay.md)
+
+`EstimateState()` 每轮按命中索引读取候选残差，每帧在终止迭代后生成一次完整列表。原速诊断分别将 Retail 和 CBD 的串行汇集 P99 从 1.38 ms 降到 0.43 ms、从 2.43 ms 降到 0.80 ms。
+
+[残差索引实现与验证](superpowers/plans/2026-12-05-lio-residual-indices.md)

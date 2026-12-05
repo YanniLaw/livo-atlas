@@ -373,7 +373,6 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
       ++timing->iterations;
       timer.Tic();
     }
-    double total_residual = 0.0;
     pcl::PointCloud<pcl::PointXYZI>::Ptr world_lidar(
         new pcl::PointCloud<pcl::PointXYZI>);
     TransformLidar(state_.rot_end, state_.pos_end, feats_down_body_,
@@ -400,83 +399,54 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
       timing->residual_preparation_seconds += timer.Toc() / 1000.0;
       timer.Tic();
     }
-    BuildResiduals(pv_list_, ptpl_list_, residual_buffers_);
+    MatchResiduals(pv_list_, residual_buffers_);
+    matched_indices_.clear();
+    const auto& match_flags = residual_buffers_.match_flags;
+    for (std::size_t i = 0; i < match_flags.size(); ++i) {
+      if (match_flags[i]) matched_indices_.push_back(i);
+    }
     if (timing) {
       timing->residual_search_seconds += timer.Toc() / 1000.0;
       timer.Tic();
     }
 
-    for (int i = 0; i < ptpl_list_.size(); i++) {
-      total_residual += std::fabs(ptpl_list_[i].dis_to_plane_);
-    }
-    effct_feat_num_ = ptpl_list_.size();
+    effct_feat_num_ = static_cast<int>(matched_indices_.size());
 
-    /*** Computation of Measuremnt Jacobian matrix H and measurents covarience
-     * ***/
+    // Build the measurement Jacobian and inverse variance in input order.
     Eigen::MatrixXd Hsub(effct_feat_num_, 6);
     Eigen::MatrixXd Hsub_T_R_inv(6, effct_feat_num_);
     Eigen::VectorXd R_inv(effct_feat_num_);
     Eigen::VectorXd meas_vec(effct_feat_num_);
     meas_vec.setZero();
     for (int i = 0; i < effct_feat_num_; i++) {
-      auto &ptpl = ptpl_list_[i];
-      Vector3d point_this(ptpl.point_b_);
+      const auto& match = residual_buffers_.candidates[matched_indices_[i]];
+      Vector3d point_this(match.point_b_);
       point_this = extR_ * point_this + extT_;
-      Vector3d point_body(ptpl.point_b_);
       Matrix3d point_crossmat;
       point_crossmat << 0.0, -point_this[2], point_this[1], point_this[2], 0.0,
           -point_this[0], -point_this[1], point_this[0], 0.0;
 
-      /*** get the normal vector of closest surface/corner ***/
-
       Vector3d point_world =
           state_propagat.rot_end * point_this + state_propagat.pos_end;
       Eigen::Matrix<double, 1, 6> J_nq;
-      J_nq.block<1, 3>(0, 0) = point_world - ptpl_list_[i].center_;
-      J_nq.block<1, 3>(0, 3) = -ptpl_list_[i].normal_;
+      J_nq.block<1, 3>(0, 0) = point_world - match.center_;
+      J_nq.block<1, 3>(0, 3) = -match.normal_;
 
+      // Use the existing Eigen assignment path for the point covariance.
       Matrix3d var;
-      // V3D normal_b = state_.rot_end.inverse() * ptpl_list_[i].normal_;
-      // V3D point_b = ptpl_list_[i].point_b_;
-      // double cos_theta = fabs(normal_b.dot(point_b) / point_b.norm());
-      // ptpl_list_[i].body_cov_ = ptpl_list_[i].body_cov_ * (1.0 / cos_theta) *
-      // (1.0 / cos_theta);
-
-      // point_w cov
-      // var = state_propagat.rot_end * extR_ * ptpl_list_[i].body_cov_ *
-      // (state_propagat.rot_end * extR_).transpose() +
-      //       state_propagat.cov.block<3, 3>(3, 3) + (-point_crossmat) *
-      //       state_propagat.cov.block<3, 3>(0, 0) *
-      //       (-point_crossmat).transpose();
-
-      // point_w cov (another_version)
-      // var = state_propagat.rot_end * extR_ * ptpl_list_[i].body_cov_ *
-      // (state_propagat.rot_end * extR_).transpose() +
-      //       state_propagat.cov.block<3, 3>(3, 3) - point_crossmat *
-      //       state_propagat.cov.block<3, 3>(0, 0) * point_crossmat;
-
-      // point_body cov
-      var = state_propagat.rot_end * extR_ * ptpl_list_[i].body_cov_ *
+      var = state_propagat.rot_end * extR_ * match.body_cov_ *
             (state_propagat.rot_end * extR_).transpose();
-
-      double sigma_l = J_nq * ptpl_list_[i].plane_var_ * J_nq.transpose();
-
+      double sigma_l = J_nq * match.plane_var_ * J_nq.transpose();
       R_inv(i) = 1.0 / (0.001 + sigma_l +
-                        ptpl_list_[i].normal_.transpose() * var *
-                            ptpl_list_[i].normal_);
-      // R_inv(i) = 1.0 / (sigma_l + ptpl_list_[i].normal_.transpose() * var *
-      // ptpl_list_[i].normal_);
+                        match.normal_.transpose() * var * match.normal_);
 
-      /*** calculate the Measuremnt Jacobian matrix H ***/
-      Vector3d A(point_crossmat * state_.rot_end.transpose() *
-                 ptpl_list_[i].normal_);
-      Hsub.row(i) << A[0], A[1], A[2], ptpl_list_[i].normal_[0],
-          ptpl_list_[i].normal_[1], ptpl_list_[i].normal_[2];
+      Vector3d A(point_crossmat * state_.rot_end.transpose() * match.normal_);
+      Hsub.row(i) << A[0], A[1], A[2], match.normal_[0], match.normal_[1],
+          match.normal_[2];
       Hsub_T_R_inv.col(i) << A[0] * R_inv(i), A[1] * R_inv(i), A[2] * R_inv(i),
-          ptpl_list_[i].normal_[0] * R_inv(i),
-          ptpl_list_[i].normal_[1] * R_inv(i),
-          ptpl_list_[i].normal_[2] * R_inv(i);
-      meas_vec(i) = -ptpl_list_[i].dis_to_plane_;
+          match.normal_[0] * R_inv(i), match.normal_[1] * R_inv(i),
+          match.normal_[2] * R_inv(i);
+      meas_vec(i) = -match.dis_to_plane_;
     }
     if (timing) {
       timing->jacobian_seconds += timer.Toc() / 1000.0;
@@ -535,7 +505,14 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
       EKF_stop_flg = true;
     }
     if (timing) timing->ekf_update_seconds += timer.Toc() / 1000.0;
-    if (EKF_stop_flg) break;
+    if (EKF_stop_flg) {
+      if (timing) timer.Tic();
+      for (const std::size_t index : matched_indices_) {
+        ptpl_list_.push_back(residual_buffers_.candidates[index]);
+      }
+      if (timing) timing->residual_search_seconds += timer.Toc() / 1000.0;
+      break;
+    }
   }
 
   // scan_count++;
@@ -680,17 +657,21 @@ void VoxelMapManager::UpdateVoxelMap(
 void VoxelMapManager::BuildResidualListOMP(
     std::vector<PointWithCovariance>& points,
     std::vector<PointPlaneMatch>& residuals) {
+  residuals.clear();
   // Direct callers own their scratch even when they share a read-only map.
   ResidualBuffers buffers;
-  BuildResiduals(points, residuals, buffers);
+  MatchResiduals(points, buffers);
+  for (std::size_t i = 0; i < buffers.match_flags.size(); ++i) {
+    if (buffers.match_flags[i]) {
+      residuals.push_back(buffers.candidates[i]);
+    }
+  }
 }
 
-void VoxelMapManager::BuildResiduals(std::vector<PointWithCovariance>& points,
-                                     std::vector<PointPlaneMatch>& residuals,
+void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
                                      ResidualBuffers& buffers) {
   const double voxel_size = config_setting_.max_voxel_size_;
   const std::size_t point_count = points.size();
-  residuals.clear();
   if (buffers.candidates.size() < point_count) {
     // Discard old scratch values before growing the buffer.
     buffers.candidates.clear();
@@ -752,11 +733,6 @@ void VoxelMapManager::BuildResiduals(std::vector<PointWithCovariance>& points,
         buffers.match_flags[i] = 1;
         buffers.candidates[i] = single_ptpl;
       }
-    }
-  }
-  for (std::size_t i = 0; i < point_count; ++i) {
-    if (buffers.match_flags[i]) {
-      residuals.push_back(buffers.candidates[i]);
     }
   }
 }

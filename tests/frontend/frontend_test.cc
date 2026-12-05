@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <unordered_map>
@@ -52,6 +53,17 @@ TEST(FrontendTest, DifferentInstanceBudgetsPreserveOpenmpDefaults) {
   }
 }
 
+void InitializeTestPlane(VoxelOctreeNode& voxel) {
+  for (double& coordinate : voxel.voxel_center_) coordinate = 0.5;
+  voxel.quater_length_ = 0.25f;
+  auto& plane = *voxel.plane_ptr_;
+  plane.center_ = Eigen::Vector3d(0.5, 0.5, 0.25);
+  plane.normal_ = Eigen::Vector3d::UnitZ();
+  plane.d_ = -0.25f;
+  plane.radius_ = 1.0f;
+  plane.is_plane_ = true;
+}
+
 TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
   struct Scan {
     std::vector<float> points;
@@ -65,18 +77,12 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
       {{2.0, 2.0, 2.0, 2.0, 2.0}, {}},
   };
   VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
-  for (double& coordinate : voxel.voxel_center_) coordinate = 0.5;
-  voxel.quater_length_ = 0.25f;
-  voxel.plane_ptr_->center_ = Eigen::Vector3d(0.5, 0.5, 0.25);
-  voxel.plane_ptr_->normal_ = Eigen::Vector3d::UnitZ();
-  voxel.plane_ptr_->d_ = -0.25f;
-  voxel.plane_ptr_->radius_ = 1.0f;
-  voxel.plane_ptr_->is_plane_ = true;
+  InitializeTestPlane(voxel);
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
       {VOXEL_LOCATION(0, 0, 0), &voxel}};
   VoxelMapOptions options;
   options.max_voxel_size_ = 1.0;
-  options.max_iterations_ = 1;
+  options.max_iterations_ = 5;
   for (const int threads : {1, 2}) {
     SCOPED_TRACE(threads);
     VoxelMapManager map(options, voxels, threads);
@@ -95,7 +101,9 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
       }
       map.feats_down_size_ = static_cast<int>(scan.points.size());
       map.state_ = propagated;
-      map.EstimateState(propagated);
+      LioEstimationTiming timing;
+      map.EstimateState(propagated, &timing);
+      EXPECT_EQ(timing.iterations, 2);
       const auto& residuals = map.ptpl_list_;
       ASSERT_EQ(residuals.size(), scan.matches.size());
       for (std::size_t i = 0; i < residuals.size(); ++i) {
@@ -104,6 +112,53 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
       }
     }
   }
+}
+
+TEST(VoxelMapTest, ResidualsUseTheLastIterationAtTheLimit) {
+  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(voxel);
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+      {VOXEL_LOCATION(0, 0, 0), &voxel}};
+  VoxelMapOptions options;
+  options.max_voxel_size_ = 1.0;
+  options.max_iterations_ = 1;
+  VoxelMapManager map(options, voxels, 2);
+  map.extR_.setIdentity();
+  map.extT_.setZero();
+  Point point{};
+  point.x = 2.0f;
+  point.y = 0.5f;
+  point.z = 0.28125f;
+  map.feats_down_body_->push_back(point);
+  point.x = 0.5f;
+  map.feats_down_body_->push_back(point);
+  map.feats_down_size_ = 2;
+
+  FilterState propagated;
+  map.state_ = propagated;
+  LioEstimationTiming timing;
+  map.EstimateState(propagated, &timing);
+  EXPECT_EQ(timing.iterations, 1);
+  ASSERT_EQ(map.ptpl_list_.size(), 1);
+  EXPECT_DOUBLE_EQ(map.ptpl_list_.front().point_w_.z(), point.z);
+  const Eigen::Vector3d body_point(point.x, point.y, point.z);
+  pcl::PointCloud<pcl::PointXYZI>::Ptr world_points(
+      new pcl::PointCloud<pcl::PointXYZI>);
+  map.TransformLidar(map.state_.rot_end, map.state_.pos_end,
+                     map.feats_down_body_, world_points);
+  ASSERT_EQ(world_points->size(), 2);
+  const auto& world_point = world_points->points.back();
+  const Eigen::Vector3d expected_world(world_point.x, world_point.y,
+                                      world_point.z);
+  ASSERT_LT(std::abs(expected_world.z() - 0.25), std::abs(point.z - 0.25));
+
+  map.config_setting_.max_iterations_ = 2;
+  map.state_ = propagated;
+  map.EstimateState(propagated, &timing);
+  EXPECT_EQ(timing.iterations, 2);
+  ASSERT_EQ(map.ptpl_list_.size(), 1);
+  EXPECT_TRUE(map.ptpl_list_.front().point_b_.isApprox(body_point, 0.0));
+  EXPECT_TRUE(map.ptpl_list_.front().point_w_.isApprox(expected_world, 0.0));
 }
 
 TEST(FrontendTest, OrdinaryCallerRunsRepeatedLidarOnlyWithoutPublisher) {

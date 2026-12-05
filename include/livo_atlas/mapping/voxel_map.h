@@ -14,6 +14,7 @@ which is included as part of this source code package.
 #define LIVO_ATLAS_MAPPING_VOXEL_MAP_H_
 
 #include <Eigen/Core>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <unordered_map>
@@ -235,12 +236,12 @@ class VoxelMapManager {
     std::vector<std::uint8_t> match_flags;
   };
 
-  void BuildResiduals(std::vector<PointWithCovariance>& points,
-                      std::vector<PointPlaneMatch>& residuals,
+  void MatchResiduals(std::vector<PointWithCovariance>& points,
                       ResidualBuffers& buffers);
 
   const int openmp_threads_ = 2;
   ResidualBuffers residual_buffers_;
+  std::vector<std::size_t> matched_indices_;
 
   void GetUpdatePlane(const VoxelOctreeNode *current_octo,
                       int pub_max_voxel_layer,
