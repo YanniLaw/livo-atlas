@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -49,26 +50,26 @@ class DispatchGate {
 
 using DispatchStatus = SensorDispatcher::DispatchStatus;
 
-class EnqueueLog : public google::LogSink {
+class SensorTimingLog : public google::LogSink {
  public:
-  explicit EnqueueLog(std::function<void(std::string_view)> on_enqueue)
-      : on_enqueue_(std::move(on_enqueue)) {
+  explicit SensorTimingLog(std::function<void(std::string_view)> on_sample)
+      : on_sample_(std::move(on_sample)) {
     google::AddLogSink(this);
   }
 
-  ~EnqueueLog() override { google::RemoveLogSink(this); }
+  ~SensorTimingLog() override { google::RemoveLogSink(this); }
 
   void send(google::LogSeverity, const char*, const char*, int,
             const std::tm*, const char* message,
             std::size_t message_len) override {
     const std::string_view text(message, message_len);
-    if (text.find("_enqueue_wait seconds=") != std::string_view::npos) {
-      on_enqueue_(text);
+    if (text.find("livo_atlas timing stage=") != std::string_view::npos) {
+      on_sample_(text);
     }
   }
 
  private:
-  const std::function<void(std::string_view)> on_enqueue_;
+  const std::function<void(std::string_view)> on_sample_;
 };
 
 TEST(SensorDispatchTest, NotifiesBeforeDeferredEnqueueTimingOutput) {
@@ -79,7 +80,7 @@ TEST(SensorDispatchTest, NotifiesBeforeDeferredEnqueueTimingOutput) {
   std::vector<int> notifications_at_log;
   std::vector<std::int64_t> notification_times;
   std::vector<std::int64_t> enqueue_times;
-  EnqueueLog log([&](std::string_view text) {
+  SensorTimingLog log([&](std::string_view text) {
     notifications_at_log.push_back(notifications);
     const auto position = text.find(" time_ns=");
     if (position == std::string_view::npos) {
@@ -112,6 +113,160 @@ TEST(SensorDispatchTest, NotifiesBeforeDeferredEnqueueTimingOutput) {
   for (std::size_t i = 0; i < enqueue_times.size(); ++i) {
     EXPECT_LE(enqueue_times[i], notification_times[i]);
   }
+}
+
+std::int64_t TimeNs(SteadyClock::time_point time) {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(
+             time.time_since_epoch())
+      .count();
+}
+
+std::int64_t SampleTimeNs(const std::string& sample) {
+  const auto position = sample.find(" time_ns=");
+  EXPECT_NE(position, std::string::npos);
+  return position == std::string::npos
+             ? 0
+             : std::stoll(sample.substr(position + 9));
+}
+
+TEST(SensorDispatchTest, RecordsCompletedAdmissionForEachSensor) {
+  FlushStageTimings();
+  const auto options = test::Options(FrontendMode::kLidarOnly);
+  std::vector<std::string> samples;
+  SensorTimingLog log([&](std::string_view text) { samples.emplace_back(text); });
+  std::vector<std::int64_t> callback_starts;
+  std::vector<std::int64_t> callback_ends;
+  SensorDispatcher input(options.sensor_buffer, true, [&](auto) {
+    callback_starts.push_back(TimeNs(SteadyClock::now()));
+    callback_ends.push_back(TimeNs(SteadyClock::now()));
+    return true;
+  });
+  ASSERT_TRUE(input.Add(test::Scan(100)));
+  ASSERT_TRUE(input.Add(Imu{100.25}));
+  ASSERT_TRUE(input.Add(TimedImage{99.9, {}}));
+  std::vector<std::int64_t> dispatch_starts;
+  std::vector<std::int64_t> dispatch_ends;
+  for (int i = 0; i < 3; ++i) {
+    dispatch_starts.push_back(TimeNs(SteadyClock::now()));
+    ASSERT_EQ(input.DispatchOne(), DispatchStatus::kDispatched);
+    dispatch_ends.push_back(TimeNs(SteadyClock::now()));
+  }
+  EXPECT_EQ(input.DispatchOne(), DispatchStatus::kEmpty);
+  EXPECT_TRUE(samples.empty());
+  FlushStageTimings();
+
+  ASSERT_EQ(samples.size(), 9u);
+  const std::vector<std::string> sensors{"lidar", "imu", "image"};
+  for (std::size_t i = 0; i < sensors.size(); ++i) {
+    SCOPED_TRACE(sensors[i]);
+    const auto& residence = samples[3 + 2 * i];
+    const auto& admission = samples[4 + 2 * i];
+    EXPECT_NE(samples[i].find("stage=" + sensors[i] + "_enqueue_wait "),
+              std::string::npos);
+    EXPECT_NE(residence.find("stage=" + sensors[i] + "_queue_residence "),
+              std::string::npos);
+    ASSERT_NE(admission.find("stage=" + sensors[i] + "_admission "),
+              std::string::npos);
+    EXPECT_NE(admission.find(" update_id=0 kind=none"), std::string::npos);
+    const auto sampled_at = SampleTimeNs(admission);
+    const auto seconds_at = admission.find(" seconds=");
+    ASSERT_NE(seconds_at, std::string::npos);
+    const auto seconds = std::stod(admission.substr(seconds_at + 9));
+    EXPECT_GE(seconds, 0);
+    const auto started_at = sampled_at - std::llround(seconds * 1e9);
+    // The log rounds durations to nanoseconds; endpoint bounds allow one
+    // nanosecond for that formatting without imposing a duration threshold.
+    EXPECT_GE(started_at + 1, SampleTimeNs(residence));
+    EXPECT_GE(started_at + 1, dispatch_starts[i]);
+    EXPECT_LE(started_at, callback_starts[i] + 1);
+    EXPECT_LE(SampleTimeNs(residence), callback_starts[i]);
+    EXPECT_GE(sampled_at, callback_ends[i]);
+    EXPECT_LE(sampled_at, dispatch_ends[i]);
+  }
+}
+
+TEST(SensorDispatchTest, RecordsRejectedAdmissionAfterCallbackReturns) {
+  FlushStageTimings();
+  const auto options = test::Options(FrontendMode::kLidarOnly);
+  std::vector<std::string> samples;
+  SensorTimingLog log([&](std::string_view text) { samples.emplace_back(text); });
+  bool returned = false;
+  SensorDispatcher input(options.sensor_buffer, true, [&](auto) {
+    EXPECT_EQ(GetStageTimingStats().recorded, 2u);
+    returned = true;
+    return false;
+  });
+  ASSERT_TRUE(input.Add(Imu{100.25}));
+  ASSERT_EQ(input.DispatchOne(), DispatchStatus::kDispatched);
+  EXPECT_TRUE(returned);
+  EXPECT_EQ(input.GetStats()[1].pending, 0u);
+  EXPECT_EQ(input.GetStats()[1].system_rejected, 1u);
+  EXPECT_EQ(GetStageTimingStats().recorded, 3u);
+  EXPECT_TRUE(samples.empty());
+  FlushStageTimings();
+
+  ASSERT_EQ(samples.size(), 3u);
+  EXPECT_NE(samples.back().find("stage=imu_admission "), std::string::npos);
+}
+
+TEST(SensorDispatchTest, DoesNotRecordAdmissionWithoutNormalCallbackReturn) {
+  FlushStageTimings();
+  const auto options = test::Options(FrontendMode::kLidarOnly);
+  const auto error = std::make_exception_ptr(std::runtime_error("admission"));
+  std::vector<std::string> samples;
+  SensorTimingLog log([&](std::string_view text) { samples.emplace_back(text); });
+  int callbacks = 0;
+  SensorDispatcher input(options.sensor_buffer, true, [&](auto) -> bool {
+    ++callbacks;
+    std::rethrow_exception(error);
+  });
+  EXPECT_EQ(input.DispatchOne(), DispatchStatus::kEmpty);
+  EXPECT_EQ(GetStageTimingStats().recorded, 0u);
+  ASSERT_TRUE(input.Add(test::Scan(100)));
+  EXPECT_EQ(input.DispatchOne([](const auto&) { return true; }),
+            DispatchStatus::kDeferred);
+  EXPECT_EQ(callbacks, 0);
+  EXPECT_EQ(GetStageTimingStats().recorded, 1u);
+  try {
+    input.DispatchOne();
+    ADD_FAILURE() << "Expected the unchanged admission error";
+  } catch (...) {
+    EXPECT_EQ(std::current_exception(), error);
+  }
+  EXPECT_EQ(callbacks, 1);
+  EXPECT_EQ(input.GetStats()[0].pending, 0u);
+  EXPECT_EQ(input.GetStats()[0].system_rejected, 0u);
+  EXPECT_EQ(input.DispatchOne(), DispatchStatus::kEmpty);
+  EXPECT_EQ(GetStageTimingStats().recorded, 2u);
+  input.Fail(error);
+  EXPECT_THROW(input.DispatchOne(), std::runtime_error);
+  EXPECT_EQ(GetStageTimingStats().recorded, 2u);
+  FlushStageTimings();
+
+  ASSERT_EQ(samples.size(), 2u);
+  for (const auto& sample : samples) {
+    EXPECT_EQ(sample.find("_admission "), std::string::npos);
+  }
+}
+
+TEST(SensorDispatchTest, DisabledTimingDoesNotRecordAdmissionSamples) {
+  FlushStageTimings();
+  const auto options = test::Options(FrontendMode::kLidarOnly);
+  std::vector<std::string> samples;
+  SensorTimingLog log([&](std::string_view text) { samples.emplace_back(text); });
+  SensorDispatcher input(options.sensor_buffer, false,
+                         [](auto) { return false; });
+  ASSERT_TRUE(input.Add(test::Scan(100)));
+  ASSERT_TRUE(input.Add(Imu{100.25}));
+  ASSERT_TRUE(input.Add(TimedImage{99.9, {}}));
+  for (int i = 0; i < 3; ++i) {
+    ASSERT_EQ(input.DispatchOne(), DispatchStatus::kDispatched);
+    EXPECT_EQ(input.GetStats()[i].pending, 0u);
+    EXPECT_EQ(input.GetStats()[i].system_rejected, 1u);
+  }
+  EXPECT_EQ(GetStageTimingStats().recorded, 0u);
+  FlushStageTimings();
+  EXPECT_TRUE(samples.empty());
 }
 
 template <typename Operation>

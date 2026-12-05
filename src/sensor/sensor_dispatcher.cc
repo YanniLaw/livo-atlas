@@ -18,6 +18,8 @@ constexpr const char* kEnqueueStages[] = {
     "lidar_enqueue_wait", "imu_enqueue_wait", "image_enqueue_wait"};
 constexpr const char* kResidenceStages[] = {
     "lidar_queue_residence", "imu_queue_residence", "image_queue_residence"};
+constexpr const char* kAdmissionStages[] = {
+    "lidar_admission", "imu_admission", "image_admission"};
 
 }  // namespace
 
@@ -124,7 +126,14 @@ SensorDispatcher::DispatchStatus SensorDispatcher::DispatchOne(
   }
   const auto sensor_index = entry->measurement.index();
   LogStageTiming(kResidenceStages[sensor_index], entry->enqueue_time);
-  if (!on_measurement_(std::move(entry->measurement))) {
+  const auto admission_start = StartTiming(stage_timing_);
+  const bool accepted = on_measurement_(std::move(entry->measurement));
+  const auto admission_end = StartTiming(stage_timing_);
+  if (stage_timing_) {
+    LogStageTiming(kAdmissionStages[sensor_index],
+                   admission_end - admission_start, admission_end);
+  }
+  if (!accepted) {
     const std::lock_guard<std::mutex> lock(mutex_);
     ++counters_[sensor_index].system_rejected;
   }

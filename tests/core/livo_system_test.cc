@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -140,6 +141,64 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
                 std::string::npos);
       EXPECT_EQ(log.find("sensor_buffer_peak"), std::string::npos);
     }
+  }
+}
+
+TEST(SystemTest, VisualStagesBelongToSuccessfulVisualUpdates) {
+  FlushStageTimings();
+  for (bool enabled : {false, true}) {
+    SCOPED_TRACE(enabled);
+    auto options = test::Options(FrontendMode::kLidarInertialVisual);
+    options.stage_timing = enabled;
+    LivoSystem system(options);
+    int visual_updates = 0;
+    for (int frame = 0; frame < 6; ++frame) {
+      const double timestamp = 100 + frame * 0.25;
+      ASSERT_TRUE(system.AddLidar(test::Scan(timestamp)));
+      for (double offset : {0.0625, 0.125, 0.1875}) {
+        ASSERT_TRUE(system.AddImu(
+            {timestamp + offset, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+      }
+      ASSERT_TRUE(system.AddImage(
+          {timestamp + 0.125, test_data::MakeImage(512, 512, 3)}));
+      system.ProcessAvailable([&](const auto& result, const auto&, double) {
+        if (result.kind == UpdateKind::kVisual) ++visual_updates;
+      });
+    }
+    ASSERT_GT(visual_updates, 0);
+    system.Finish();
+    testing::internal::CaptureStderr();
+    FlushStageTimings();
+    const auto log = testing::internal::GetCapturedStderr();
+    if (!enabled) {
+      EXPECT_EQ(log.find("livo_atlas timing stage="), std::string::npos);
+      continue;
+    }
+    const std::array<std::string, 6> stages = {
+        "imu", "image_preparation", "map_retrieval", "state_estimation",
+        "map_update", "visualization"};
+    std::vector<std::string> expected_updates;
+    for (const auto& stage : stages) {
+      const std::regex pattern(
+          "stage=vio_" + stage +
+          " seconds=([^ ]+) time_ns=[0-9]+ sequence=[0-9]+ "
+          "update_id=([1-9][0-9]*) kind=vio");
+      std::vector<std::string> updates;
+      for (std::sregex_iterator it(log.begin(), log.end(), pattern), end;
+           it != end; ++it) {
+        const double seconds = std::stod((*it)[1]);
+        EXPECT_TRUE(std::isfinite(seconds));
+        EXPECT_GE(seconds, 0);
+        updates.push_back((*it)[2]);
+      }
+      EXPECT_EQ(updates.size(), static_cast<std::size_t>(visual_updates))
+          << stage;
+      if (stage == stages.front()) expected_updates = updates;
+      EXPECT_EQ(updates, expected_updates) << stage;
+    }
+    EXPECT_EQ(std::adjacent_find(expected_updates.begin(),
+                                expected_updates.end()),
+              expected_updates.end());
   }
 }
 

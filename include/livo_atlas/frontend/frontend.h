@@ -33,6 +33,9 @@ class Frontend {
   FrontendResult Process(const SynchronizedUpdate& update);
   // A non-null timing records phases of a successful LiDAR update.
   FrontendResult Process(const SynchronizedUpdate& update, LioTiming* timing);
+  // Both outputs are reset. Only the successful update's kind is populated.
+  FrontendResult Process(const SynchronizedUpdate& update, LioTiming* lio_timing,
+                         VioTiming* vio_timing);
   // Compatibility for standalone callers that share a synchronization buffer.
   FrontendResult Process(SynchronizedMeasurements* measurements);
   double estimate_time() const;
@@ -43,13 +46,13 @@ class Frontend {
 
  private:
   FrontendResult ProcessUpdate(const SynchronizedUpdate& update, cv::Mat& image,
-                               LioTiming* timing);
+                               LioTiming* lio_timing, VioTiming* vio_timing);
   void CaptureOutput(FrontendResult* result);
   void AlignGravity();
   void TransformLidarCloudToWorld(const PointCloud::Ptr& lidar_cloud,
                                   PointCloud* world_cloud);
   bool ProcessLidar(LioTiming* timing);
-  bool ProcessVisual(cv::Mat& image, double relative_time);
+  bool ProcessVisual(cv::Mat& image, double relative_time, VioTiming* timing);
 
   FrontendOptions options_;
   double estimate_time_ = -1.0;

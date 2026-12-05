@@ -179,6 +179,7 @@ livo_atlas_test(calibration_test tests/common/calibration_test.cc)
 livo_atlas_test(shared_math_contract_test tests/common/behavior_contract_test.cc)
 livo_atlas_test(vio_reference_patch_test tests/vio_reference_patch_test.cc)
 livo_atlas_test(vio_sampling_test tests/vio_sampling_test.cc)
+livo_atlas_test(vio_timing_test tests/vio_timing_test.cc)
 
 # Compile each public ordinary header as the first and only include.
 set(livo_atlas_header_checks)

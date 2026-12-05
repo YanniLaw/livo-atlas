@@ -620,6 +620,47 @@ TEST(FrontendTest, EmptyVisualInputDoesNotUpdate) {
   EXPECT_EQ(result.kind, UpdateKind::kVisual);
 }
 
+TEST(FrontendTest, DiagnosticOutputsResetForSkippedAndOtherUpdateKinds) {
+  auto options = MakeOptions();
+  options.imu.enabled = false;
+  Frontend frontend(options);
+  LioTiming lio;
+  lio.imu_deskew_seconds = 7;
+  lio.map_build_seconds = 7;
+  VioTiming vio{7, 7, 7, 7, 7, 7};
+  const auto expect_empty_visual = [&] {
+    EXPECT_EQ(vio.imu_seconds, 0);
+    EXPECT_EQ(vio.image_preparation_seconds, 0);
+    EXPECT_EQ(vio.map_retrieval_seconds, 0);
+    EXPECT_EQ(vio.state_estimation_seconds, 0);
+    EXPECT_EQ(vio.map_update_seconds, 0);
+    EXPECT_EQ(vio.visualization_seconds, 0);
+  };
+  SynchronizedUpdate waiting;
+  EXPECT_FALSE(frontend.Process(waiting, &lio, &vio).updated);
+  expect_empty_visual();
+  EXPECT_EQ(lio.imu_deskew_seconds, 0);
+  EXPECT_FALSE(lio.map_build_seconds.has_value());
+
+  auto visual_options = MakeOptions();
+  visual_options.imu.enabled = true;
+  Frontend visual_frontend(visual_options);
+  SynchronizedUpdate visual;
+  visual.kind = UpdateKind::kVisual;
+  visual.reference_time = 100;
+  visual.timestamp = 100.125;
+  vio = {7, 7, 7, 7, 7, 7};
+  EXPECT_FALSE(visual_frontend.Process(visual, &lio, &vio).updated);
+  expect_empty_visual();
+  EXPECT_EQ(lio.imu_deskew_seconds, 0);
+
+  auto input = MakeScan();
+  vio = {7, 7, 7, 7, 7, 7};
+  EXPECT_TRUE(frontend.Process(input.ToUpdate(false), &lio, &vio).updated);
+  expect_empty_visual();
+  EXPECT_TRUE(lio.map_build_seconds.has_value());
+}
+
 TEST(FrontendTest, ImuDiagnosticsExposeOriginalUncorrectedMeans) {
   auto options = MakeOptions();
   options.imu.enabled = true;

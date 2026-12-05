@@ -149,6 +149,10 @@ class VIOManager {
       cv::Mat &img, std::vector<PointWithCovariance> &pg,
       const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode *> &feat_map,
       double img_time);
+  void ProcessFrame(
+      cv::Mat& img, std::vector<PointWithCovariance>& pg,
+      const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*>& feat_map,
+      double img_time, VioTiming* timing);
   void RetrieveFromVisualSparseMap(
       cv::Mat img, std::vector<PointWithCovariance> &pg,
       const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode *> &plane_map);

@@ -135,6 +135,15 @@ void LogLioTiming(const LioTiming& timing) {
   LogLioIterations(estimation.iterations);
 }
 
+void LogVioTiming(const VioTiming& timing) {
+  LogStageSeconds("vio_imu", timing.imu_seconds);
+  LogStageSeconds("vio_image_preparation", timing.image_preparation_seconds);
+  LogStageSeconds("vio_map_retrieval", timing.map_retrieval_seconds);
+  LogStageSeconds("vio_state_estimation", timing.state_estimation_seconds);
+  LogStageSeconds("vio_map_update", timing.map_update_seconds);
+  LogStageSeconds("vio_visualization", timing.visualization_seconds);
+}
+
 }  // namespace
 
 LivoSystem::LivoSystem(SystemOptions options)
@@ -601,9 +610,11 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
   const bool lidar_update = update.kind == UpdateKind::kLidarOnly ||
                             update.kind == UpdateKind::kLidarInertial;
   LioTiming lio_timing;
-  auto* timing = stage_timing && lidar_update ? &lio_timing : nullptr;
+  VioTiming vio_timing;
   TicToc estimator_timer;
-  const auto result = frontend_.Process(update, timing);
+  const auto result = frontend_.Process(
+      update, stage_timing && lidar_update ? &lio_timing : nullptr,
+      stage_timing && !lidar_update ? &vio_timing : nullptr);
   const double frontend_seconds = estimator_timer.Toc() / 1000.0;
   TimingUpdateScope timing_update(stage_timing && result.updated, lidar_update);
   if (result.updated && options_.propagate_imu) {
@@ -636,7 +647,13 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
     LogStageSeconds("cloud_colorization", colorization_seconds);
     LogStageSeconds("frontend_export", export_seconds);
     LogStageSeconds("frontend_update_total", update_seconds);
-    if (result.updated && timing) LogLioTiming(*timing);
+    if (result.updated) {
+      if (lidar_update) {
+        LogLioTiming(lio_timing);
+      } else {
+        LogVioTiming(vio_timing);
+      }
+    }
   }
   return status;
 }

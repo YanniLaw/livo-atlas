@@ -27,6 +27,8 @@ class PoseGraphTestPeer {
       LivoSystem& system,
       std::function<LoopAdmissionResult(const LoopTask&)> runner);
 
+  static void BlockPendingQueryWrite(LivoSystem& system);
+
   static void Append(LivoSystem& system, Keyframe frame) {
     Enqueue(system, std::move(frame));
     FlushKeyframes(system);

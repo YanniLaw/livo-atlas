@@ -27,6 +27,7 @@ which is included as part of this source code package.
 #include <opencv2/imgproc.hpp>
 #include <stdexcept>
 
+#include "livo_atlas/common/tic_toc.h"
 #include "livo_atlas/image/image_ops.h"
 
 namespace livo_atlas {
@@ -1738,6 +1739,15 @@ void VIOManager::ProcessFrame(
     cv::Mat &img, std::vector<PointWithCovariance> &pg,
     const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode *> &feat_map,
     double img_time) {
+  ProcessFrame(img, pg, feat_map, img_time, nullptr);
+}
+
+void VIOManager::ProcessFrame(
+    cv::Mat& img, std::vector<PointWithCovariance>& pg,
+    const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*>& feat_map,
+    double img_time, VioTiming* timing) {
+  if (timing) *timing = {};
+  TicToc timer(timing != nullptr);
   debug_images_.clear();
   if (width != img.cols || height != img.rows) {
     cv::resize(img, img,
@@ -1751,13 +1761,34 @@ void VIOManager::ProcessFrame(
   new_frame_.reset(new Frame(cam, img));
   UpdateFrameState(*state);
   ResetGrid();
+  if (timing) {
+    timing->image_preparation_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
   RetrieveFromVisualSparseMap(img, pg, feat_map);
+  if (timing) {
+    timing->map_retrieval_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
   ComputeJacobianAndUpdateEkf(img);
+  if (timing) {
+    timing->state_estimation_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
   GenerateVisualMapPoints(img, pg);
+  if (timing) {
+    timing->map_update_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
   DrawTrackedPoints();
   if (plot_flag) ProjectReferencePatches(feat_map);
+  if (timing) {
+    timing->visualization_seconds = timer.Toc() / 1000.0;
+    timer.Tic();
+  }
   UpdateVisualMapPoints(img);
   UpdateReferencePatches(feat_map);
+  if (timing) timing->map_update_seconds += timer.Toc() / 1000.0;
 }
 
 }  // namespace livo_atlas

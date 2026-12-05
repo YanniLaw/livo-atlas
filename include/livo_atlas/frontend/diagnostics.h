@@ -27,6 +27,16 @@ struct LioTiming {
   LioEstimationTiming estimation;
 };
 
+struct VioTiming {
+  double imu_seconds = 0.0;
+  double image_preparation_seconds = 0.0;
+  double map_retrieval_seconds = 0.0;
+  double state_estimation_seconds = 0.0;
+  // Map updates run before and after visualization; this is their sum.
+  double map_update_seconds = 0.0;
+  double visualization_seconds = 0.0;
+};
+
 struct ImuDiagnostic {
   double relative_time = 0.0;
   Eigen::Vector3d angular_velocity = Eigen::Vector3d::Zero();

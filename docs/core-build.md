@@ -169,6 +169,25 @@ livo_atlas::FlushStageTimings();
 外部 CMake 工程通过 `livo_atlas::core` 获得链接依赖，catkin 工程使用
 `${catkin_LIBRARIES}`；安装导出包含 `common/timing.h`。
 
+普通前端调用方可直接取得阶段数据，已有处理入口继续可用：
+
+```cpp
+livo_atlas::LioTiming lio_timing;
+livo_atlas::VioTiming vio_timing;
+const auto result = frontend.Process(update, &lio_timing, &vio_timing);
+```
+
+每次调用先重置两份结构，只填写成功更新对应的类型；空指针关闭对应采样。
+VIO 数据包括 IMU 处理、图像准备、视觉地图检索、状态估计、地图更新与可视化。
+`VIOManager::ProcessFrame` 的新计时重载只填写视觉帧内部阶段，IMU 字段保持零；
+`Frontend` 在成功处理后填写 IMU 字段。完整系统的开启方式仍为
+`diagnostics.stage_timing` / `SystemOptions::stage_timing`。
+
+分发器另外记录三类 `*_admission`，范围是测量回调开始到正常返回，包含返回 false 的
+已完成尝试。回调抛异常不会生成完成样本。该阶段包含现有 LiDAR 预处理等子过程，
+分析时不要重复累加；ROS 消息转换发生在入队之前。其时间字段为实际返回端点，
+VIO 阶段的时间字段则是处理后的记录时刻，阶段归属由更新编号确定。
+
 导出保留原有阶段与迭代计数前缀，并附加单调采样时刻、序号及更新编号。
 两套回放工具在 `stage_timing_capture` 中记录完整性，丢失、缺尾标记或损坏的关联
 不会生成正常分位数。细节和真实回放结果见

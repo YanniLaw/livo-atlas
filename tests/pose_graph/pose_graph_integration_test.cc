@@ -4,6 +4,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -28,6 +29,22 @@ void PoseGraphTestPeer::SetLoopRunner(
     LivoSystem& system,
     std::function<LoopAdmissionResult(const LoopTask&)> runner) {
   system.pose_graph_->runner_for_testing_ = std::move(runner);
+}
+
+void PoseGraphTestPeer::BlockPendingQueryWrite(LivoSystem& system) {
+  ASSERT_TRUE(system.pose_graph_);
+  auto& graph = *system.pose_graph_;
+  const std::lock_guard<std::mutex> lock(graph.mutex_);
+  ASSERT_TRUE(graph.awaiting_commit_ack_);
+  ASSERT_TRUE(graph.query_report_);
+  ASSERT_TRUE(graph.query_report_->result);
+  ASSERT_EQ(graph.query_report_->disposition, LoopDisposition::kAccepted);
+  // The worker cannot write this report until the owner acknowledges the
+  // publication. Earlier completed tasks can give this commit any task ID.
+  const auto task_id = graph.query_report_->result->task.task_id;
+  std::filesystem::create_directory(
+      system.GetKeyframeReadView().directory() / "loop_closure/queries" /
+      (".pending-" + std::to_string(task_id) + ".yml"));
 }
 
 namespace {
@@ -570,11 +587,13 @@ TEST_F(PoseGraphIntegrationTest, PostPublicationFailureIsCommittedAndTerminal) {
     local_options.loop_closure = loop_test::NearbyOptions();
     LivoSystem system(local_options);
     const auto dataset = local_options.exporter.directory / "keyframes";
+    std::uint64_t completed_at_publication = 0;
     system.SetOnlineSubmapCallback([&](const auto& update) {
       if (!update.pose_changes.empty()) {
         if (variant == 0)
           throw std::runtime_error("notification after publication");
-        fs::create_directory(dataset / "loop_closure/queries/.pending-1.yml");
+        completed_at_publication = system.GetLoopStats()->completed;
+        PoseGraphTestPeer::BlockPendingQueryWrite(system);
       }
     });
     for (std::uint64_t id = 0; id < 4; ++id)
@@ -589,7 +608,8 @@ TEST_F(PoseGraphIntegrationTest, PostPublicationFailureIsCommittedAndTerminal) {
     EXPECT_EQ(system.GetPoseSnapshot()->version, 1u);
     if (variant == 1) {
       EXPECT_EQ(system.GetLoopStats()->accepted, 1u);
-      EXPECT_EQ(system.GetLoopStats()->completed, 1u);
+      EXPECT_GT(completed_at_publication, 0u);
+      EXPECT_EQ(system.GetLoopStats()->completed, completed_at_publication);
     }
     const auto report = InspectLoopDataset(dataset);
     EXPECT_EQ(report.status, LoopRecoveryStatus::kIncomplete)

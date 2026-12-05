@@ -105,10 +105,16 @@ FrontendResult Frontend::Process(const SynchronizedUpdate& update) {
 
 FrontendResult Frontend::Process(const SynchronizedUpdate& update,
                                  LioTiming* timing) {
-  if (timing) *timing = {};
+  return Process(update, timing, nullptr);
+}
+
+FrontendResult Frontend::Process(const SynchronizedUpdate& update,
+                                 LioTiming* lio_timing, VioTiming* vio_timing) {
+  if (lio_timing) *lio_timing = {};
+  if (vio_timing) *vio_timing = {};
   // VIO can replace the image header when resizing or converting to grayscale.
   cv::Mat image = update.image;
-  return ProcessUpdate(update, image, timing);
+  return ProcessUpdate(update, image, lio_timing, vio_timing);
 }
 
 FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
@@ -125,13 +131,15 @@ FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
   }
   const auto update = measurements->ToUpdate(options_.imu.enabled);
   const auto result =
-      ProcessUpdate(update, measurements->updates.back().image, nullptr);
+      ProcessUpdate(update, measurements->updates.back().image, nullptr,
+                    nullptr);
   measurements->last_lidar_update_time = result.timestamp;
   return result;
 }
 
 FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
-                                       cv::Mat& image, LioTiming* timing) {
+                                       cv::Mat& image, LioTiming* lio_timing,
+                                       VioTiming* vio_timing) {
   FrontendResult result;
   result.kind = update.kind;
   if (result.kind == UpdateKind::kWaiting) return result;
@@ -141,7 +149,10 @@ FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
     started_ = true;
     result.first_frame = true;
   }
-  const TicToc imu_timer(timing && update.kind != UpdateKind::kVisual);
+  auto* timing = update.kind == UpdateKind::kVisual ? nullptr : lio_timing;
+  auto* visual_timing =
+      update.kind == UpdateKind::kVisual ? vio_timing : nullptr;
+  const TicToc imu_timer(timing || visual_timing);
   estimate_time_ = imu_->Process(update, state_, undistorted_);
   const double imu_seconds = imu_timer.Toc() / 1000.0;
   result.imu_initialized = options_.imu.enabled && !imu_->imu_need_init;
@@ -165,7 +176,11 @@ FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
       }
       break;
     case UpdateKind::kVisual:
-      result.updated = ProcessVisual(image, result.relative_time);
+      result.updated =
+          ProcessVisual(image, result.relative_time, visual_timing);
+      if (result.updated && visual_timing) {
+        visual_timing->imu_seconds = imu_seconds;
+      }
       break;
     default:
       break;
@@ -314,11 +329,12 @@ bool Frontend::ProcessLidar(LioTiming* timing) {
   return true;
 }
 
-bool Frontend::ProcessVisual(cv::Mat& image, double relative_time) {
+bool Frontend::ProcessVisual(cv::Mat& image, double relative_time,
+                             VioTiming* timing) {
   if (world_->empty()) return false;
   visual_->plot_flag = std::fabs(relative_time - options_.visual.plot_time) <
                        (options_.visual.plot_frame_count / 2 * 0.1);
-  visual_->ProcessFrame(image, points_, map_->voxel_map_, relative_time);
+  visual_->ProcessFrame(image, points_, map_->voxel_map_, relative_time, timing);
   return true;
 }
 
