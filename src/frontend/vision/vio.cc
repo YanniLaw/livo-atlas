@@ -733,7 +733,8 @@ void VIOManager::RetrieveFromVisualSparseMap(
       visual_submap->propa_errors.push_back(error);
       visual_submap->search_levels.push_back(search_level);
       visual_submap->errors.push_back(error);
-      visual_submap->warp_patch.push_back(patch_wrap);
+      // The submap takes ownership of this completed patch.
+      visual_submap->warp_patch.push_back(std::move(patch_wrap));
       visual_submap->inv_expo_list.push_back(ref_ftr->inv_expo_time_);
     }
   }
