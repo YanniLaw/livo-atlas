@@ -679,8 +679,13 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
   }
   // Independent bytes permit parallel writes without a shared lock.
   buffers.match_flags.assign(point_count, 0);
+  const auto& voxels = voxel_map_;
+  const auto voxel_end = voxels.end();
+  auto root_voxel = voxel_end;
+  // Each worker can reuse its last root lookup for consecutive points.
 #ifdef LIVO_ATLAS_HAS_OPENMP
-#pragma omp parallel for num_threads(openmp_threads_) if(openmp_threads_ > 1)
+#pragma omp parallel for num_threads(openmp_threads_) if(openmp_threads_ > 1) \
+    firstprivate(root_voxel)
 #endif
   for (std::size_t i = 0; i < point_count; ++i) {
     PointWithCovariance& pv = points[i];
@@ -693,9 +698,11 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
     }
     VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
                             (std::int64_t)loc_xyz[2]);
-    auto iter = voxel_map_.find(position);
-    if (iter != voxel_map_.end()) {
-      VoxelOctreeNode *current_octo = iter->second;
+    if (root_voxel == voxel_end || !(root_voxel->first == position)) {
+      root_voxel = voxels.find(position);
+    }
+    if (root_voxel != voxel_end) {
+      VoxelOctreeNode* current_octo = root_voxel->second;
       PointPlaneMatch single_ptpl;
       bool is_sucess = false;
       double prob = 0;
@@ -723,9 +730,9 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
                                  current_octo->quater_length_)) {
           near_position.z = near_position.z - 1;
         }
-        auto iter_near = voxel_map_.find(near_position);
-        if (iter_near != voxel_map_.end()) {
-          BuildSingleResidual(pv, iter_near->second, 0, is_sucess, prob,
+        const auto near_voxel = voxels.find(near_position);
+        if (near_voxel != voxel_end) {
+          BuildSingleResidual(pv, near_voxel->second, 0, is_sucess, prob,
                               single_ptpl);
         }
       }

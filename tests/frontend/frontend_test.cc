@@ -70,7 +70,8 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
     std::vector<float> matches;
   };
   const Scan scans[] = {
-      {{0.75, 0.25, 0.5, 0.625}, {0.75, 0.25, 0.5, 0.625}},
+      {{0.75, 0.25, 1.25, 1.75, 2.0, 0.5, 1.5, 1.375},
+       {0.75, 0.25, 1.25, 1.75, 0.5, 1.5, 1.375}},
       {{2.0, 0.375}, {0.375}},
       {{}, {}},
       {{0.125, 2.0, 0.75, 2.0, 0.5}, {0.125, 0.75, 0.5}},
@@ -78,8 +79,13 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
   };
   VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
   InitializeTestPlane(voxel);
+  VoxelOctreeNode second_voxel(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(second_voxel);
+  second_voxel.voxel_center_[0] = 1.5;
+  second_voxel.plane_ptr_->center_.x() = 1.5;
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
-      {VOXEL_LOCATION(0, 0, 0), &voxel}};
+      {VOXEL_LOCATION(0, 0, 0), &voxel},
+      {VOXEL_LOCATION(1, 0, 0), &second_voxel}};
   VoxelMapOptions options;
   options.max_voxel_size_ = 1.0;
   options.max_iterations_ = 5;
@@ -108,6 +114,8 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
       ASSERT_EQ(residuals.size(), scan.matches.size());
       for (std::size_t i = 0; i < residuals.size(); ++i) {
         EXPECT_DOUBLE_EQ(residuals[i].point_w_.x(), scan.matches[i]);
+        const double center_x = scan.matches[i] < 1.0f ? 0.5 : 1.5;
+        EXPECT_DOUBLE_EQ(residuals[i].center_.x(), center_x);
         EXPECT_FLOAT_EQ(residuals[i].dis_to_plane_, 0.0f);
       }
     }

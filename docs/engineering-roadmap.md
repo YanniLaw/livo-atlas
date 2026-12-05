@@ -304,3 +304,7 @@ Noetic 原速对照覆盖完整 Retail 和 CBD 前 119 秒。四次回放均收�
 `EstimateState()` 每轮按命中索引读取候选残差，每帧在终止迭代后生成一次完整列表。原速诊断分别将 Retail 和 CBD 的串行汇集 P99 从 1.38 ms 降到 0.43 ms、从 2.43 ms 降到 0.80 ms。
 
 [残差索引实现与验证](superpowers/plans/2026-12-05-lio-residual-indices.md)
+
+CBD 同版复跑的 LiDAR 排队 P99 从 4.39 ms 变为 0.13 ms。匹配采样中，树访问与平面评分占已计时分段约 64%–66%。按线程复用相邻点的根体素后，两段诊断中实际主体素查询减少 53.3% 和 47.9%，逐轮残差摘要一致。
+
+[慢帧归因、查询复用与原速验证](superpowers/plans/2026-12-05-lio-tail-latency.md)
