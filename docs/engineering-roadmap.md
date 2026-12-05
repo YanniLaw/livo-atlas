@@ -296,3 +296,7 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 `EstimateState()` 复用候选残差和命中标志缓冲区，每轮按当前点数重置命中标志。配对回放中，Retail 和 CBD 的残差搜索 P99 分别下降 37.6% 和 40.8%。
 
 [残差缓冲区实现与配对回放结果](superpowers/plans/2026-12-05-lio-residual-buffers.md)
+
+Noetic 原速对照覆盖完整 Retail 和 CBD 前 119 秒。四次回放均收齐输入，LiDAR 和图像输入与发布的计数差在进度采样中保持有界。串行汇集占两份数据残差搜索累计耗时的约 30%，下一步先验证按命中索引汇集。
+
+[原速运行结果与残差汇集采样](superpowers/plans/2026-12-05-lio-realtime-replay.md)
