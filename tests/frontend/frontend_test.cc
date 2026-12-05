@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -95,8 +96,16 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
     map.extR_.setIdentity();
     map.extT_.setZero();
     FilterState propagated;
+    std::size_t maximum_points = 0;
     for (const auto& scan : scans) {
       SCOPED_TRACE(scan.points.size());
+      maximum_points = std::max(maximum_points, scan.points.size());
+      for (auto& point : map.pv_list_) {
+        point.point_i.setOnes();
+        point.var_nostate.setOnes();
+        point.point_crossmat.setOnes();
+        point.normal.setOnes();
+      }
       map.feats_down_body_->clear();
       for (const float x : scan.points) {
         Point point{};
@@ -110,6 +119,19 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
       LioEstimationTiming timing;
       map.EstimateState(propagated, &timing);
       EXPECT_EQ(timing.iterations, 2);
+      ASSERT_EQ(map.pv_list_.size(), scan.points.size());
+      EXPECT_GE(map.pv_list_.capacity(), maximum_points);
+      for (std::size_t i = 0; i < map.pv_list_.size(); ++i) {
+        const auto& point = map.pv_list_[i];
+        EXPECT_TRUE(point.point_i.isZero(0.0));
+        EXPECT_TRUE(point.var_nostate.isZero(0.0));
+        EXPECT_TRUE(point.point_crossmat.isZero(0.0));
+        if (scan.points[i] == 2.0f) {
+          EXPECT_TRUE(point.normal.isZero(0.0));
+        } else {
+          EXPECT_TRUE(point.normal.isApprox(Eigen::Vector3d::UnitZ(), 0.0));
+        }
+      }
       const auto& residuals = map.ptpl_list_;
       ASSERT_EQ(residuals.size(), scan.matches.size());
       for (std::size_t i = 0; i < residuals.size(); ++i) {
@@ -167,6 +189,65 @@ TEST(VoxelMapTest, ResidualsUseTheLastIterationAtTheLimit) {
   ASSERT_EQ(map.ptpl_list_.size(), 1);
   EXPECT_TRUE(map.ptpl_list_.front().point_b_.isApprox(body_point, 0.0));
   EXPECT_TRUE(map.ptpl_list_.front().point_w_.isApprox(expected_world, 0.0));
+}
+
+TEST(VoxelMapTest, TransformResetsMetadataAsPointCountChanges) {
+  VoxelMapOptions options;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels;
+  VoxelMapManager map(options, voxels);
+  map.extR_ =
+      Eigen::AngleAxisd(0.2, Eigen::Vector3d::UnitY()).toRotationMatrix();
+  map.extT_ = Eigen::Vector3d(0.01, -0.02, 0.03);
+  const Eigen::Matrix3d rotation =
+      Eigen::AngleAxisd(0.3, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+  const Eigen::Vector3d translation(1.0, 2.0, 3.0);
+  PointCloud::Ptr input(new PointCloud);
+  pcl::PointCloud<pcl::PointXYZI>::Ptr world(
+      new pcl::PointCloud<pcl::PointXYZI>);
+  const pcl::PointCloud<pcl::PointXYZI> empty;
+  for (const std::size_t size : {8, 2, 0, 16, 3, 0}) {
+    SCOPED_TRACE(size);
+    input->clear();
+    for (std::size_t i = 0; i < size; ++i) {
+      Point point{};
+      point.x = static_cast<float>(i) * 0.25f;
+      point.y = -0.5f;
+      point.z = 0.75f;
+      point.intensity = static_cast<float>(i) + 2.5f;
+      input->push_back(point);
+    }
+    world->header.seq = 7;
+    world->header.stamp = 123;
+    world->header.frame_id = "previous_frame";
+    world->width = 7;
+    world->height = 9;
+    world->is_dense = false;
+    world->sensor_origin_.setOnes();
+    world->sensor_orientation_.coeffs().setOnes();
+
+    map.TransformLidar(rotation, translation, input, world);
+
+    ASSERT_EQ(world->size(), size);
+    EXPECT_EQ(world->header.seq, empty.header.seq);
+    EXPECT_EQ(world->header.stamp, empty.header.stamp);
+    EXPECT_EQ(world->header.frame_id, empty.header.frame_id);
+    EXPECT_EQ(world->width, empty.width);
+    EXPECT_EQ(world->height, empty.height);
+    EXPECT_EQ(world->is_dense, empty.is_dense);
+    EXPECT_TRUE(world->sensor_origin_.isApprox(empty.sensor_origin_, 0.0f));
+    EXPECT_TRUE(
+        world->sensor_orientation_.isApprox(empty.sensor_orientation_, 0.0f));
+    for (std::size_t i = 0; i < size; ++i) {
+      const auto& point = input->points[i];
+      Eigen::Vector3d expected(point.x, point.y, point.z);
+      expected = rotation * (map.extR_ * expected + map.extT_) + translation;
+      const auto& transformed = world->points[i];
+      EXPECT_FLOAT_EQ(transformed.x, static_cast<float>(expected.x()));
+      EXPECT_FLOAT_EQ(transformed.y, static_cast<float>(expected.y()));
+      EXPECT_FLOAT_EQ(transformed.z, static_cast<float>(expected.z()));
+      EXPECT_FLOAT_EQ(transformed.intensity, point.intensity);
+    }
+  }
 }
 
 TEST(VoxelMapTest, BestPlaneUsesStrictProbabilityOrder) {
