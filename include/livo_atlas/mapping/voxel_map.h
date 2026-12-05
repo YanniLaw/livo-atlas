@@ -214,8 +214,8 @@ class VoxelMapManager {
 
   void UpdateVoxelMap(const std::vector<PointWithCovariance> &input_points);
 
-  void BuildResidualListOMP(std::vector<PointWithCovariance> &pv_list,
-                            std::vector<PointPlaneMatch> &ptpl_list);
+  void BuildResidualListOMP(std::vector<PointWithCovariance>& points,
+                            std::vector<PointPlaneMatch>& residuals);
 
   void BuildSingleResidual(PointWithCovariance &pv,
                            const VoxelOctreeNode *current_octo,
@@ -230,7 +230,17 @@ class VoxelMapManager {
                            const int &z_min);
 
  private:
+  struct ResidualBuffers {
+    std::vector<PointPlaneMatch> candidates;
+    std::vector<std::uint8_t> match_flags;
+  };
+
+  void BuildResiduals(std::vector<PointWithCovariance>& points,
+                      std::vector<PointPlaneMatch>& residuals,
+                      ResidualBuffers& buffers);
+
   const int openmp_threads_ = 2;
+  ResidualBuffers residual_buffers_;
 
   void GetUpdatePlane(const VoxelOctreeNode *current_octo,
                       int pub_max_voxel_layer,

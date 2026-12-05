@@ -400,7 +400,7 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
       timing->residual_preparation_seconds += timer.Toc() / 1000.0;
       timer.Tic();
     }
-    BuildResidualListOMP(pv_list_, ptpl_list_);
+    BuildResiduals(pv_list_, ptpl_list_, residual_buffers_);
     if (timing) {
       timing->residual_search_seconds += timer.Toc() / 1000.0;
       timer.Tic();
@@ -678,20 +678,31 @@ void VoxelMapManager::UpdateVoxelMap(
 }
 
 void VoxelMapManager::BuildResidualListOMP(
-    std::vector<PointWithCovariance> &pv_list,
-    std::vector<PointPlaneMatch> &ptpl_list) {
-  int max_layer = config_setting_.max_layer_;
-  double voxel_size = config_setting_.max_voxel_size_;
-  double sigma_num = config_setting_.sigma_num_;
-  ptpl_list.clear();
-  std::vector<PointPlaneMatch> all_ptpl_list(pv_list.size());
+    std::vector<PointWithCovariance>& points,
+    std::vector<PointPlaneMatch>& residuals) {
+  // Direct callers own their scratch even when they share a read-only map.
+  ResidualBuffers buffers;
+  BuildResiduals(points, residuals, buffers);
+}
+
+void VoxelMapManager::BuildResiduals(std::vector<PointWithCovariance>& points,
+                                     std::vector<PointPlaneMatch>& residuals,
+                                     ResidualBuffers& buffers) {
+  const double voxel_size = config_setting_.max_voxel_size_;
+  const std::size_t point_count = points.size();
+  residuals.clear();
+  if (buffers.candidates.size() < point_count) {
+    // Discard old scratch values before growing the buffer.
+    buffers.candidates.clear();
+    buffers.candidates.resize(point_count);
+  }
   // Independent bytes permit parallel writes without a shared lock.
-  std::vector<std::uint8_t> useful_ptpl(pv_list.size(), 0);
+  buffers.match_flags.assign(point_count, 0);
 #ifdef LIVO_ATLAS_HAS_OPENMP
 #pragma omp parallel for num_threads(openmp_threads_) if(openmp_threads_ > 1)
 #endif
-  for (std::size_t i = 0; i < pv_list.size(); ++i) {
-    PointWithCovariance &pv = pv_list[i];
+  for (std::size_t i = 0; i < point_count; ++i) {
+    PointWithCovariance& pv = points[i];
     float loc_xyz[3];
     for (int j = 0; j < 3; j++) {
       loc_xyz[j] = pv.point_w[j] / voxel_size;
@@ -738,14 +749,14 @@ void VoxelMapManager::BuildResidualListOMP(
         }
       }
       if (is_sucess) {
-        useful_ptpl[i] = 1;
-        all_ptpl_list[i] = single_ptpl;
+        buffers.match_flags[i] = 1;
+        buffers.candidates[i] = single_ptpl;
       }
     }
   }
-  for (std::size_t i = 0; i < useful_ptpl.size(); i++) {
-    if (useful_ptpl[i]) {
-      ptpl_list.push_back(all_ptpl_list[i]);
+  for (std::size_t i = 0; i < point_count; ++i) {
+    if (buffers.match_flags[i]) {
+      residuals.push_back(buffers.candidates[i]);
     }
   }
 }

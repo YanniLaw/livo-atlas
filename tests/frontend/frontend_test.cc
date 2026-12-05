@@ -2,7 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <stdexcept>
+#include <unordered_map>
+#include <vector>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -10,6 +13,7 @@
 
 #include "installed_consumer/scenario.h"
 #include "livo_atlas/frontend/imu/imu_processor.h"
+#include "livo_atlas/mapping/voxel_map.h"
 
 namespace livo_atlas {
 namespace {
@@ -45,6 +49,60 @@ TEST(FrontendTest, DifferentInstanceBudgetsPreserveOpenmpDefaults) {
 #ifdef _OPENMP
     EXPECT_EQ(omp_get_max_threads(), previous);
 #endif
+  }
+}
+
+TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
+  struct Scan {
+    std::vector<float> points;
+    std::vector<float> matches;
+  };
+  const Scan scans[] = {
+      {{0.75, 0.25, 0.5, 0.625}, {0.75, 0.25, 0.5, 0.625}},
+      {{2.0, 0.375}, {0.375}},
+      {{}, {}},
+      {{0.125, 2.0, 0.75, 2.0, 0.5}, {0.125, 0.75, 0.5}},
+      {{2.0, 2.0, 2.0, 2.0, 2.0}, {}},
+  };
+  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+  for (double& coordinate : voxel.voxel_center_) coordinate = 0.5;
+  voxel.quater_length_ = 0.25f;
+  voxel.plane_ptr_->center_ = Eigen::Vector3d(0.5, 0.5, 0.25);
+  voxel.plane_ptr_->normal_ = Eigen::Vector3d::UnitZ();
+  voxel.plane_ptr_->d_ = -0.25f;
+  voxel.plane_ptr_->radius_ = 1.0f;
+  voxel.plane_ptr_->is_plane_ = true;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+      {VOXEL_LOCATION(0, 0, 0), &voxel}};
+  VoxelMapOptions options;
+  options.max_voxel_size_ = 1.0;
+  options.max_iterations_ = 1;
+  for (const int threads : {1, 2}) {
+    SCOPED_TRACE(threads);
+    VoxelMapManager map(options, voxels, threads);
+    map.extR_.setIdentity();
+    map.extT_.setZero();
+    FilterState propagated;
+    for (const auto& scan : scans) {
+      SCOPED_TRACE(scan.points.size());
+      map.feats_down_body_->clear();
+      for (const float x : scan.points) {
+        Point point{};
+        point.x = x;
+        point.y = 0.5f;
+        point.z = 0.25f;
+        map.feats_down_body_->push_back(point);
+      }
+      map.feats_down_size_ = static_cast<int>(scan.points.size());
+      map.state_ = propagated;
+      map.EstimateState(propagated);
+      const auto& residuals = map.ptpl_list_;
+      ASSERT_EQ(residuals.size(), scan.matches.size());
+      for (std::size_t i = 0; i < residuals.size(); ++i) {
+        EXPECT_DOUBLE_EQ(residuals[i].point_w_.x(), scan.matches[i]);
+        EXPECT_FLOAT_EQ(residuals[i].dis_to_plane_, 0.0f);
+      }
+    }
   }
 }
 

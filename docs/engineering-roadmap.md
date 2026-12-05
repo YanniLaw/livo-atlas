@@ -289,6 +289,10 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 
 [状态估计分段规则与实测](superpowers/plans/2026-12-05-lio-estimation-timing.md)
 
-默认两线程回放中，点面残差搜索占最慢约 1% 的 LIO 更新总耗时的 49.9% 至 52.5%。两份数据的函数内采样均显示临时数组准备是可单独优化的一段，下一步先验证缓冲区复用。
+默认两线程的基线回放中，点面残差搜索占最慢约 1% 的 LIO 更新总耗时的 49.9% 至 52.5%。两份数据的函数内采样均显示临时数组准备是可单独优化的一段。
 
 [两线程基线、残差搜索采样与优化范围](superpowers/plans/2026-12-05-lio-residual-profile.md)
+
+`EstimateState()` 复用候选残差和命中标志缓冲区，每轮按当前点数重置命中标志。配对回放中，Retail 和 CBD 的残差搜索 P99 分别下降 37.6% 和 40.8%。
+
+[残差缓冲区实现与配对回放结果](superpowers/plans/2026-12-05-lio-residual-buffers.md)
