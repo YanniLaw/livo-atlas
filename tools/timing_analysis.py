@@ -3,6 +3,11 @@
 import math
 import re
 
+try:
+    from .mapping_log import read_timing_records
+except ImportError:
+    from mapping_log import read_timing_records
+
 
 STAGE = re.compile(r'livo_atlas timing stage=(\w+) seconds=(\S+)')
 FRONTEND = re.compile(
@@ -42,48 +47,56 @@ def analyze_lines(lines):
             raise ValueError('Invalid timing sample: ' + token)
         destination.setdefault(name, []).append(value)
 
-    for line in lines:
-        if 'frontend.openmp_threads=' in line:
-            match = FRONTEND_CONFIG.search(line)
-            if not match:
-                raise ValueError('Invalid frontend thread configuration')
-            count = int(match[1])
-            if count <= 0:
-                raise ValueError('Invalid frontend thread budget')
-            value = dict(openmp_threads=count, openmp_available=match[2] == 'true')
-            if value not in configuration['frontend']:
-                configuration['frontend'].append(value)
-        if 'pose_graph.num_background_threads=' in line:
-            match = POSE_GRAPH_CONFIG.search(line)
-            if not match or int(match[1]) <= 0:
-                raise ValueError('Invalid pose graph thread budget')
-            value = dict(background_threads=int(match[1]))
-            if value not in configuration['pose_graph']:
-                configuration['pose_graph'].append(value)
-        match = STAGE.search(line)
-        if match:
-            append(stages, match)
-        match = FRONTEND.search(line)
-        if match:
-            append(frontend, match)
-        if 'livo_atlas loop_geometry_cache ' in line:
-            fields = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', line)}
-            if not CACHE_FIELDS <= fields.keys():
-                raise ValueError('Incomplete geometry cache record')
-            if fields['built'] not in (0, 1) or fields['reader_reset'] not in (0, 1):
-                raise ValueError('Invalid cache boolean')
-            cache['requests'] += 1
-            cache['builds'] += fields['built']
-            cache['hits'] += 1 - fields['built']
-            cache['reader_resets'] += fields['reader_reset']
-            cache['cloud_reads'] += fields['cloud_reads']
-            cache['evictions'] += fields['evictions']
-            cache['max_resident_submaps'] = max(
-                cache['max_resident_submaps'], fields['resident_submaps'])
+    def inspect_lines():
+        for line in lines:
+            if 'frontend.openmp_threads=' in line:
+                match = FRONTEND_CONFIG.search(line)
+                if not match:
+                    raise ValueError('Invalid frontend thread configuration')
+                count = int(match[1])
+                if count <= 0:
+                    raise ValueError('Invalid frontend thread budget')
+                value = dict(openmp_threads=count, openmp_available=match[2] == 'true')
+                if value not in configuration['frontend']:
+                    configuration['frontend'].append(value)
+            if 'pose_graph.num_background_threads=' in line:
+                match = POSE_GRAPH_CONFIG.search(line)
+                if not match or int(match[1]) <= 0:
+                    raise ValueError('Invalid pose graph thread budget')
+                value = dict(background_threads=int(match[1]))
+                if value not in configuration['pose_graph']:
+                    configuration['pose_graph'].append(value)
+            match = STAGE.search(line)
+            if match:
+                # Preserve the stricter legacy analyzer's duration validation.
+                append(stages, match)
+            match = FRONTEND.search(line)
+            if match:
+                append(frontend, match)
+            if 'livo_atlas loop_geometry_cache ' in line:
+                fields = {k: int(v) for k, v in re.findall(r'(\w+)=(\d+)', line)}
+                if not CACHE_FIELDS <= fields.keys():
+                    raise ValueError('Incomplete geometry cache record')
+                if fields['built'] not in (0, 1) or fields['reader_reset'] not in (0, 1):
+                    raise ValueError('Invalid cache boolean')
+                cache['requests'] += 1
+                cache['builds'] += fields['built']
+                cache['hits'] += 1 - fields['built']
+                cache['reader_resets'] += fields['reader_reset']
+                cache['cloud_reads'] += fields['cloud_reads']
+                cache['evictions'] += fields['evictions']
+                cache['max_resident_submaps'] = max(
+                    cache['max_resident_submaps'], fields['resident_submaps'])
+            yield line
+
+    _, capture = read_timing_records(inspect_lines())
+    if capture['errors']:
+        raise ValueError('; '.join(capture['errors']))
     if not stages and not frontend:
         raise ValueError('No recognized timing samples')
     return dict(schema_version=1,
                 stages={k: summarize(v) for k, v in stages.items()},
                 frontend={k: summarize(v) for k, v in frontend.items()},
+                stage_timing_capture=capture,
                 thread_configuration=configuration,
                 cache=cache)

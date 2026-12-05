@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <ctime>
 #include <exception>
 #include <filesystem>
@@ -18,6 +19,7 @@
 
 #include "core/fixtures.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/timing.h"
 #include "livo_atlas/io/loop_closure_store.h"
 
 namespace livo_atlas {
@@ -49,7 +51,7 @@ using DispatchStatus = SensorDispatcher::DispatchStatus;
 
 class EnqueueLog : public google::LogSink {
  public:
-  explicit EnqueueLog(std::function<void()> on_enqueue)
+  explicit EnqueueLog(std::function<void(std::string_view)> on_enqueue)
       : on_enqueue_(std::move(on_enqueue)) {
     google::AddLogSink(this);
   }
@@ -61,28 +63,55 @@ class EnqueueLog : public google::LogSink {
             std::size_t message_len) override {
     const std::string_view text(message, message_len);
     if (text.find("_enqueue_wait seconds=") != std::string_view::npos) {
-      on_enqueue_();
+      on_enqueue_(text);
     }
   }
 
  private:
-  const std::function<void()> on_enqueue_;
+  const std::function<void(std::string_view)> on_enqueue_;
 };
 
-TEST(SensorDispatchTest, NotifiesBeforeWritingEnqueueTiming) {
+TEST(SensorDispatchTest, NotifiesBeforeDeferredEnqueueTimingOutput) {
+  FlushStageTimings();
+  InitializeStageTimings();
   const auto options = test::Options(FrontendMode::kLidarOnly);
   int notifications = 0;
   std::vector<int> notifications_at_log;
-  EnqueueLog log([&] { notifications_at_log.push_back(notifications); });
+  std::vector<std::int64_t> notification_times;
+  std::vector<std::int64_t> enqueue_times;
+  EnqueueLog log([&](std::string_view text) {
+    notifications_at_log.push_back(notifications);
+    const auto position = text.find(" time_ns=");
+    if (position == std::string_view::npos) {
+      ADD_FAILURE() << "Enqueue timing has no sampling timestamp";
+      return;
+    }
+    enqueue_times.push_back(std::stoll(std::string(text.substr(position + 9))));
+  });
   SensorDispatcher input(options.sensor_buffer, true, [](auto) { return true; },
-                         [&] { ++notifications; });
+                         [&] {
+                           ++notifications;
+                           notification_times.push_back(
+                               std::chrono::duration_cast<
+                                   std::chrono::nanoseconds>(
+                                   SteadyClock::now().time_since_epoch())
+                                   .count());
+                         });
 
   ASSERT_TRUE(input.Add(test::Scan(100)));
   ASSERT_TRUE(input.Add(Imu{100.25}));
   ASSERT_TRUE(input.Add(TimedImage{99.9, {}}));
 
   EXPECT_EQ(notifications, 3);
-  EXPECT_EQ(notifications_at_log, (std::vector<int>{1, 2, 3}));
+  EXPECT_TRUE(notifications_at_log.empty());
+  EXPECT_TRUE(input.Close());
+  FlushStageTimings();
+  EXPECT_EQ(notifications_at_log, (std::vector<int>{3, 3, 3}));
+  ASSERT_EQ(enqueue_times.size(), 3u);
+  ASSERT_EQ(notification_times.size(), 3u);
+  for (std::size_t i = 0; i < enqueue_times.size(); ++i) {
+    EXPECT_LE(enqueue_times[i], notification_times[i]);
+  }
 }
 
 template <typename Operation>

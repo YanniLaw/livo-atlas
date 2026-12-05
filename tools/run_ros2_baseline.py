@@ -20,7 +20,7 @@ try:
         count_published_updates, glog_severity, read_input_counts,
         read_mapping_log, read_node_logs, read_path_max_poses,
         read_sensor_input_stats, summarize_frontend_updates,
-        summarize_stage_timings)
+        summarize_stage_timing_capture)
 except ImportError:
     from gaussian_replay_options import (add_gaussian_arguments,
         gaussian_parameters, validate_gaussian_arguments)
@@ -28,7 +28,7 @@ except ImportError:
         count_published_updates, glog_severity, read_input_counts,
         read_mapping_log, read_node_logs, read_path_max_poses,
         read_sensor_input_stats, summarize_frontend_updates,
-        summarize_stage_timings)
+        summarize_stage_timing_capture)
 
 
 def exited_cleanly(returncode, log):
@@ -36,6 +36,13 @@ def exited_cleanly(returncode, log):
             and not any(text in log for text in (
                 'terminate called', 'Segmentation fault', 'AddressSanitizer', '[FATAL]'))
             and not any(glog_severity(line) == 'F' for line in log.splitlines()))
+
+
+def stage_timing_errors(enabled, updates, timings, capture):
+    errors = list(capture['errors'])
+    if enabled and any(updates.values()) and not timings and capture['format'] == 'none':
+        errors.append('Stage timing enabled but no samples were captured after frontend updates')
+    return errors
 
 
 def count_mismatches(expected, observed):
@@ -513,7 +520,8 @@ def main():
     clean = exited_cleanly(process.returncode, node_log)
     updates, timings = summarize_frontend_updates(node_log, np)
     published_updates = count_published_updates(node_log, updates)
-    stage_timings, buffer_peaks = summarize_stage_timings(node_log, np)
+    stage_timings, buffer_peaks, timing_capture = summarize_stage_timing_capture(node_log, np)
+    timing_errors = stage_timing_errors(args.stage_timing, updates, stage_timings, timing_capture)
     lio, vio = updates['lio'], updates['vio']
     path_max_poses = read_path_max_poses(node_log)
     path_size = 0
@@ -537,7 +545,7 @@ def main():
         json.dumps(geometry_observation, indent=2) + '\n')
     (output / 'semantic-output.json').write_text(json.dumps(semantic, indent=2))
     np.savetxt(output / 'odometry.txt', np.asarray(odometry))
-    summary = dict(passed=clean and not mismatches and not node_mismatches and payload_exact and finite and trajectory_valid and not publication_issues and not geometry_observation['errors'] and not gaussian_observation['errors'],
+    summary = dict(passed=clean and not mismatches and not node_mismatches and payload_exact and finite and trajectory_valid and not publication_issues and not geometry_observation['errors'] and not gaussian_observation['errors'] and not timing_errors,
                    clean_shutdown=clean, returncode=process.returncode, duration_requested_s=args.duration,
                    gaussian_publish_preview=gaussian_observation['enabled'],
                    keyframes_enabled=keyframes_enabled,
@@ -569,6 +577,8 @@ def main():
                    path_max_poses=path_max_poses, path_serialized_bytes=path_bytes,
                    lio_cycles=lio, vio_cycles=vio, timing_seconds=timings,
                    stage_timing_seconds=stage_timings, sensor_buffer_peaks=buffer_peaks,
+                   stage_timing_capture=timing_capture,
+                   stage_timing_errors=timing_errors,
                    sensor_input=read_sensor_input_stats(node_log),
                    ros_published_updates=published_updates,
                    output_issues=publication_issues,

@@ -132,7 +132,7 @@ void LogLioTiming(const LioTiming& timing) {
                   estimation.jacobian_seconds);
   LogStageSeconds(first_map ? "lio_first_ekf_update" : "lio_ekf_update",
                   estimation.ekf_update_seconds);
-  LOG(INFO) << "livo_atlas lio_estimation iterations=" << estimation.iterations;
+  LogLioIterations(estimation.iterations);
 }
 
 }  // namespace
@@ -162,6 +162,7 @@ LivoSystem::LivoSystem(SystemOptions options,
                             options_, std::move(on_backend_ready))
                       : nullptr),
       writer_(options_.exporter) {
+  if (options_.stage_timing) InitializeStageTimings();
   const auto& pre = options_.preprocess;
   preprocess_.Configure(pre.features, pre.lidar_type, pre.blind,
                         pre.point_filter);
@@ -604,6 +605,7 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
   TicToc estimator_timer;
   const auto result = frontend_.Process(update, timing);
   const double frontend_seconds = estimator_timer.Toc() / 1000.0;
+  TimingUpdateScope timing_update(stage_timing && result.updated, lidar_update);
   if (result.updated && options_.propagate_imu) {
     latest_estimate_ = result.estimate;
     latest_estimate_time_ = result.timestamp;

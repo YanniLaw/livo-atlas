@@ -67,10 +67,11 @@ bool SensorDispatcher::Add(Measurement measurement) {
       accepted = true;
     }
   }
-  // Notify the consumer before timing output can delay the producer.
+  // Wake the consumer before recording diagnostics on the producer.
   if (on_ready_) on_ready_();
   if (accepted && stage_timing_) {
-    LogStageTiming(kEnqueueStages[sensor_index], enqueue_time - start);
+    LogStageTiming(kEnqueueStages[sensor_index], enqueue_time - start,
+                   enqueue_time);
   }
   return accepted;
 }

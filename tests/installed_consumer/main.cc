@@ -8,6 +8,7 @@
 #include "system_scenario.h"
 
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/timing.h"
 
 int main(int argc, char** argv) {
   livo_atlas::InitializeLogging(argv[0]);
@@ -37,6 +38,9 @@ int main(int argc, char** argv) {
     LOG(ERROR) << error.what();
     return 1;
   }
+  livo_atlas::InitializeStageTimings();
+  livo_atlas::LogStageSeconds("installed_consumer", 0.0);
+  livo_atlas::FlushStageTimings();
   LOG(INFO)
       << "Installed core: repeated LO, LIO, tracked VIO and online submaps "
          "and geometry submaps passed";

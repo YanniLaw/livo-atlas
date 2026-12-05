@@ -537,7 +537,7 @@ def main(values=None):
                 'OMP_NUM_THREADS', 'OMP_THREAD_LIMIT', 'OMP_DYNAMIC',
                 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS') if name in os.environ},
             tool_sha256={name: digest(PACKAGE / 'tools' / name) for name in
-                         ('run_regression.py', 'timing_analysis.py')})
+                         ('run_regression.py', 'timing_analysis.py', 'mapping_log.py')})
         if args.sdk_build:
             result = stage('sdk', lambda out: build_and_test(
                 args.sdk_build, out, args.jobs, args.ctest_regex, args.timeout))

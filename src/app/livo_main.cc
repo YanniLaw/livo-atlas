@@ -5,6 +5,7 @@
 #include "livo_atlas/app/livo_node.h"
 #include "livo_atlas/app/shutdown_signal.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/timing.h"
 
 #if LIVO_ATLAS_ROS_VERSION == 1
 #include <ros/init.h>
@@ -47,6 +48,8 @@ int main(int argc, char** argv) {
   } catch (...) {
     LOG(ERROR) << "LIVO initialization or processing failed: unknown exception";
   }
+  // The node and its producers have stopped, including after an exception.
+  livo_atlas::FlushStageTimings();
 #if LIVO_ATLAS_ROS_VERSION == 1
   ros::shutdown();
 #else

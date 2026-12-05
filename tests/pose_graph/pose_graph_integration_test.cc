@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/timing.h"
 #include "livo_atlas/loop_closure/loop_closure.h"
 #include "livo_atlas/pose_graph/pose_graph.h"
 #include "pose_graph/pose_graph_fixtures.h"
@@ -225,6 +226,7 @@ TEST_F(PoseGraphIntegrationTest, LatestOnlyButCompleteMetadata) {
 }
 
 TEST_F(PoseGraphIntegrationTest, PoseDeliveryTimingFollowsOwnerCallbacks) {
+  FlushStageTimings();
   for (const bool enabled : {false, true}) {
     auto config = options_;
     config.exporter.directory /= enabled ? "timed" : "untimed";
@@ -246,6 +248,7 @@ TEST_F(PoseGraphIntegrationTest, PoseDeliveryTimingFollowsOwnerCallbacks) {
     for (std::uint64_t id = 0; id < 4; ++id)
       PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
     system.Finish();
+    FlushStageTimings();
     ASSERT_TRUE(delivered);
     ASSERT_EQ(system.GetLoopStats()->accepted, 1u);
     // Ordinary keyframe and seal publications must not reuse the timestamp.
@@ -255,6 +258,7 @@ TEST_F(PoseGraphIntegrationTest, PoseDeliveryTimingFollowsOwnerCallbacks) {
 }
 
 TEST_F(PoseGraphIntegrationTest, RejectedQueriesHaveNoPoseDeliveryTiming) {
+  FlushStageTimings();
   auto config = options_;
   config.exporter.directory /= "rejected";
   config.stage_timing = true;
@@ -265,6 +269,7 @@ TEST_F(PoseGraphIntegrationTest, RejectedQueriesHaveNoPoseDeliveryTiming) {
   for (std::uint64_t id = 0; id < 4; ++id)
     PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
   system.Finish();
+  FlushStageTimings();
   EXPECT_GT(system.GetLoopStats()->rejected, 0u);
   EXPECT_EQ(system.GetLoopStats()->accepted, 0u);
   EXPECT_EQ(log.Count("loop_pose_delivery_latency"), 0u);
@@ -273,6 +278,7 @@ TEST_F(PoseGraphIntegrationTest, RejectedQueriesHaveNoPoseDeliveryTiming) {
 
 TEST_F(PoseGraphIntegrationTest,
        FailedOwnerCallbackHasNoSuccessfulDeliveryTiming) {
+  FlushStageTimings();
   auto config = options_;
   config.exporter.directory /= "failed-delivery";
   config.stage_timing = true;
@@ -286,12 +292,15 @@ TEST_F(PoseGraphIntegrationTest,
   for (std::uint64_t id = 0; id < 4; ++id)
     PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud_));
   EXPECT_THROW(system.Finish(), std::runtime_error);
+  // The callback failure stops the backend before it returns to the owner.
+  FlushStageTimings();
   EXPECT_EQ(system.GetPoseFrontier().version, 1u);
   EXPECT_EQ(log.Count("loop_pose_delivery_latency"), 0u);
   EXPECT_EQ(log.Count("loop_pose_publication_wait"), 0u);
 }
 
 TEST_F(PoseGraphIntegrationTest, ExternalPoseUpdatesHaveNoLoopDeliveryTiming) {
+  FlushStageTimings();
   auto config = options_;
   config.exporter.directory /= "external-pose";
   config.stage_timing = true;
@@ -304,6 +313,7 @@ TEST_F(PoseGraphIntegrationTest, ExternalPoseUpdatesHaveNoLoopDeliveryTiming) {
   for (auto& pose : update.poses) pose.map_from_body.translation.x() += 1;
   system.ApplyPoseUpdate(update);
   system.Finish();
+  FlushStageTimings();
   EXPECT_EQ(system.GetPoseFrontier().version, 1u);
   EXPECT_EQ(log.Count("loop_pose_delivery_latency"), 0u);
   EXPECT_EQ(log.Count("loop_pose_publication_wait"), 0u);

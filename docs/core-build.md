@@ -77,7 +77,8 @@ target_link_libraries(my_frontend PRIVATE livo_atlas::core)
 见[几何子地图使用说明](geometry-submaps.md)。
 `livo_atlas::ExportColmap` 和安装在bin的 `livo_atlas_export_colmap` 也归同一io目标；
 导出选定版本的相机、居中去畸变图像与LiDAR种子，使用及坐标契约见[离线导出说明](colmap-export.md)。
-`common/` 只有共享定义，没有单独的物理库或聚合目标。
+`common/` 提供共享类型与工具。阶段计时记录器由独立的
+`livo_atlas::timing` 库提供；核心和其他算法目标会传递其链接依赖。
 `tests/installed_consumer` 实际通过 Frontend 和 LivoSystem 两种接口执行连续
 LO/LIO/VIO，并检查视觉跟踪、有限状态和文件写入。它只依赖安装头和导出目标。
 
@@ -139,6 +140,39 @@ LivoSystem 组合 CloudColorizer 和 LivoExporter；`Update` 处理一次同步�
 `ProcessAvailable` 处理到等待输入，回调可为空。调用方串行执行输入、处理和传播，
 正常退出调用 `Finish`。回调视图在下一次处理前消费。旧 SDK 的 `ProcessNext` 转发到 `Update`。
 ROS 层仅对成功更新打印一次整体 LIO/VIO 耗时；LivoSystem测量耗时，估计仍使用传感器时间。
+
+## 阶段计时
+
+ROS 配置使用 `diagnostics.stage_timing`，SDK 使用
+`SystemOptions::stage_timing`，默认均为关闭。开启后，阶段样本先记录到有界内存；
+实时接入与处理线程不逐条输出计时日志。默认最多 262,144 条，超过容量或记录无效时
+累加 `dropped`，算法与传感器输入继续运行。关闭时不预留样本存储。
+
+ROS 公共入口在节点及全部工作线程结束后统一通过 glog 导出。SDK 应在所有系统和自己的
+接入线程均停止后显式导出；某个系统的 `Finish()` 不会导出其他仍运行系统的样本。
+以下片段假定 `options` 已完成传感器与输出配置：
+
+```cpp
+#include "livo_atlas/common/timing.h"
+#include "livo_atlas/core/livo_system.h"
+
+options.stage_timing = true;
+{
+  livo_atlas::LivoSystem system(options);
+  // Submit and process measurements. Stop and join external producers first.
+  system.Finish();
+}
+livo_atlas::FlushStageTimings();
+```
+
+异常路径同样先让系统和后台工作者完成析构，再导出。重复空导出不打印样本。
+外部 CMake 工程通过 `livo_atlas::core` 获得链接依赖，catkin 工程使用
+`${catkin_LIBRARIES}`；安装导出包含 `common/timing.h`。
+
+导出保留原有阶段与迭代计数前缀，并附加单调采样时刻、序号及更新编号。
+两套回放工具在 `stage_timing_capture` 中记录完整性，丢失、缺尾标记或损坏的关联
+不会生成正常分位数。细节和真实回放结果见
+[有界阶段计时验证](superpowers/plans/2026-12-05-buffered-timing.md)。
 
 ## 源码组织与 include 迁移
 

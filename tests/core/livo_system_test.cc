@@ -9,6 +9,7 @@
 #include <iterator>
 #include <limits>
 #include <optional>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include "core/fixtures.h"
+#include "livo_atlas/common/timing.h"
 #include "livo_atlas/frontend/imu/imu_propagation.h"
 #include "test_images.h"
 namespace livo_atlas {
@@ -66,6 +68,7 @@ TEST(SystemTest, UpdateMatchesLegacyProcessNext) {
 }
 
 TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
+  FlushStageTimings();
   for (bool enabled : {false, true}) {
     SCOPED_TRACE(enabled);
     auto options = test::Options(FrontendMode::kLidarOnly);
@@ -82,7 +85,13 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
       EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
     }
     system.Finish();
-    const auto log = testing::internal::GetCapturedStderr();
+    const auto before_flush = testing::internal::GetCapturedStderr();
+    EXPECT_EQ(before_flush.find("livo_atlas timing stage="), std::string::npos);
+    EXPECT_EQ(before_flush.find("livo_atlas lio_estimation iterations="),
+              std::string::npos);
+    testing::internal::CaptureStderr();
+    FlushStageTimings();
+    const auto log = before_flush + testing::internal::GetCapturedStderr();
     const std::string sync = "livo_atlas timing stage=synchronization seconds=";
     if (enabled) {
       const auto first = log.find(sync);
@@ -134,7 +143,116 @@ TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
   }
 }
 
+TEST(SystemTest, FinishingOneSystemDoesNotFlushAnotherSystemsTimings) {
+  FlushStageTimings();
+  auto first_options = test::Options(FrontendMode::kLidarOnly);
+  first_options.stage_timing = true;
+  auto second_options = test::Options(FrontendMode::kLidarOnly);
+  second_options.stage_timing = true;
+  LivoSystem first(first_options);
+  LivoSystem second(second_options);
+
+  testing::internal::CaptureStderr();
+  EXPECT_TRUE(first.AddLidar(test::Scan(100)));
+  EXPECT_EQ(first.Update([](const auto&, const auto&, double) {
+              LogStageSeconds("first_system_callback", 0.01);
+            }),
+            SyncStatus::kReady);
+  first.Finish();
+  const auto first_log = testing::internal::GetCapturedStderr();
+  EXPECT_EQ(first_log.find("livo_atlas timing stage="), std::string::npos);
+
+  testing::internal::CaptureStderr();
+  EXPECT_TRUE(second.AddLidar(test::Scan(101)));
+  EXPECT_EQ(second.Update([](const auto&, const auto&, double) {
+              LogStageSeconds("second_system_callback", 0.02);
+            }),
+            SyncStatus::kReady);
+  second.Finish();
+  second.Finish();
+  const auto second_log = testing::internal::GetCapturedStderr();
+  EXPECT_EQ(second_log.find("livo_atlas timing stage="), std::string::npos);
+
+  testing::internal::CaptureStderr();
+  FlushStageTimings();
+  const auto log = testing::internal::GetCapturedStderr();
+  EXPECT_NE(log.find("stage=first_system_callback seconds="),
+            std::string::npos);
+  EXPECT_NE(log.find("stage=second_system_callback seconds="),
+            std::string::npos);
+  testing::internal::CaptureStderr();
+  FlushStageTimings();
+  EXPECT_TRUE(testing::internal::GetCapturedStderr().empty());
+}
+
+TEST(SystemTest, UpdatedCallbackAndFrontendTimingsShareUpdateContext) {
+  FlushStageTimings();
+  auto options = test::Options(FrontendMode::kLidarOnly);
+  options.stage_timing = true;
+  LivoSystem system(options);
+  EXPECT_TRUE(system.AddLidar(test::Scan(100)));
+  EXPECT_EQ(system.Update([](const auto&, const auto&, double) {
+              LogStageSeconds("owner_callback", 0.01);
+            }),
+            SyncStatus::kReady);
+  LogStageSeconds("outside_update", 0.02);
+  system.Finish();
+
+  testing::internal::CaptureStderr();
+  FlushStageTimings();
+  const auto log = testing::internal::GetCapturedStderr();
+  const auto line_for = [&](const char* prefix) {
+    const auto begin = log.find(prefix);
+    EXPECT_NE(begin, std::string::npos) << prefix;
+    if (begin == std::string::npos) return std::string{};
+    return log.substr(begin, log.find('\n', begin) - begin);
+  };
+  const auto callback = line_for("stage=owner_callback seconds=");
+  std::smatch match;
+  ASSERT_TRUE(std::regex_search(
+      callback, match, std::regex(" update_id=([1-9][0-9]*) kind=lio")));
+  const auto context = " update_id=" + match[1].str() + " kind=lio";
+  for (const char* prefix : {"stage=synchronization seconds=",
+                             "stage=frontend_process seconds=",
+                             "stage=lio_first_state_estimation seconds=",
+                             "livo_atlas lio_estimation iterations="}) {
+    EXPECT_NE(line_for(prefix).find(context), std::string::npos) << prefix;
+  }
+  EXPECT_NE(line_for("stage=outside_update seconds=")
+                .find(" update_id=0 kind=none"),
+            std::string::npos);
+}
+
+TEST(SystemTest, FailedCallbackKeepsTimingsBufferedUntilAfterDestruction) {
+  FlushStageTimings();
+  auto options = test::Options(FrontendMode::kLidarOnly);
+  options.stage_timing = true;
+  testing::internal::CaptureStderr();
+  {
+    LivoSystem system(options);
+    EXPECT_TRUE(system.AddLidar(test::Scan(100)));
+    EXPECT_THROW(system.Update([](const auto&, const auto&, double) {
+                   LogStageSeconds("failed_callback", 0.01);
+                   throw std::runtime_error("Owner callback failed");
+                 }),
+                 std::runtime_error);
+  }
+  const auto before_flush = testing::internal::GetCapturedStderr();
+  EXPECT_EQ(before_flush.find("livo_atlas timing stage="), std::string::npos);
+  LogStageSeconds("after_failed_callback", 0.02);
+  testing::internal::CaptureStderr();
+  FlushStageTimings();
+  const auto log = testing::internal::GetCapturedStderr();
+  EXPECT_TRUE(std::regex_search(
+      log, std::regex("stage=failed_callback[^\\n]* update_id=[1-9][0-9]* "
+                      "kind=lio")));
+  EXPECT_TRUE(std::regex_search(
+      log, std::regex("stage=after_failed_callback[^\\n]* update_id=0 "
+                      "kind=none")));
+}
+
 TEST(SystemTest, StageTimingTracksStartupPeaksBeforeLidarAnchor) {
+  FlushStageTimings();
   auto options = test::Options(FrontendMode::kLidarInertialVisual);
   options.stage_timing = true;
   LivoSystem system(options);
@@ -148,6 +266,7 @@ TEST(SystemTest, StageTimingTracksStartupPeaksBeforeLidarAnchor) {
   EXPECT_TRUE(system.AddImage({105, image}));
   EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
   system.Finish();
+  FlushStageTimings();
   const auto log = testing::internal::GetCapturedStderr();
   EXPECT_NE(log.find("sensor_buffer_peak queue=startup_imu count=3 span_s=4.5"),
             std::string::npos);
@@ -447,7 +566,10 @@ TEST(SystemStepTest, EmptyCloudCannotErasePendingScanBeforeRollback) {
 }
 
 TEST(SystemStepTest, InitialImuWindowDoesNotPublishAnEstimate) {
-  LivoSystem session(test::Options(FrontendMode::kLidarInertial));
+  FlushStageTimings();
+  auto options = test::Options(FrontendMode::kLidarInertial);
+  options.stage_timing = true;
+  LivoSystem session(options);
   ASSERT_TRUE(session.AddLidar(test::Scan(100)));
   for (double t : {100.0625, 100.125}) {
     ASSERT_TRUE(session.AddImu({t, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
@@ -458,6 +580,11 @@ TEST(SystemStepTest, InitialImuWindowDoesNotPublishAnEstimate) {
       SyncStatus::kReady);
   EXPECT_EQ(updates, 0);
   session.Finish();
+  testing::internal::CaptureStderr();
+  FlushStageTimings();
+  const auto log = testing::internal::GetCapturedStderr();
+  EXPECT_TRUE(std::regex_search(
+      log, std::regex("stage=frontend_process[^\\n]* update_id=0 kind=none")));
 }
 
 TEST(SystemStepTest, RepeatedVisualUpdatesConsumeCloudsWithoutRosPublishers) {

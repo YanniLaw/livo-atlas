@@ -11,7 +11,106 @@ from tools.run_baseline import exited_cleanly, make_trajectory_path
 from tools import mapping_log, run_baseline, run_ros2_baseline
 
 
+class BufferedTimingTest(unittest.TestCase):
+    def test_deferred_records_reconstruct_updates_and_keep_sampling_metadata(self):
+        log = ('livo_atlas update kind=lio frontend_process_seconds=.02\n'
+               'livo_atlas update kind=vio frontend_process_seconds=.01\n'
+               'livo_atlas timing stage=lidar_enqueue seconds=.001 time_ns=80 sequence=1 update_id=0 kind=none\n'
+               'livo_atlas timing stage=synchronization seconds=.002 time_ns=90 sequence=2 update_id=3 kind=lio\n'
+               'livo_atlas timing stage=frontend_update_total seconds=.02 time_ns=100 sequence=3 update_id=3 kind=lio\n'
+               'livo_atlas lio_estimation iterations=2 time_ns=101 sequence=4 update_id=3 kind=lio\n'
+               'livo_atlas timing_buffer capacity=8 recorded=4 dropped=0\n'
+               'livo_atlas timing stage=synchronization seconds=.003 time_ns=110 sequence=5 update_id=4 kind=vio\n'
+               'livo_atlas timing stage=frontend_update_total seconds=.01 time_ns=120 sequence=6 update_id=4 kind=vio\n'
+               'livo_atlas timing_buffer capacity=8 recorded=2 dropped=0\n')
+        records, capture = mapping_log.read_timing_records(iter(log.splitlines()))
+        self.assertEqual(capture['format'], 'buffered')
+        self.assertTrue(capture['complete'])
+        self.assertEqual((capture['recorded'], capture['dropped'], capture['batches']), (6, 0, 2))
+        self.assertEqual(records[0]['time_ns'], 80)
+        updates = mapping_log.read_timing_updates(log)
+        self.assertEqual([(row['update_id'], row['kind'], row['iterations']) for row in updates],
+                         [(3, 'lio', 2), (4, 'vio', None)])
+        self.assertEqual(updates[0]['stages'], {'synchronization': .002, 'frontend_update_total': .02})
+        self.assertEqual([row['sequence'] for row in updates[0]['records']], [2, 3, 4])
+        self.assertEqual(mapping_log.summarize_stage_timings(log, np)[0]['synchronization']['count'], 2)
+
+    def test_legacy_capture_retains_interleaved_updates_without_claiming_completeness(self):
+        log = ('livo_atlas update kind=lio frontend_process_seconds=.02\n'
+               'livo_atlas timing stage=synchronization seconds=.002\n'
+               'livo_atlas timing stage=frontend_update_total seconds=.02\n'
+               'livo_atlas lio_estimation iterations=3\n'
+               'livo_atlas timing stage=imu_queue_residence seconds=.01\n'
+               'livo_atlas timing stage=imu_queue_residence seconds=.02\n'
+               'livo_atlas update kind=vio frontend_process_seconds=.01\n'
+               'livo_atlas timing stage=synchronization seconds=.001\n')
+        _, capture = mapping_log.read_timing_records(log)
+        self.assertEqual(capture['format'], 'legacy_unknown')
+        self.assertIsNone(capture['complete'])
+        updates = mapping_log.read_timing_updates(log)
+        self.assertEqual([(row['kind'], row['iterations']) for row in updates], [('lio', 3), ('vio', None)])
+        self.assertEqual(updates[0]['stages'], {'synchronization': .002, 'frontend_update_total': .02})
+        self.assertEqual(updates[1]['stages'], {'synchronization': .001})
+
+    def test_incomplete_capture_never_produces_normal_stage_statistics(self):
+        sample = 'livo_atlas timing stage=work seconds=.1 time_ns=1 sequence=1 update_id=0 kind=none\n'
+        footer = 'livo_atlas timing_buffer capacity=4 recorded=1 dropped=0\n'
+        cases = {
+            'missing footer': sample,
+            'overflow': sample + footer.replace('dropped=0', 'dropped=2'),
+            'count mismatch': sample + footer.replace('recorded=1', 'recorded=2'),
+            'duplicate sequence': sample + sample + footer.replace('recorded=1', 'recorded=2'),
+            'reversed sequence': sample.replace('sequence=1', 'sequence=2') + sample + footer.replace('recorded=1', 'recorded=2'),
+            'partial metadata': sample.replace(' kind=none', '') + footer,
+            'invalid metadata': sample.replace('time_ns=1', 'time_ns=no') + footer,
+            'invalid kind': sample.replace('kind=none', 'kind=lio') + footer,
+            'invalid duration': sample.replace('seconds=.1', 'seconds=nan') + footer,
+            'special stage name': sample.replace('stage=work', 'stage=work-name') + footer,
+            'nonascii stage name': sample.replace('stage=work', 'stage=worké') + footer,
+            'invalid footer': sample + footer.replace('recorded=1', 'recorded=bad'),
+            'sequence reused across batches': sample + footer + sample + footer,
+            'zero sequence': sample.replace('sequence=1', 'sequence=0') + footer,
+            'initial sequence missing': sample.replace('sequence=1', 'sequence=2') + footer,
+            'missing middle batch': sample + footer + sample.replace('sequence=1', 'sequence=4') + footer,
+            'conflicting update kinds': sample.replace('update_id=0 kind=none', 'update_id=3 kind=lio') +
+                sample.replace('stage=work', 'stage=other').replace('sequence=1', 'sequence=2').replace(
+                    'update_id=0 kind=none', 'update_id=3 kind=vio') + footer.replace('recorded=1', 'recorded=2'),
+            'truncated second batch': sample + footer + sample.replace('sequence=1', 'sequence=2'),
+        }
+        for name, log in cases.items():
+            with self.subTest(name=name):
+                timings, _, capture = mapping_log.summarize_stage_timing_capture(log, np)
+                self.assertEqual(timings, {})
+                self.assertFalse(capture['complete'])
+                self.assertTrue(capture['errors'])
+                with self.assertRaises(ValueError):
+                    mapping_log.summarize_stage_timings(log, np)
+                with self.assertRaises(ValueError):
+                    mapping_log.read_timing_updates(log)
+
+    def test_update_reconstruction_rejects_conflicting_kinds_and_duplicate_stages(self):
+        first = 'livo_atlas timing stage=work seconds=.1 time_ns=1 sequence=1 update_id=3 kind=lio\n'
+        second = first.replace('sequence=1', 'sequence=2')
+        footer = 'livo_atlas timing_buffer capacity=4 recorded=2 dropped=0\n'
+        for log in (first + second + footer,
+                    first + second.replace('kind=lio', 'kind=vio').replace('stage=work', 'stage=other') + footer):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                mapping_log.read_timing_updates(log)
+
+
 class BaselineRunnerTest(unittest.TestCase):
+    def test_enabled_timing_requires_samples_after_successful_updates_in_both_runners(self):
+        capture = dict(format='none', complete=None, errors=[])
+        for runner in (run_baseline, run_ros2_baseline):
+            with self.subTest(runner=runner.__name__):
+                self.assertTrue(runner.stage_timing_errors(True, {'lio': 1, 'vio': 0}, {}, capture))
+                self.assertEqual(runner.stage_timing_errors(False, {'lio': 1, 'vio': 0}, {}, capture), [])
+                self.assertEqual(runner.stage_timing_errors(True, {'lio': 0, 'vio': 0}, {}, capture), [])
+                self.assertEqual(runner.stage_timing_errors(True, {'lio': 1, 'vio': 0},
+                    {'frontend_process': {'count': 1}}, dict(format='legacy_unknown', errors=[])), [])
+                self.assertEqual(runner.stage_timing_errors(True, {'lio': 1, 'vio': 0}, {},
+                    dict(format='buffered', errors=['Timing capture dropped=1'])), ['Timing capture dropped=1'])
+
     def test_holdout_split_is_explicit_and_shared_by_both_ros_runners(self):
         for module in (run_baseline, run_ros2_baseline):
             with tempfile.TemporaryDirectory() as name:

@@ -14,6 +14,18 @@ from tools import run_regression, timing_analysis
 
 
 class TimingAnalysisTest(unittest.TestCase):
+    def test_buffered_capture_is_validated_before_reporting_percentiles(self):
+        sample = 'livo_atlas timing stage=work seconds=.1 time_ns=17 sequence=1 update_id=0 kind=none'
+        footer = 'livo_atlas timing_buffer capacity=4 recorded=1 dropped=0'
+        result = timing_analysis.analyze_lines(iter([sample, footer]))
+        self.assertEqual(result['stages']['work']['count'], 1)
+        self.assertEqual(result['stage_timing_capture']['format'], 'buffered')
+        self.assertTrue(result['stage_timing_capture']['complete'])
+        for lines in ([sample], [sample, footer.replace('dropped=0', 'dropped=1')],
+                      [sample, footer.replace('recorded=1', 'recorded=0')]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                timing_analysis.analyze_lines(iter(lines))
+
     def test_dynamic_counts_totals_percentiles_and_cache(self):
         lines = [f'livo_atlas timing stage=work seconds={v}\n'
                  for v in [1, 2, 3, 4]]

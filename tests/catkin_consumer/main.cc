@@ -1,5 +1,6 @@
 #include "livo_atlas/camera/camera_config.h"
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/timing.h"
 #include "scenario.h"
 
 int main(int, char** argv) {
@@ -14,5 +15,8 @@ int main(int, char** argv) {
                     livo_atlas::FrontendMode::kLidarInertialVisual}) {
     if (!livo_atlas::test_data::RunFrontendScenario(mode)) return 3;
   }
+  livo_atlas::InitializeStageTimings();
+  livo_atlas::LogStageSeconds("catkin_consumer", 0.0);
+  livo_atlas::FlushStageTimings();
   LOG(INFO) << "Separate catkin consumer passed LO/LIO/VIO and validation";
 }

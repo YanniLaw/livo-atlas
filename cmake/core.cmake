@@ -53,7 +53,12 @@ function(livo_atlas_library name)
     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
   target_link_libraries(livo_atlas_${name} PUBLIC livo_atlas_build_options)
+  if(NOT name STREQUAL "timing")
+    target_link_libraries(livo_atlas_${name} PUBLIC livo_atlas_timing)
+  endif()
 endfunction()
+
+livo_atlas_library(timing src/common/timing.cc)
 
 livo_atlas_library(calibration src/sensor/extrinsics.cc src/camera/camera_config.cc)
 target_link_libraries(livo_atlas_calibration PUBLIC Eigen3::Eigen)
@@ -132,7 +137,7 @@ endforeach()
 target_link_libraries(livo_atlas_benchmark_geometry PRIVATE
   livo_atlas_geometry_benchmark)
 
-install(TARGETS livo_atlas_build_options livo_atlas_calibration livo_atlas_camera livo_atlas_keyframes livo_atlas_geometry
+install(TARGETS livo_atlas_build_options livo_atlas_timing livo_atlas_calibration livo_atlas_camera livo_atlas_keyframes livo_atlas_geometry
   livo_atlas_synchronization livo_atlas_preprocess livo_atlas_imu livo_atlas_lio
   livo_atlas_vio livo_atlas_frontend livo_atlas_colorizer livo_atlas_io livo_atlas_core
   EXPORT livo_atlasTargets

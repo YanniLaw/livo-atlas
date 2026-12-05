@@ -31,14 +31,14 @@ try:
     from tools.mapping_log import (
         count_published_updates, glog_severity, read_input_counts,
         read_path_max_poses, read_sensor_input_stats,
-        summarize_frontend_updates, summarize_stage_timings)
+        summarize_frontend_updates, summarize_stage_timing_capture)
 except ImportError:
     from gaussian_replay_options import (add_gaussian_arguments,
         gaussian_parameters, nonempty_path, validate_gaussian_arguments)
     from mapping_log import (
         count_published_updates, glog_severity, read_input_counts,
         read_path_max_poses, read_sensor_input_stats,
-        summarize_frontend_updates, summarize_stage_timings)
+        summarize_frontend_updates, summarize_stage_timing_capture)
 
 
 def exited_cleanly(returncode, log, gdb_enabled):
@@ -50,6 +50,13 @@ def exited_cleanly(returncode, log, gdb_enabled):
     if re.search(r'\breceived signal SIG[A-Z0-9]+\b', log):
         return False
     return re.search(r'\[Inferior .* exited normally\]', log) is not None
+
+
+def stage_timing_errors(enabled, updates, timings, capture):
+    errors = list(capture['errors'])
+    if enabled and any(updates.values()) and not timings and capture['format'] == 'none':
+        errors.append('Stage timing enabled but no samples were captured after frontend updates')
+    return errors
 
 
 def make_trajectory_path(package, sequence_name):
@@ -680,7 +687,7 @@ def main():
         geometry_timings = summarize_geometry_timings(log, np)
         updates, timings = summarize_frontend_updates(log, np)
         published_updates = count_published_updates(log, updates)
-        stage_timings, buffer_peaks = summarize_stage_timings(log, np)
+        stage_timings, buffer_peaks, timing_capture = summarize_stage_timing_capture(log, np)
         node_counts = read_input_counts(log, topics)
         node_mismatches = {topic: [expected[topic], count] for topic, count in node_counts.items()
                            if topic in expected and expected[topic] != count}
@@ -688,6 +695,8 @@ def main():
         errors = [line for line in log.splitlines()
                   if '[ERROR]' in line or 'Assertion' in line
                   or glog_severity(line) in ('E', 'F')]
+        errors.extend('Stage timing capture: ' + error for error in stage_timing_errors(
+            args.stage_timing, updates, stage_timings, timing_capture))
         if path_max_poses is not None:
             expected_path_size = min(published_updates['lio'], path_max_poses)
             if path_size != expected_path_size:
@@ -736,6 +745,7 @@ def main():
             'sampled_resource_process': 'debugger' if args.gdb else 'mapping_node',
             'timing_seconds': timings,
             'stage_timing_seconds': stage_timings,
+            'stage_timing_capture': timing_capture,
             'sensor_buffer_peaks': buffer_peaks,
             'sensor_input': read_sensor_input_stats(log),
             'ros_published_updates': published_updates,
