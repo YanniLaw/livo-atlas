@@ -1428,17 +1428,19 @@ void VIOManager::UpdateStateInverse(cv::Mat img, int level) {
       const float w_ref_bl = (1.0 - subpix_u_ref) * subpix_v_ref;
       const float w_ref_br = subpix_u_ref * subpix_v_ref;
 
-      std::vector<float> P = visual_submap->warp_patch[i];
+      // Retrieved pyramid patches stay unchanged during estimation.
+      const std::vector<float>& warped_patch = visual_submap->warp_patch[i];
       for (int x = 0; x < patch_size; x++) {
         std::uint8_t *img_ptr =
             (std::uint8_t *)img.data +
             (v_ref_i + x * scale - patch_size_half * scale) * width + u_ref_i -
             patch_size_half * scale;
         for (int y = 0; y < patch_size; ++y, img_ptr += scale) {
-          double res = w_ref_tl * img_ptr[0] + w_ref_tr * img_ptr[scale] +
-                       w_ref_bl * img_ptr[scale * width] +
-                       w_ref_br * img_ptr[scale * width + scale] -
-                       P[patch_size_total * level + x * patch_size + y];
+          double res =
+              w_ref_tl * img_ptr[0] + w_ref_tr * img_ptr[scale] +
+              w_ref_bl * img_ptr[scale * width] +
+              w_ref_br * img_ptr[scale * width + scale] -
+              warped_patch[patch_size_total * level + x * patch_size + y];
           z(i * patch_size_total + x * patch_size + y) = res;
           patch_error += res * res;
           Eigen::Matrix<double, (1), (3)> J_dR = H_sub_inv.block<1, 3>(
@@ -1568,7 +1570,8 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
       float w_ref_bl = (1.0 - subpix_u_ref) * subpix_v_ref;
       float w_ref_br = subpix_u_ref * subpix_v_ref;
 
-      std::vector<float> P = visual_submap->warp_patch[i];
+      // Retrieved pyramid patches stay unchanged during estimation.
+      const std::vector<float>& warped_patch = visual_submap->warp_patch[i];
       double inv_ref_expo = visual_submap->inv_expo_list[i];
 
       for (int x = 0; x < patch_size; x++) {
@@ -1607,7 +1610,8 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
                              w_ref_br * img_ptr[scale * width + scale];
           double res =
               state->inv_expo_time * cur_value -
-              inv_ref_expo * P[patch_size_total * level + x * patch_size + y];
+              inv_ref_expo *
+                  warped_patch[patch_size_total * level + x * patch_size + y];
 
           z(i * patch_size_total + x * patch_size + y) = res;
 
