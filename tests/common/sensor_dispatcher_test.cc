@@ -4,16 +4,20 @@
 
 #include <chrono>
 #include <cstddef>
+#include <ctime>
 #include <exception>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "core/fixtures.h"
+#include "livo_atlas/common/logging.h"
 #include "livo_atlas/io/loop_closure_store.h"
 
 namespace livo_atlas {
@@ -42,6 +46,44 @@ class DispatchGate {
 };
 
 using DispatchStatus = SensorDispatcher::DispatchStatus;
+
+class EnqueueLog : public google::LogSink {
+ public:
+  explicit EnqueueLog(std::function<void()> on_enqueue)
+      : on_enqueue_(std::move(on_enqueue)) {
+    google::AddLogSink(this);
+  }
+
+  ~EnqueueLog() override { google::RemoveLogSink(this); }
+
+  void send(google::LogSeverity, const char*, const char*, int,
+            const std::tm*, const char* message,
+            std::size_t message_len) override {
+    const std::string_view text(message, message_len);
+    if (text.find("_enqueue_wait seconds=") != std::string_view::npos) {
+      on_enqueue_();
+    }
+  }
+
+ private:
+  const std::function<void()> on_enqueue_;
+};
+
+TEST(SensorDispatchTest, NotifiesBeforeWritingEnqueueTiming) {
+  const auto options = test::Options(FrontendMode::kLidarOnly);
+  int notifications = 0;
+  std::vector<int> notifications_at_log;
+  EnqueueLog log([&] { notifications_at_log.push_back(notifications); });
+  SensorDispatcher input(options.sensor_buffer, true, [](auto) { return true; },
+                         [&] { ++notifications; });
+
+  ASSERT_TRUE(input.Add(test::Scan(100)));
+  ASSERT_TRUE(input.Add(Imu{100.25}));
+  ASSERT_TRUE(input.Add(TimedImage{99.9, {}}));
+
+  EXPECT_EQ(notifications, 3);
+  EXPECT_EQ(notifications_at_log, (std::vector<int>{1, 2, 3}));
+}
 
 template <typename Operation>
 void ExpectError(const std::exception_ptr& error, Operation operation) {

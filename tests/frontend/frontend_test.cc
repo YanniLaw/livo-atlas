@@ -250,6 +250,65 @@ TEST(VoxelMapTest, TransformResetsMetadataAsPointCountChanges) {
   }
 }
 
+TEST(VoxelMapTest, NonidentityCalibrationUsesPropagationStatePerIteration) {
+  // Reference values from 3d3fc80 cover zero-z points and an aliased state.
+  const double expected[2][6] = {
+      {-0.0096234380208539624, 0.003814020689309027,
+       -0.0054334485550972499, 0.0090688961380640497,
+       0.0046146797295361997, 0.001869317645907671},
+      {-0.0078361794264194019, 0.0048793744505431025,
+       -0.00046058193553280319, 0.0090638753801553801,
+       0.0046129283165598127, 0.0018778576039261542}};
+  for (const bool use_state_alias : {false, true}) {
+    SCOPED_TRACE(use_state_alias);
+    VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+    InitializeTestPlane(voxel);
+    voxel.plane_ptr_->plane_var_.setIdentity();
+    voxel.plane_ptr_->plane_var_ *= 0.0001;
+    std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+        {VOXEL_LOCATION(0, 0, 0), &voxel}};
+    VoxelMapOptions options;
+    options.max_voxel_size_ = 1.0;
+    options.max_iterations_ = 3;
+    VoxelMapManager map(options, voxels);
+    map.extR_ =
+        Eigen::AngleAxisd(0.2, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+    map.extT_ = Eigen::Vector3d(0.02, 0.01, 0.26);
+    for (const float x : {0.25f, 0.5f, 0.75f}) {
+      Point point{};
+      point.x = x;
+      point.y = 0.25f;
+      point.z = 0.0f;
+      map.feats_down_body_->push_back(point);
+    }
+    map.feats_down_size_ = 3;
+    FilterState propagated;
+    propagated.rot_end =
+        Eigen::AngleAxisd(0.01, Eigen::Vector3d::UnitX()).toRotationMatrix();
+    propagated.pos_end = Eigen::Vector3d(0.01, 0.02, 0.005);
+    map.state_ = propagated;
+    map.state_.rot_end =
+        Eigen::AngleAxisd(0.03, Eigen::Vector3d::UnitY()).toRotationMatrix();
+    map.state_.pos_end.z() = 0.01;
+
+    LioEstimationTiming timing;
+    map.EstimateState(use_state_alias ? map.state_ : propagated, &timing);
+
+    EXPECT_EQ(timing.iterations, 3);
+    ASSERT_EQ(map.ptpl_list_.size(), 3);
+    for (const auto& match : map.ptpl_list_) {
+      EXPECT_DOUBLE_EQ(match.point_b_.z(), 0.0);
+    }
+    const auto& reference = expected[use_state_alias];
+    EXPECT_NEAR(map.state_.pos_end.z(), reference[0], 1e-12);
+    EXPECT_NEAR(map.state_.rot_end(0, 2), reference[1], 1e-12);
+    EXPECT_NEAR(map.state_.rot_end(1, 2), reference[2], 1e-12);
+    EXPECT_NEAR(map.state_.cov(0, 0), reference[3], 1e-12);
+    EXPECT_NEAR(map.state_.cov(1, 1), reference[4], 1e-12);
+    EXPECT_NEAR(map.state_.cov(5, 5), reference[5], 1e-12);
+  }
+}
+
 TEST(VoxelMapTest, BestPlaneUsesStrictProbabilityOrder) {
   VoxelOctreeNode root(1, 0, 3, 10, 0.01f);
   for (const int index : {0, 3, 7}) {

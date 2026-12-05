@@ -419,6 +419,8 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
     Eigen::VectorXd R_inv(effct_feat_num_);
     Eigen::VectorXd meas_vec(effct_feat_num_);
     meas_vec.setZero();
+    // The propagated state may alias state_, so cache only for this iteration.
+    const Matrix3d propagated_lidar_rotation = state_propagat.rot_end * extR_;
     for (int i = 0; i < effct_feat_num_; i++) {
       const auto& match = residual_buffers_.candidates[matched_indices_[i]];
       Vector3d point_this(match.point_b_);
@@ -435,8 +437,8 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
 
       // Use the existing Eigen assignment path for the point covariance.
       Matrix3d var;
-      var = state_propagat.rot_end * extR_ * match.body_cov_ *
-            (state_propagat.rot_end * extR_).transpose();
+      var = propagated_lidar_rotation * match.body_cov_ *
+            propagated_lidar_rotation.transpose();
       double sigma_l = J_nq * match.plane_var_ * J_nq.transpose();
       R_inv(i) = 1.0 / (0.001 + sigma_l +
                         match.normal_.transpose() * var * match.normal_);
