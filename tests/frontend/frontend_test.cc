@@ -169,6 +169,104 @@ TEST(VoxelMapTest, ResidualsUseTheLastIterationAtTheLimit) {
   EXPECT_TRUE(map.ptpl_list_.front().point_w_.isApprox(expected_world, 0.0));
 }
 
+TEST(VoxelMapTest, BestPlaneUsesStrictProbabilityOrder) {
+  VoxelOctreeNode root(1, 0, 3, 10, 0.01f);
+  for (const int index : {0, 3, 7}) {
+    root.leaves_[index] = new VoxelOctreeNode(1, 1, 3, 10, 0.01f);
+    InitializeTestPlane(*root.leaves_[index]);
+  }
+  auto& best = *root.leaves_[3]->plane_ptr_;
+  best.center_.z() = 0.3125;
+  best.d_ = -0.3125f;
+  auto& equal = *root.leaves_[7]->plane_ptr_;
+  equal.center_ = Eigen::Vector3d(0.625, 0.5, 0.3125);
+  equal.d_ = best.d_;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels;
+  VoxelMapOptions options;
+  VoxelMapManager map(options, voxels);
+  PointWithCovariance point;
+  point.point_b = Eigen::Vector3d(0.5, 0.5, 0.3125);
+  point.point_w = point.point_b;
+  point.var = Eigen::Matrix3d::Identity() * 0.01;
+  point.body_var = Eigen::Matrix3d::Identity() * 0.02;
+  bool matched = false;
+  double probability = 0.0;
+  PointPlaneMatch residual{};
+
+  map.BuildSingleResidual(point, &root, 0, matched, probability, residual);
+
+  ASSERT_TRUE(matched);
+  EXPECT_DOUBLE_EQ(probability, 1.0 / std::sqrt(point.var(2, 2)));
+  EXPECT_EQ(residual.layer_, 1);
+  EXPECT_TRUE(residual.point_b_.isApprox(point.point_b, 0.0));
+  EXPECT_TRUE(residual.point_w_.isApprox(point.point_w, 0.0));
+  EXPECT_TRUE(residual.body_cov_.isApprox(point.body_var, 0.0));
+  EXPECT_TRUE(residual.plane_var_.isApprox(best.plane_var_, 0.0));
+  EXPECT_TRUE(residual.center_.isApprox(best.center_, 0.0));
+  EXPECT_TRUE(residual.normal_.isApprox(best.normal_, 0.0));
+  EXPECT_TRUE(point.normal.isApprox(best.normal_, 0.0));
+  EXPECT_DOUBLE_EQ(residual.d_, best.d_);
+  EXPECT_FLOAT_EQ(residual.dis_to_plane_, 0.0f);
+
+  // A gate pass still reports a match when the caller already has a better score.
+  const Eigen::Vector3d previous_normal(1.0, 2.0, 3.0);
+  const Eigen::Vector3d previous_center(4.0, 5.0, 6.0);
+  point.normal = previous_normal;
+  residual.center_ = previous_center;
+  probability = 20.0;
+  matched = false;
+  map.BuildSingleResidual(point, &root, 0, matched, probability, residual);
+  EXPECT_TRUE(matched);
+  EXPECT_DOUBLE_EQ(probability, 20.0);
+  EXPECT_TRUE(point.normal.isApprox(previous_normal, 0.0));
+  EXPECT_TRUE(residual.center_.isApprox(previous_center, 0.0));
+
+  point.point_w.z() = 0.875;
+  for (const bool already_matched : {false, true}) {
+    matched = already_matched;
+    map.BuildSingleResidual(point, &root, 0, matched, probability, residual);
+    EXPECT_EQ(matched, already_matched);
+    EXPECT_DOUBLE_EQ(probability, 20.0);
+    EXPECT_TRUE(point.normal.isApprox(previous_normal, 0.0));
+    EXPECT_TRUE(residual.center_.isApprox(previous_center, 0.0));
+  }
+}
+
+TEST(VoxelMapTest, ResidualsUseNeighborAfterPrimaryRejection) {
+  VoxelOctreeNode primary(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(primary);
+  primary.plane_ptr_->center_.z() = 0.0;
+  primary.plane_ptr_->d_ = 0.0f;
+  VoxelOctreeNode neighbor(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(neighbor);
+  neighbor.voxel_center_[0] = 1.5;
+  neighbor.plane_ptr_->center_.x() = 1.5;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+      {VOXEL_LOCATION(0, 0, 0), &primary},
+      {VOXEL_LOCATION(1, 0, 0), &neighbor}};
+  VoxelMapOptions options;
+  options.max_voxel_size_ = 1.0;
+  for (const int threads : {1, 2}) {
+    SCOPED_TRACE(threads);
+    VoxelMapManager map(options, voxels, threads);
+    std::vector<PointWithCovariance> points(3);
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      points[i].point_w = Eigen::Vector3d(i == 1 ? 0.5 : 0.875, 0.5, 0.25);
+      points[i].point_b = points[i].point_w;
+      points[i].var = Eigen::Matrix3d::Identity() * 0.001;
+    }
+    std::vector<PointPlaneMatch> residuals;
+    map.BuildResidualListOMP(points, residuals);
+    ASSERT_EQ(residuals.size(), 2);
+    for (const auto& residual : residuals) {
+      EXPECT_DOUBLE_EQ(residual.point_w_.x(), 0.875);
+      EXPECT_TRUE(residual.center_.isApprox(neighbor.plane_ptr_->center_, 0.0));
+      EXPECT_FLOAT_EQ(residual.dis_to_plane_, 0.0f);
+    }
+    EXPECT_TRUE(points[1].normal.isZero(0.0));
+  }
+}
+
 TEST(FrontendTest, OrdinaryCallerRunsRepeatedLidarOnlyWithoutPublisher) {
   EXPECT_TRUE(test_data::RunFrontendScenario(FrontendMode::kLidarOnly));
 }
