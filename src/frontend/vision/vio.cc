@@ -400,12 +400,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
     }
     VOXEL_LOCATION position(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
 
-    auto iter = sub_feat_map.find(position);
-    if (iter == sub_feat_map.end()) {
-      sub_feat_map[position] = 0;
-    } else {
-      iter->second = 0;
-    }
+    sub_feat_map[position] = 0;
 
     Vector3d pt_c(new_frame_->WorldToCamera(pt_w));
 
