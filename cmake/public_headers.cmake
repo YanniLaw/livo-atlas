@@ -84,7 +84,6 @@ set(livo_atlas_public_headers
   mapping/voxel_map.h
   mapping/voxel_map_options.h
   optimization/optimizer.h
-  optimization/pose_graph.h
   sensor/extrinsics.h
   sensor/lidar_preprocessor.h
   sensor/lidar_scan.h

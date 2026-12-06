@@ -244,7 +244,7 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 | `backend/loop_task.h` | 任务数据在 `loop_closure/loop_task.h`，执行入口在 `loop_closure/loop_closure.h` | `livo_atlas::pose_graph` |
 | `backend/loop_worker.h`、`pose_graph/loop_worker.h` | 在线回环由系统调度。独立计算可用 `loop_closure/loop_closure.h` 中的 `LoopClosure::Run()` | 在线系统用 `livo_atlas::core`，独立查询用 `livo_atlas::pose_graph` |
 | `core/loop_backend.h`、`pose_graph/loop_backend.h` | 通过 `SystemOptions::loop_closure` 配置 `core/livo_system.h` 中的系统，调用 `LivoSystem::Finish()` 收尾 | `livo_atlas::core` |
-| `backend/pose_graph.h` | `optimization/pose_graph.h`（旧求解接口），新代码可直接使用 `optimization/optimizer.h` | `livo_atlas::optimization` |
+| `backend/pose_graph.h`、`optimization/pose_graph.h` | `optimization/optimizer.h` 中的 `livo_atlas::Optimizer` | `livo_atlas::optimization` |
 
 `LivoSystem` 持有的异步位姿图定义在 `include/livo_atlas/pose_graph/pose_graph.h`。系统从前端估计结果中选出关键帧后调用 `PoseGraph::AddKeyframe()`。图从 `DispatchLoopQuery()` 调度工作，通过串行队列提交优化结果，再通知系统处理线程。SDK 同步执行一项回环任务时可直接使用 `LoopClosure::Run()`。[异步后端设计](superpowers/specs/2026-12-02-pose-graph-backend-design.md)
 

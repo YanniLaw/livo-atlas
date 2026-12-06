@@ -1,4 +1,4 @@
-#include "livo_atlas/optimization/pose_graph.h"
+#include "livo_atlas/optimization/optimizer.h"
 
 #include <cmath>
 #include <cstddef>
@@ -25,13 +25,13 @@ PoseSnapshot RawSnapshot(const std::vector<RigidTransform>& poses) {
   return MaterializePoseSnapshot({}, poses, poses.size());
 }
 
-PoseGraph MakeGraph(const std::vector<RigidTransform>& poses,
-                    PoseGraphOptions options = {}) {
-  PoseGraph graph(options);
+Optimizer MakeOptimizer(const std::vector<RigidTransform>& poses,
+                        PoseGraphOptions options = {}) {
+  Optimizer optimizer(options);
   for (std::uint64_t i = 0; i < poses.size(); ++i) {
-    graph.AddKeyframe(i, poses[i]);
+    optimizer.AddKeyframe(i, poses[i]);
   }
-  return graph;
+  return optimizer;
 }
 
 std::vector<RigidTransform> Square() {
@@ -43,7 +43,7 @@ std::vector<RigidTransform> Square() {
 
 LoopConstraint ClosingLoop() { return {0, 4, {}, 0.01, 0.01}; }
 
-TEST(PoseGraphTest, OdometryDirectionAndAnchor) {
+TEST(OptimizerTest, OdometryDirectionAndAnchor) {
   constexpr double kHalfPi = 1.5707963267948966;
   const Eigen::Matrix3d rz =
       Eigen::AngleAxisd(kHalfPi, Eigen::Vector3d::UnitZ()).toRotationMatrix();
@@ -52,7 +52,7 @@ TEST(PoseGraphTest, OdometryDirectionAndAnchor) {
   const std::vector<RigidTransform> raw = {Pose(rz, 2, 3, 1),
                                            Pose(rz * rx, 2, 4, 1)};
   const auto snapshot = RawSnapshot(raw);
-  const auto result = MakeGraph(raw).Optimize(snapshot);
+  const auto result = MakeOptimizer(raw).Optimize(snapshot);
 
   ASSERT_EQ(result.update.poses.size(), 2u);
   EXPECT_EQ(result.update.base_version, 0u);
@@ -69,12 +69,12 @@ TEST(PoseGraphTest, OdometryDirectionAndAnchor) {
   }
 }
 
-TEST(PoseGraphTest, SyntheticLoopReducesResidual) {
+TEST(OptimizerTest, SyntheticLoopReducesResidual) {
   const auto raw = Square();
   const auto snapshot = RawSnapshot(raw);
-  auto graph = MakeGraph(raw);
-  graph.AddLoopConstraint(ClosingLoop());
-  const auto result = graph.Optimize(snapshot);
+  auto optimizer = MakeOptimizer(raw);
+  optimizer.AddLoopConstraint(ClosingLoop());
+  const auto result = optimizer.Optimize(snapshot);
 
   ASSERT_EQ(result.update.poses.size(), raw.size());
   EXPECT_GT(result.initial_error, result.final_error);
@@ -90,18 +90,18 @@ TEST(PoseGraphTest, SyntheticLoopReducesResidual) {
                    0.4);
 }
 
-TEST(PoseGraphTest, LoopDirectionAndNoiseOrder) {
+TEST(OptimizerTest, LoopDirectionAndNoiseOrder) {
   constexpr double kHalfPi = 1.5707963267948966;
   const Eigen::Matrix3d anchor =
       Eigen::AngleAxisd(kHalfPi, Eigen::Vector3d::UnitZ()).toRotationMatrix();
   const std::vector<RigidTransform> raw(3, Pose(anchor, 2, 3, 1));
-  auto graph = MakeGraph(raw);
+  auto optimizer = MakeOptimizer(raw);
   RigidTransform measurement;
   measurement.rotation =
       Eigen::AngleAxisd(0.4, Eigen::Vector3d::UnitX()).toRotationMatrix();
   measurement.translation.x() = 0.3;
-  graph.AddLoopConstraint({0, 2, measurement, 0.2, 0.5});
-  const auto result = graph.Optimize(RawSnapshot(raw));
+  optimizer.AddLoopConstraint({0, 2, measurement, 0.2, 0.5});
+  const auto result = optimizer.Optimize(RawSnapshot(raw));
 
   // The rotational and translational residuals are both along x, so the
   // SE(3) logarithm yields their signed magnitudes without cross terms.
@@ -120,62 +120,63 @@ TEST(PoseGraphTest, LoopDirectionAndNoiseOrder) {
   EXPECT_GT(relative_translation.x(), 1e-3);
 }
 
-TEST(PoseGraphTest, InvalidInputsDoNotChangeTheGraph) {
+TEST(OptimizerTest, InvalidInputsDoNotChangeTheGraph) {
   PoseGraphOptions bad_options;
   bad_options.max_iterations = 0;
-  EXPECT_THROW(PoseGraph{bad_options}, std::invalid_argument);
+  EXPECT_THROW(Optimizer{bad_options}, std::invalid_argument);
   bad_options = {};
   bad_options.prior_translation_sigma_m =
       std::numeric_limits<double>::quiet_NaN();
-  EXPECT_THROW(PoseGraph{bad_options}, std::invalid_argument);
+  EXPECT_THROW(Optimizer{bad_options}, std::invalid_argument);
   bad_options = {};
   bad_options.prior_rotation_sigma_rad =
       std::numeric_limits<double>::denorm_min();
-  EXPECT_THROW(PoseGraph{bad_options}, std::invalid_argument);
+  EXPECT_THROW(Optimizer{bad_options}, std::invalid_argument);
   bad_options = {};
   bad_options.odometry_translation_sigma_m = std::numeric_limits<double>::max();
-  EXPECT_THROW(PoseGraph{bad_options}, std::invalid_argument);
+  EXPECT_THROW(Optimizer{bad_options}, std::invalid_argument);
 
   const auto raw = Square();
-  PoseGraph graph({});
-  EXPECT_THROW(graph.AddKeyframe(1, raw[0]), std::invalid_argument);
+  Optimizer optimizer({});
+  EXPECT_THROW(optimizer.AddKeyframe(1, raw[0]), std::invalid_argument);
   auto invalid = raw[0];
   invalid.rotation.setZero();
-  EXPECT_THROW(graph.AddKeyframe(0, invalid), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddKeyframe(0, invalid), std::invalid_argument);
   invalid = raw[0];
   invalid.translation.x() = std::numeric_limits<double>::infinity();
-  EXPECT_THROW(graph.AddKeyframe(0, invalid), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddKeyframe(0, invalid), std::invalid_argument);
   for (std::uint64_t i = 0; i < raw.size(); ++i) {
-    graph.AddKeyframe(i, raw[i]);
+    optimizer.AddKeyframe(i, raw[i]);
   }
-  EXPECT_THROW(graph.AddKeyframe(4, raw[4]), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddKeyframe(4, raw[4]), std::invalid_argument);
   auto loop = ClosingLoop();
   loop.to_id = 5;
-  EXPECT_THROW(graph.AddLoopConstraint(loop), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddLoopConstraint(loop), std::invalid_argument);
   loop = ClosingLoop();
   loop.from_id = 4;
   loop.to_id = 0;
-  EXPECT_THROW(graph.AddLoopConstraint(loop), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddLoopConstraint(loop), std::invalid_argument);
   loop = ClosingLoop();
   loop.to_id = 1;
-  EXPECT_THROW(graph.AddLoopConstraint(loop), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddLoopConstraint(loop), std::invalid_argument);
   loop = ClosingLoop();
   loop.rotation_sigma_rad = 0;
-  EXPECT_THROW(graph.AddLoopConstraint(loop), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddLoopConstraint(loop), std::invalid_argument);
   loop = ClosingLoop();
   loop.translation_sigma_m = std::numeric_limits<double>::infinity();
-  EXPECT_THROW(graph.AddLoopConstraint(loop), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddLoopConstraint(loop), std::invalid_argument);
   loop = ClosingLoop();
   loop.rotation_sigma_rad = std::numeric_limits<double>::denorm_min();
-  EXPECT_THROW(graph.AddLoopConstraint(loop), std::invalid_argument);
+  EXPECT_THROW(optimizer.AddLoopConstraint(loop), std::invalid_argument);
   loop = ClosingLoop();
   loop.from_body_from_to_body.rotation.setZero();
-  EXPECT_THROW(graph.AddLoopConstraint(loop), std::invalid_argument);
-  graph.AddLoopConstraint(ClosingLoop());
-  EXPECT_THROW(graph.AddLoopConstraint(ClosingLoop()), std::invalid_argument);
-  auto reference = MakeGraph(raw);
+  EXPECT_THROW(optimizer.AddLoopConstraint(loop), std::invalid_argument);
+  optimizer.AddLoopConstraint(ClosingLoop());
+  EXPECT_THROW(optimizer.AddLoopConstraint(ClosingLoop()),
+               std::invalid_argument);
+  auto reference = MakeOptimizer(raw);
   reference.AddLoopConstraint(ClosingLoop());
-  const auto actual = graph.Optimize(RawSnapshot(raw));
+  const auto actual = optimizer.Optimize(RawSnapshot(raw));
   const auto expected = reference.Optimize(RawSnapshot(raw));
   EXPECT_DOUBLE_EQ(actual.final_error, expected.final_error);
   ASSERT_EQ(actual.update.poses.size(), expected.update.poses.size());
@@ -185,12 +186,12 @@ TEST(PoseGraphTest, InvalidInputsDoNotChangeTheGraph) {
   }
 }
 
-TEST(PoseGraphTest, ProjectsOnlyBackendRotation) {
+TEST(OptimizerTest, ProjectsOnlyBackendRotation) {
   auto raw = Square();
   raw[0].rotation(0, 0) = 1.000045;
   raw[1].rotation(0, 0) = 1.000045;
   const auto snapshot = RawSnapshot(raw);
-  const auto result = MakeGraph(raw).Optimize(snapshot);
+  const auto result = MakeOptimizer(raw).Optimize(snapshot);
   for (const auto& pose : result.update.poses) {
     EXPECT_TRUE(pose.parent_from_body().rotation.isApprox(
         Eigen::Matrix3d::Identity(), 1e-12));
@@ -200,21 +201,22 @@ TEST(PoseGraphTest, ProjectsOnlyBackendRotation) {
                    1.000045);
   auto invalid = raw[0];
   invalid.rotation(0, 0) = 1.0001;
-  PoseGraph graph({});
-  EXPECT_THROW(graph.AddKeyframe(0, invalid), std::invalid_argument);
+  Optimizer optimizer({});
+  EXPECT_THROW(optimizer.AddKeyframe(0, invalid), std::invalid_argument);
 }
 
-TEST(PoseGraphTest, ValidatesSnapshotAndUsesCurrentMapPoses) {
+TEST(OptimizerTest, ValidatesSnapshotAndUsesCurrentMapPoses) {
   const auto raw = Square();
-  auto graph = MakeGraph(raw);
+  auto optimizer = MakeOptimizer(raw);
   auto wrong_raw = RawSnapshot(raw);
   wrong_raw.poses[1].map_from_body.rotation(0, 0) = 1.000001;
-  EXPECT_THROW(graph.Optimize(wrong_raw), std::invalid_argument);
+  EXPECT_THROW(optimizer.Optimize(wrong_raw), std::invalid_argument);
   auto too_short = RawSnapshot(raw);
   too_short.poses.pop_back();
   --too_short.frame_count;
-  EXPECT_THROW(graph.Optimize(too_short), std::invalid_argument);
-  EXPECT_THROW(PoseGraph({}).Optimize(RawSnapshot({})), std::invalid_argument);
+  EXPECT_THROW(optimizer.Optimize(too_short), std::invalid_argument);
+  EXPECT_THROW(Optimizer({}).Optimize(RawSnapshot({})),
+               std::invalid_argument);
 
   PoseUpdate update;
   update.optimized_frame_count = raw.size();
@@ -224,7 +226,7 @@ TEST(PoseGraphTest, ValidatesSnapshotAndUsesCurrentMapPoses) {
     update.poses.push_back({i, shifted});
   }
   const auto corrected = MakePoseSnapshot(update, {}, raw);
-  const auto result = graph.Optimize(corrected);
+  const auto result = optimizer.Optimize(corrected);
   EXPECT_EQ(result.update.base_version, 1u);
   EXPECT_GT(result.initial_error, result.final_error);
   EXPECT_LT(result.update.poses.front().parent_from_body().translation.norm(),
@@ -232,54 +234,56 @@ TEST(PoseGraphTest, ValidatesSnapshotAndUsesCurrentMapPoses) {
   auto exhausted = corrected;
   exhausted.version = std::numeric_limits<std::uint64_t>::max();
   exhausted.base_version = exhausted.version - 1;
-  EXPECT_THROW(graph.Optimize(exhausted), std::overflow_error);
-  auto partial_graph = MakeGraph({raw[0], raw[1]});
-  EXPECT_THROW(partial_graph.Optimize(corrected), std::invalid_argument);
-  EXPECT_NO_THROW(graph.Optimize(RawSnapshot(raw)));
+  EXPECT_THROW(optimizer.Optimize(exhausted), std::overflow_error);
+  auto partial_optimizer = MakeOptimizer({raw[0], raw[1]});
+  EXPECT_THROW(partial_optimizer.Optimize(corrected), std::invalid_argument);
+  EXPECT_NO_THROW(optimizer.Optimize(RawSnapshot(raw)));
 }
 
-TEST(PoseGraphTest, ReportsIterationLimitWithoutClaimingConvergence) {
+TEST(OptimizerTest, ReportsIterationLimitWithoutClaimingConvergence) {
   const auto raw = Square();
   PoseGraphOptions options;
   options.max_iterations = 1;
-  auto graph = MakeGraph(raw, options);
-  graph.AddLoopConstraint(ClosingLoop());
-  const auto result = graph.Optimize(RawSnapshot(raw));
+  auto optimizer = MakeOptimizer(raw, options);
+  optimizer.AddLoopConstraint(ClosingLoop());
+  const auto result = optimizer.Optimize(RawSnapshot(raw));
   EXPECT_EQ(result.iterations, 1u);
   EXPECT_TRUE(result.iteration_limit_reached);
   EXPECT_TRUE(std::isfinite(result.final_error));
   EXPECT_LE(result.final_error, result.initial_error);
 }
 
-TEST(PoseGraphTest, RejectsNonfiniteObjective) {
+TEST(OptimizerTest, RejectsNonfiniteObjective) {
   auto raw = Square();
   raw.back().translation.x() = 1e200;
-  auto graph = MakeGraph(raw);
-  graph.AddLoopConstraint(ClosingLoop());
-  EXPECT_THROW(graph.Optimize(RawSnapshot(raw)), PoseGraphOptimizationError);
-  EXPECT_THROW(graph.Optimize(RawSnapshot(raw)), PoseGraphOptimizationError);
+  auto optimizer = MakeOptimizer(raw);
+  optimizer.AddLoopConstraint(ClosingLoop());
+  EXPECT_THROW(optimizer.Optimize(RawSnapshot(raw)),
+               PoseGraphOptimizationError);
+  EXPECT_THROW(optimizer.Optimize(RawSnapshot(raw)),
+               PoseGraphOptimizationError);
   EXPECT_DOUBLE_EQ(raw.back().translation.x(), 1e200);
 }
 
-TEST(PoseGraphTest, RejectsInvalidHuberThreshold) {
+TEST(OptimizerTest, RejectsInvalidHuberThreshold) {
   for (double delta : {-1.0, std::numeric_limits<double>::infinity(),
                        std::numeric_limits<double>::quiet_NaN()}) {
     PoseGraphOptions options;
     options.loop_huber_delta = delta;
-    EXPECT_THROW(PoseGraph{options}, std::invalid_argument);
+    EXPECT_THROW(Optimizer{options}, std::invalid_argument);
   }
 }
 
-TEST(PoseGraphTest, HuberDownweightsTheWholeLoopAndRetainsRawResidual) {
+TEST(OptimizerTest, HuberDownweightsTheWholeLoopAndRetainsRawResidual) {
   const std::vector<RigidTransform> raw(3);
   LoopConstraint loop{0, 2, {}, 0.1, 0.1};
   loop.from_body_from_to_body.translation = {3, 4, 0};
-  auto gaussian = MakeGraph(raw);
+  auto gaussian = MakeOptimizer(raw);
   gaussian.AddLoopConstraint(loop);
   const auto gaussian_result = gaussian.Optimize(RawSnapshot(raw));
   PoseGraphOptions options;
   options.loop_huber_delta = 1;
-  auto robust = MakeGraph(raw, options);
+  auto robust = MakeOptimizer(raw, options);
   robust.AddLoopConstraint(loop);
   const auto result = robust.Optimize(RawSnapshot(raw));
 
@@ -299,7 +303,7 @@ TEST(PoseGraphTest, HuberDownweightsTheWholeLoopAndRetainsRawResidual) {
   EXPECT_NEAR(translation.y() / translation.x(), 4.0 / 3.0, 1e-6);
 }
 
-TEST(PoseGraphTest, HuberDoesNotChangePriorOrOdometry) {
+TEST(OptimizerTest, HuberDoesNotChangePriorOrOdometry) {
   const auto raw = Square();
   PoseUpdate update;
   update.optimized_frame_count = raw.size();
@@ -311,8 +315,8 @@ TEST(PoseGraphTest, HuberDoesNotChangePriorOrOdometry) {
   const auto current = MakePoseSnapshot(update, {}, raw);
   PoseGraphOptions options;
   options.loop_huber_delta = 1;
-  const auto result = MakeGraph(raw, options).Optimize(current);
-  const auto gaussian = MakeGraph(raw).Optimize(current);
+  const auto result = MakeOptimizer(raw, options).Optimize(current);
+  const auto gaussian = MakeOptimizer(raw).Optimize(current);
   EXPECT_DOUBLE_EQ(result.initial_error, gaussian.initial_error);
   EXPECT_DOUBLE_EQ(result.final_error, gaussian.final_error);
   EXPECT_NEAR(result.initial_error, 500200, 1e-6);
@@ -325,7 +329,7 @@ TEST(PoseGraphTest, HuberDoesNotChangePriorOrOdometry) {
   }
 }
 
-TEST(PoseGraphTest, DiagnosticsUseActualFactorTangentAndMeasurementDirection) {
+TEST(OptimizerTest, DiagnosticsUseActualFactorTangentAndMeasurementDirection) {
   auto raw = Square();
   raw.back().rotation =
       Eigen::AngleAxisd(0.3, Eigen::Vector3d::UnitY()).toRotationMatrix();
@@ -337,9 +341,9 @@ TEST(PoseGraphTest, DiagnosticsUseActualFactorTangentAndMeasurementDirection) {
   loop.from_body_from_to_body.translation = {0.1, 0.2, 0.3};
   PoseGraphOptions options;
   options.loop_huber_delta = 1;
-  auto graph = MakeGraph(raw, options);
-  graph.AddLoopConstraint(loop);
-  const auto result = graph.Optimize(RawSnapshot(raw));
+  auto optimizer = MakeOptimizer(raw, options);
+  optimizer.AddLoopConstraint(loop);
+  const auto result = optimizer.Optimize(RawSnapshot(raw));
   ASSERT_EQ(result.loop_residuals.size(), 1u);
   const auto& residual = result.loop_residuals.front();
   EXPECT_EQ(residual.from_id, 0u);

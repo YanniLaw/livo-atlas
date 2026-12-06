@@ -1,8 +1,8 @@
 # GTSAM 位姿图
 
 `livo_atlas::Optimizer` 是可独立调用的 C++ 求解器。它接收已提交关键帧的原始里程计位姿和调用者提供的相对位姿约束，
-使用 GTSAM 批量求解并返回 `PoseUpdate`。ROS 节点通过 `pose_graph.enabled` 启用在线位姿图，
-约束由在线回环检测提供。旧 SDK 的 `livo_atlas::PoseGraph` 委托给同一个求解器。节点中负责异步调度的是 `LivoSystem` 持有的 `livo_atlas::pose_graph::PoseGraph`。[求解器](../include/livo_atlas/optimization/optimizer.h)、[旧求解接口](../include/livo_atlas/optimization/pose_graph.h)、[异步位姿图](../include/livo_atlas/pose_graph/pose_graph.h)、[在线参数](online-loop-backend.md#构建与开启)
+使用 GTSAM 批量求解，返回包含 `PoseUpdate` 的 `PoseGraphResult`。ROS 节点通过 `pose_graph.enabled` 启用在线位姿图，
+约束由在线回环检测提供。节点中负责异步调度的是 `LivoSystem` 持有的 `livo_atlas::pose_graph::PoseGraph`。使用过旧同步接口的 SDK 调用方按迁移表改用 `Optimizer` 后重新编译。[求解器](../include/livo_atlas/optimization/optimizer.h) · [SDK 迁移](core-build.md#源码组织与-include-迁移) · [异步位姿图](../include/livo_atlas/pose_graph/pose_graph.h) · [在线参数](online-loop-backend.md#构建与开启)
 
 ## 构建
 
@@ -65,10 +65,10 @@ Eigen 版本与对齐选项，尤其不要混用不同的 Eigen 构建。
 不要用 `ProcessAvailable` 让多帧覆盖单槽。收到真实有效的相对位姿约束后，可以执行：
 
 ```cpp
-// graph 已按顺序接收所有已提交关键帧；constraint 来自调用者。
-graph.AddLoopConstraint(constraint);
+// optimizer 已按顺序接收所有已提交关键帧，constraint 来自调用者。
+optimizer.AddLoopConstraint(constraint);
 const auto current = system.GetPoseSnapshot();
-const auto candidate = graph.Optimize(*current);
+const auto candidate = optimizer.Optimize(*current);
 if (!candidate.iteration_limit_reached) {
   system.ApplyPoseUpdate(candidate.update);
 }

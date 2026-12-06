@@ -1,5 +1,3 @@
-#include "livo_atlas/optimization/pose_graph.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -15,6 +13,7 @@
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/online_submap_update.h"
 #include "livo_atlas/io/keyframe_store.h"
+#include "livo_atlas/optimization/optimizer.h"
 
 namespace livo_atlas {
 namespace {
@@ -40,7 +39,7 @@ TEST(PoseGraphSystemTest, DelayedUpdateRebuildsGeometryAndPreservesFrontend) {
     std::vector<RigidTransform> raw;
     {
       LivoSystem system(options);
-      PoseGraph graph({});
+      Optimizer optimizer({});
       std::optional<FramePose> pending;
       bool overflow = false;
       system.SetOnlineSubmapCallback([&](const OnlineSubmapUpdate& event) {
@@ -71,7 +70,7 @@ TEST(PoseGraphSystemTest, DelayedUpdateRebuildsGeometryAndPreservesFrontend) {
         EXPECT_TRUE(system.AddLidar(test::Scan(100 + frame * 0.25)));
         system.ProcessAvailable(collect);
         if (pending) {
-          graph.AddKeyframe(pending->first, pending->second);
+          optimizer.AddKeyframe(pending->first, pending->second);
           raw.push_back(pending->second);
           pending.reset();
         }
@@ -89,19 +88,19 @@ TEST(PoseGraphSystemTest, DelayedUpdateRebuildsGeometryAndPreservesFrontend) {
         RigidTransform measurement;
         measurement.translation.x() = 0.5;
         const LoopConstraint loop{0, 2, measurement, 0.01, 0.01};
-        graph.AddLoopConstraint(loop);
-        const auto candidate = graph.Optimize(*original);
+        optimizer.AddLoopConstraint(loop);
+        const auto candidate = optimizer.Optimize(*original);
         ASSERT_FALSE(candidate.iteration_limit_reached);
         EXPECT_LT(candidate.final_error, candidate.initial_error);
 
         PoseGraphOptions limited_options;
         limited_options.max_iterations = 1;
-        PoseGraph limited(limited_options);
+        Optimizer limited_optimizer(limited_options);
         for (std::size_t i = 0; i < raw.size(); ++i) {
-          limited.AddKeyframe(i, raw[i]);
+          limited_optimizer.AddKeyframe(i, raw[i]);
         }
-        limited.AddLoopConstraint(loop);
-        const auto limited_candidate = limited.Optimize(*original);
+        limited_optimizer.AddLoopConstraint(loop);
+        const auto limited_candidate = limited_optimizer.Optimize(*original);
         ASSERT_TRUE(limited_candidate.iteration_limit_reached);
         // The example deliberately does not commit an iteration-limited result.
         EXPECT_EQ(system.GetPoseSnapshot()->version, 0u);
@@ -140,7 +139,7 @@ TEST(PoseGraphSystemTest, DelayedUpdateRebuildsGeometryAndPreservesFrontend) {
         EXPECT_THROW(system.ApplyPoseUpdate(candidate.update),
                      std::invalid_argument);
 
-        const auto retried = graph.Optimize(*corrected);
+        const auto retried = optimizer.Optimize(*corrected);
         ASSERT_FALSE(retried.iteration_limit_reached);
         EXPECT_EQ(retried.update.base_version, 1u);
         system.ApplyPoseUpdate(retried.update);
