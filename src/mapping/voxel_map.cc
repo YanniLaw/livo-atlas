@@ -657,6 +657,66 @@ void VoxelMapManager::UpdateVoxelMap(
   }
 }
 
+namespace {
+
+void SearchResidual(const VoxelOctreeNode& node, int layer,
+                    const VoxelMapOptions& options, PointWithCovariance& point,
+                    bool& matched, double* best_score, PointPlaneMatch& match) {
+  const VoxelPlane& plane = *node.plane_ptr_;
+  if (!plane.is_plane_) {
+    if (layer >= options.max_layer_) return;
+    double tree_score = 0.0;
+    double* const score = best_score ? best_score : &tree_score;
+    for (const auto* leaf : node.leaves_) {
+      if (leaf) {
+        SearchResidual(*leaf, layer + 1, options, point, matched, score, match);
+      }
+    }
+    return;
+  }
+
+  const Eigen::Vector3d& p_w = point.point_w;
+  const float dis_to_plane =
+      std::fabs(plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) +
+                plane.normal_(2) * p_w(2) + plane.d_);
+  const float dis_to_center =
+      (plane.center_(0) - p_w(0)) * (plane.center_(0) - p_w(0)) +
+      (plane.center_(1) - p_w(1)) * (plane.center_(1) - p_w(1)) +
+      (plane.center_(2) - p_w(2)) * (plane.center_(2) - p_w(2));
+  const float range = std::sqrt(dis_to_center - dis_to_plane * dis_to_plane);
+  if (!(range <= 3.0 * plane.radius_)) return;
+
+  Eigen::Matrix<double, 1, 6> jacobian;
+  jacobian.block<1, 3>(0, 0) = p_w - plane.center_;
+  jacobian.block<1, 3>(0, 3) = -plane.normal_;
+  double sigma_l = jacobian * plane.plane_var_ * jacobian.transpose();
+  sigma_l += plane.normal_.transpose() * point.var * plane.normal_;
+  const double std_dev = std::sqrt(sigma_l);
+  if (!(dis_to_plane < options.sigma_num_ * std_dev)) return;
+  matched = true;
+
+  // A lone plane that passes a finite three-sigma gate has a positive score.
+  if (best_score || !(options.sigma_num_ <= 3.0) || !std::isfinite(sigma_l)) {
+    const double score =
+        1.0 / std_dev * std::exp(-0.5 * dis_to_plane * dis_to_plane / sigma_l);
+    if (!(score > (best_score ? *best_score : 0.0))) return;
+    if (best_score) *best_score = score;
+  }
+  point.normal = plane.normal_;
+  match.body_cov_ = point.body_var;
+  match.point_b_ = point.point_b;
+  match.point_w_ = point.point_w;
+  match.plane_var_ = plane.plane_var_;
+  match.normal_ = plane.normal_;
+  match.center_ = plane.center_;
+  match.d_ = plane.d_;
+  match.layer_ = layer;
+  match.dis_to_plane_ = plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) +
+                       plane.normal_(2) * p_w(2) + plane.d_;
+}
+
+}  // namespace
+
 void VoxelMapManager::BuildResidualListOMP(
     std::vector<PointWithCovariance>& points,
     std::vector<PointPlaneMatch>& residuals) {
@@ -705,12 +765,12 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
       root_voxel = voxels.find(position);
     }
     if (root_voxel != voxel_end) {
-      VoxelOctreeNode* current_octo = root_voxel->second;
+      const VoxelOctreeNode* current_octo = root_voxel->second;
       PointPlaneMatch single_ptpl;
-      bool is_sucess = false;
-      double prob = 0;
-      BuildSingleResidual(pv, current_octo, 0, is_sucess, prob, single_ptpl);
-      if (!is_sucess) {
+      bool matched = false;
+      SearchResidual(*current_octo, 0, config_setting_, pv, matched, nullptr,
+                     single_ptpl);
+      if (!matched) {
         VOXEL_LOCATION near_position = position;
         if (loc_xyz[0] >
             (current_octo->voxel_center_[0] + current_octo->quater_length_)) {
@@ -735,11 +795,11 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
         }
         const auto near_voxel = voxels.find(near_position);
         if (near_voxel != voxel_end) {
-          BuildSingleResidual(pv, near_voxel->second, 0, is_sucess, prob,
-                              single_ptpl);
+          SearchResidual(*near_voxel->second, 0, config_setting_, pv, matched,
+                         nullptr, single_ptpl);
         }
       }
-      if (is_sucess) {
+      if (matched) {
         buffers.match_flags[i] = 1;
         buffers.candidates[i] = single_ptpl;
       }
@@ -747,76 +807,12 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
   }
 }
 
-void VoxelMapManager::BuildSingleResidual(PointWithCovariance &pv,
-                                          const VoxelOctreeNode *current_octo,
-                                          const int current_layer,
-                                          bool &is_sucess, double &prob,
-                                          PointPlaneMatch &single_ptpl) {
-  int max_layer = config_setting_.max_layer_;
-  double sigma_num = config_setting_.sigma_num_;
-
-  double radius_k = 3;
-  Eigen::Vector3d p_w = pv.point_w;
-  if (current_octo->plane_ptr_->is_plane_) {
-    VoxelPlane &plane = *current_octo->plane_ptr_;
-    Eigen::Vector3d p_world_to_center = p_w - plane.center_;
-    float dis_to_plane =
-        std::fabs(plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) +
-                  plane.normal_(2) * p_w(2) + plane.d_);
-    float dis_to_center =
-        (plane.center_(0) - p_w(0)) * (plane.center_(0) - p_w(0)) +
-        (plane.center_(1) - p_w(1)) * (plane.center_(1) - p_w(1)) +
-        (plane.center_(2) - p_w(2)) * (plane.center_(2) - p_w(2));
-    float range_dis = std::sqrt(dis_to_center - dis_to_plane * dis_to_plane);
-
-    if (range_dis <= radius_k * plane.radius_) {
-      Eigen::Matrix<double, 1, 6> J_nq;
-      J_nq.block<1, 3>(0, 0) = p_w - plane.center_;
-      J_nq.block<1, 3>(0, 3) = -plane.normal_;
-      double sigma_l = J_nq * plane.plane_var_ * J_nq.transpose();
-      sigma_l += plane.normal_.transpose() * pv.var * plane.normal_;
-      if (dis_to_plane < sigma_num * std::sqrt(sigma_l)) {
-        is_sucess = true;
-        double this_prob = 1.0 / (std::sqrt(sigma_l)) *
-                           exp(-0.5 * dis_to_plane * dis_to_plane / sigma_l);
-        if (this_prob > prob) {
-          prob = this_prob;
-          pv.normal = plane.normal_;
-          single_ptpl.body_cov_ = pv.body_var;
-          single_ptpl.point_b_ = pv.point_b;
-          single_ptpl.point_w_ = pv.point_w;
-          single_ptpl.plane_var_ = plane.plane_var_;
-          single_ptpl.normal_ = plane.normal_;
-          single_ptpl.center_ = plane.center_;
-          single_ptpl.d_ = plane.d_;
-          single_ptpl.layer_ = current_layer;
-          single_ptpl.dis_to_plane_ = plane.normal_(0) * p_w(0) +
-                                      plane.normal_(1) * p_w(1) +
-                                      plane.normal_(2) * p_w(2) + plane.d_;
-        }
-        return;
-      } else {
-        // is_sucess = false;
-        return;
-      }
-    } else {
-      // is_sucess = false;
-      return;
-    }
-  } else {
-    if (current_layer < max_layer) {
-      for (std::size_t leafnum = 0; leafnum < 8; leafnum++) {
-        if (current_octo->leaves_[leafnum] != nullptr) {
-          VoxelOctreeNode *leaf_octo = current_octo->leaves_[leafnum];
-          BuildSingleResidual(pv, leaf_octo, current_layer + 1, is_sucess, prob,
-                              single_ptpl);
-        }
-      }
-      return;
-    } else {
-      return;
-    }
-  }
+void VoxelMapManager::BuildSingleResidual(PointWithCovariance& point,
+                                         const VoxelOctreeNode* node, int layer,
+                                         bool& matched, double& best_score,
+                                         PointPlaneMatch& match) {
+  SearchResidual(*node, layer, config_setting_, point, matched, &best_score,
+                 match);
 }
 
 std::vector<livo_atlas::PlaneVisualization> VoxelMapManager::GetVisualization()
