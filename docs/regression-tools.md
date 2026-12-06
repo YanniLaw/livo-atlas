@@ -142,6 +142,30 @@ python3 tools/analyze_timing.py --log /path/to/mapping.log \
 工具指纹和实际测试范围。Git 不可用的源码快照明确标记，不伪造提交号。
 保留失败日志再重跑时请选择新输出目录。Ctrl+C 停止后续阶段，验证未完成时不启动精简。
 
+## 原速回放与主机状态
+
+在同一份 Noetic 源码与库快照上，对每份 bag 使用不同的输出目录重复回放。以下命令使用本机验证的四个逻辑 CPU。换电脑时按实际拓扑选择 CPU，并在对照轮次中使用同一组。
+
+```bash
+source /opt/ros/noetic/setup.bash
+taskset -c 0,2,4,6 env OMP_NUM_THREADS=2 OMP_THREAD_LIMIT=2 OMP_DYNAMIC=FALSE \
+  OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 BLIS_NUM_THREADS=1 \
+  python3 tools/run_baseline.py --workspace /path/to/isolated/snapshot \
+  --bag /path/to/Retail_Street.bag --duration 136 --rate 1 \
+  --stage-timing --host-metrics --loop-closure --keyframe-trajectory \
+  --output /path/to/retail-run-1
+
+python3 tools/analyze_timing.py --log /path/to/retail-run-1/mapping.log \
+  --host-metrics /path/to/retail-run-1/host-metrics.json \
+  --output /path/to/retail-run-1/host-timing.json
+```
+
+`host-metrics.json` 约每秒记录一次实际绑核的 CPUFreq 快照、该采样间隔内的 CPU 忙碌比例和 thermal zone 温度。缺失频率或占用为 `null`，温度以可读的 zone 标签列出。CPU 忙碌比例涵盖该逻辑 CPU 上的所有任务。`resources.csv` 记录节点进程 CPU 时间和 RSS。
+
+离线报告的 `host_timeline.stages_seconds` 给出整轮图像排队、LIO/VIO 整步和对照阶段的分位数。每个时间窗按采样时间落入的 `(上次采样, 本次采样]` 区间汇总阶段次数、中位和最大值，附本次主机读数。窗口外计时记录单独计数，例如退出前的排空。部分阶段由节点在本次更新汇报时统一记录，适合秒级对照。对齐要求用 `--stage-timing` 取得完整的带时间戳日志。
+
+复测结果见 [同版回放基准](superpowers/plans/2026-12-06-replay-host-metrics.md)。
+
 ## 构建版本与线程记录
 
 CMake 配置时在包的构建目录生成 `livo_atlas_build_info.txt`，安装到

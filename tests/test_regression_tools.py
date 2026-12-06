@@ -10,7 +10,129 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from tools import run_regression, timing_analysis
+from tools import run_baseline, run_regression, timing_analysis
+
+
+SECOND = 1_000_000_000
+
+
+class HostMetricsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def write(self, name, value):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value)
+
+    def sampler(self):
+        from tools.host_metrics import HostMetricsSampler
+        return HostMetricsSampler([4, 0], sys_root=self.root / 'sys',
+                                  proc_stat=self.root / 'stat')
+
+    def test_noetic_sampling_is_opt_in(self):
+        required = ['--workspace', 'ws', '--bag', 'bag', '--output', 'out']
+        self.assertFalse(run_baseline.parse_arguments(required).host_metrics)
+        self.assertTrue(run_baseline.parse_arguments(required + ['--host-metrics']).host_metrics)
+
+    def test_sample_affinity_frequency_counter_deltas_and_temperature(self):
+        frequency = 'sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq'
+        self.write(frequency, '2400000\n')
+        self.write('sys/class/thermal/thermal_zone0/type', 'cpu-package\n')
+        self.write('sys/class/thermal/thermal_zone0/temp', '47500\n')
+        self.write('stat', 'cpu0 10 2 7 40 6 3 4 1 8 1\n'
+                           'cpu1 100 100 100 100 0 0 0 0\n'
+                           'cpu4 4 0 2 194 0 0 0 0\n')
+        sampler = self.sampler()
+        sampler.sample(SECOND)
+        self.write('stat', 'cpu0 15 2 8 47 7 5 5 1 12 1\n'
+                           'cpu4 6 0 2 198 0 0 0 0\n')
+        sampler.sample(SECOND + 1)
+        sampler.sample(2 * SECOND)
+        report = sampler.report()
+        self.assertEqual(report['clock'], 'monotonic')
+        self.assertEqual(report['sample_interval_ns'], SECOND)
+        first, second = report['samples']
+        self.assertEqual([first['time_ns'], second['time_ns']], [SECOND, 2 * SECOND])
+        self.assertEqual(set(second['cpus']), {'0', '4'})
+        self.assertEqual(first['cpus']['0'],
+                         {'frequency_khz': 2400000, 'busy_fraction': None})
+        self.assertAlmostEqual(second['cpus']['0']['busy_fraction'], 9 / 17)
+        self.assertAlmostEqual(second['cpus']['4']['busy_fraction'], 1 / 3)
+        self.assertIsNone(second['cpus']['4']['frequency_khz'])
+        self.assertEqual(second['temperatures_c'], {'thermal_zone0/cpu-package': 47.5})
+
+    def test_unavailable_reads_and_reset_counters_leave_missing_values(self):
+        self.write('stat', 'cpu0 10 0 0 10 0 0 0 0\n'
+                           'cpu4 unavailable\n')
+        sampler = self.sampler()
+        sampler.sample(SECOND)
+        self.write('stat', 'cpu0 1 0 0 1 0 0 0 0\n')
+        sampler.sample(2 * SECOND)
+        (self.root / 'stat').unlink()
+        sampler.sample(3 * SECOND)
+        self.write('stat', 'cpu0 8 0 0 8 0 0 0 0\n')
+        sampler.sample(4 * SECOND)
+        for sample in sampler.report()['samples']:
+            self.assertEqual(sample['temperatures_c'], {})
+            for cpu in sample['cpus'].values():
+                self.assertEqual(cpu, {'frequency_khz': None, 'busy_fraction': None})
+
+
+class HostTimingTest(unittest.TestCase):
+    @staticmethod
+    def host_report(*timestamps):
+        return dict(schema_version=1, clock='monotonic', sample_interval_ns=SECOND,
+                    samples=[dict(time_ns=t, cpus={}, temperatures_c={})
+                             for t in timestamps])
+
+    @staticmethod
+    def timing(stage, seconds, time_ns, sequence, update=0, kind='none'):
+        return (f'livo_atlas timing stage={stage} seconds={seconds} time_ns={time_ns} '
+                f'sequence={sequence} update_id={update} kind={kind}')
+
+    def test_alignment_uses_sampling_time_and_counts_uncovered_records(self):
+        timing = self.timing
+        log = [
+            timing('image_queue_residence', .08, SECOND, 1),
+            timing('image_queue_residence', .02, SECOND + 1, 2),
+            timing('frontend_update_total', .04, 2 * SECOND, 3, 1, 'lio'),
+            timing('image_queue_residence', .04, SECOND + 2, 4),
+            timing('frontend_update_total', .01, 2 * SECOND + 1, 5, 2, 'vio'),
+            timing('vio_state_estimation', .005, 3 * SECOND, 6, 2, 'vio'),
+            timing('lidar_preprocess', .003, 3 * SECOND + 1, 7),
+            'livo_atlas timing_buffer capacity=16 recorded=7 dropped=0',
+        ]
+        plain = timing_analysis.analyze_lines(log)
+        self.assertNotIn('host_timeline', plain)
+        report = timing_analysis.analyze_lines(
+            log, host_metrics=self.host_report(SECOND, 2 * SECOND, 3 * SECOND))
+        timeline = report.pop('host_timeline')
+        self.assertEqual(report, plain)
+        self.assertEqual(timeline['stages_seconds']['image_queue_residence']['count'], 3)
+        self.assertEqual(timeline['stages_seconds']['lio_update_total']['p99'], .04)
+        self.assertEqual(timeline['stages_seconds']['vio_update_total']['p95'], .01)
+        first, second = timeline['windows']
+        self.assertEqual(first['start_ns'], SECOND)
+        self.assertEqual(first['host']['time_ns'], 2 * SECOND)
+        self.assertEqual(first['stages_seconds']['image_queue_residence'],
+                         {'count': 2, 'p50': .03, 'max': .04})
+        self.assertEqual(first['stages_seconds']['lio_update_total']['p50'], .04)
+        self.assertEqual(second['stages_seconds']['vio_update_total']['p50'], .01)
+        self.assertEqual(second['stages_seconds']['vio_state_estimation']['max'], .005)
+        self.assertEqual(timeline['outside_counts'],
+                         {'image_queue_residence': 1, 'lidar_preprocess': 1})
+
+    def test_alignment_requires_ordered_samples_and_buffered_timing(self):
+        legacy = ['livo_atlas timing stage=image_queue_residence seconds=.01']
+        with self.assertRaisesRegex(ValueError, 'timestamped'):
+            timing_analysis.analyze_lines(legacy, host_metrics=self.host_report(1, 2))
+        log = [self.timing('image_queue_residence', .01, 2, 1),
+               'livo_atlas timing_buffer capacity=4 recorded=1 dropped=0']
+        with self.assertRaisesRegex(ValueError, 'timestamps'):
+            timing_analysis.analyze_lines(log, host_metrics=self.host_report(2, 2))
 
 
 class TimingAnalysisTest(unittest.TestCase):

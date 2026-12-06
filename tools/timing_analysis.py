@@ -1,7 +1,9 @@
 """Streaming summaries for the shared GLOG timing protocol; no ROS/NumPy."""
 
+from bisect import bisect_left
 import math
 import re
+from statistics import median
 
 try:
     from .mapping_log import read_timing_records
@@ -17,6 +19,7 @@ CACHE_FIELDS = {'submap', 'pose_version', 'reader_reset', 'built',
 FRONTEND_CONFIG = re.compile(
     r'frontend\.openmp_threads=(\S+) openmp_available=(true|false)(?=$|[\s,])')
 POSE_GRAPH_CONFIG = re.compile(r'pose_graph\.num_background_threads=(\S+)')
+HOST_STAGES = {'image_queue_residence', 'lidar_preprocess', 'vio_state_estimation'}
 
 
 def summarize(values):
@@ -34,7 +37,51 @@ def summarize(values):
                 p95=percentile(.95), p99=percentile(.99), max=values[-1])
 
 
-def analyze_lines(lines):
+def _host_timeline(records, capture, host_metrics):
+    if capture['format'] != 'buffered':
+        raise ValueError('Host alignment requires timestamped stage timing')
+    if (not isinstance(host_metrics, dict) or host_metrics.get('schema_version') != 1
+            or host_metrics.get('clock') != 'monotonic'
+            or not isinstance(host_metrics.get('samples'), list)):
+        raise ValueError('Invalid monotonic host metrics report')
+    samples = host_metrics['samples']
+    timestamps = []
+    for sample in samples:
+        time_ns = sample.get('time_ns') if isinstance(sample, dict) else None
+        if (type(time_ns) is not int or time_ns < 0
+                or (timestamps and time_ns <= timestamps[-1])):
+            raise ValueError('Host sample timestamps must be strictly increasing nanoseconds')
+        timestamps.append(time_ns)
+
+    values = [{} for _ in samples[1:]]
+    outside_counts = {}
+    all_stages = {}
+    for record in records:
+        stage = record.get('stage')
+        kind = record['kind']
+        if stage == 'frontend_update_total' and kind in ('lio', 'vio'):
+            stage = kind + '_update_total'
+        elif stage not in HOST_STAGES:
+            continue
+        all_stages.setdefault(stage, []).append(record['seconds'])
+        end = bisect_left(timestamps, record['time_ns'])
+        if end == 0 or end == len(timestamps):
+            outside_counts[stage] = outside_counts.get(stage, 0) + 1
+        else:
+            values[end - 1].setdefault(stage, []).append(record['seconds'])
+
+    windows = []
+    for start, host, stages in zip(timestamps, samples[1:], values):
+        summary = {stage: dict(count=len(durations), p50=median(durations),
+                               max=max(durations))
+                   for stage, durations in stages.items()}
+        windows.append(dict(start_ns=start, host=host, stages_seconds=summary))
+    return dict(stages_seconds={stage: summarize(durations)
+                               for stage, durations in all_stages.items()},
+                windows=windows, outside_counts=outside_counts)
+
+
+def analyze_lines(lines, host_metrics=None):
     stages, frontend = {}, {}
     configuration = dict(frontend=[], pose_graph=[])
     cache = dict(requests=0, builds=0, hits=0, cloud_reads=0, evictions=0,
@@ -89,14 +136,17 @@ def analyze_lines(lines):
                     cache['max_resident_submaps'], fields['resident_submaps'])
             yield line
 
-    _, capture = read_timing_records(inspect_lines())
+    records, capture = read_timing_records(inspect_lines())
     if capture['errors']:
         raise ValueError('; '.join(capture['errors']))
     if not stages and not frontend:
         raise ValueError('No recognized timing samples')
-    return dict(schema_version=1,
-                stages={k: summarize(v) for k, v in stages.items()},
-                frontend={k: summarize(v) for k, v in frontend.items()},
-                stage_timing_capture=capture,
-                thread_configuration=configuration,
-                cache=cache)
+    report = dict(schema_version=1,
+                  stages={k: summarize(v) for k, v in stages.items()},
+                  frontend={k: summarize(v) for k, v in frontend.items()},
+                  stage_timing_capture=capture,
+                  thread_configuration=configuration,
+                  cache=cache)
+    if host_metrics is not None:
+        report['host_timeline'] = _host_timeline(records, capture, host_metrics)
+    return report

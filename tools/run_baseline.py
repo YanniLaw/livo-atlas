@@ -28,6 +28,7 @@ import xmlrpc.client
 try:
     from tools.gaussian_replay_options import (add_gaussian_arguments,
         gaussian_parameters, nonempty_path, validate_gaussian_arguments)
+    from tools.host_metrics import HostMetricsSampler
     from tools.mapping_log import (
         count_published_updates, glog_severity, read_input_counts,
         read_path_max_poses, read_sensor_input_stats,
@@ -35,6 +36,7 @@ try:
 except ImportError:
     from gaussian_replay_options import (add_gaussian_arguments,
         gaussian_parameters, nonempty_path, validate_gaussian_arguments)
+    from host_metrics import HostMetricsSampler
     from mapping_log import (
         count_published_updates, glog_severity, read_input_counts,
         read_path_max_poses, read_sensor_input_stats,
@@ -131,6 +133,8 @@ def parse_arguments(arguments=None):
                         help='Override the positive image publication queue depth (node default: 1)')
     parser.add_argument('--stage-timing', action='store_true',
                         help='Enable detailed stage timing in the node')
+    parser.add_argument('--host-metrics', action='store_true',
+                        help='Sample host CPU frequency, utilization and temperatures during playback')
     parser.add_argument('--port', type=int, default=11341)
     parser.add_argument('--gdb', action='store_true', help='Capture a stack trace on shutdown faults')
     parser.add_argument('--semantic-output', action='store_true',
@@ -573,6 +577,7 @@ def main():
                     first_input_ns = stamp.to_nsec()
                 last_input_ns = stamp.to_nsec()
 
+        host_sampler = HostMetricsSampler(mapping_affinity) if args.host_metrics else None
         playback_started = time.monotonic()
         playback_wall_started = time.time()
         input_cutoff = fixed_rate_input_cutoff(playback_started, first_input_ns, last_input_ns, args.rate)
@@ -602,6 +607,8 @@ def main():
             cpu = process_info.cpu_times()
             resources.append([now - playback_started, process_info.memory_info().rss,
                               cpu.user + cpu.system])
+            if host_sampler is not None:
+                host_sampler.sample(time.monotonic_ns())
             if now - last_report >= 15:
                 with lock:
                     print('progress', dict(counts), 'rss_mib', round(resources[-1][1] / 2**20, 1), flush=True)
@@ -774,6 +781,11 @@ def main():
         np.savetxt(output / 'odometry_published.tum', np.asarray(odometry), fmt='%.9f')
         np.savetxt(output / 'resources.csv', np.asarray(resources), delimiter=',',
                    header='playback_elapsed_s,rss_bytes,cpu_seconds', comments='')
+        if host_sampler is not None:
+            host_report = host_sampler.report()
+            host_file = output / 'host-metrics.json'
+            host_file.write_text(json.dumps(host_report, indent=2, allow_nan=False) + '\n')
+            summary['host_metrics'] = dict(file=host_file.name, samples=len(host_report['samples']))
         if args.gaussian_finalize_on_shutdown:
             np.savetxt(output / 'shutdown-resources.csv', np.asarray(shutdown_resources), delimiter=',',
                        header='shutdown_elapsed_s,rss_bytes,cpu_seconds', comments='')
