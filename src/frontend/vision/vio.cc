@@ -15,6 +15,7 @@ which is included as part of this source code package.
 #include <sophus/se3.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -312,20 +313,34 @@ void VIOManager::WarpPatch(const Eigen::Matrix2d &A_cur_ref,
     return;
   }
 
-  float *patch_ptr = patch;
+  const float right = static_cast<float>(img_ref.cols - 1);
+  const float bottom = static_cast<float>(img_ref.rows - 1);
+  // Exact bounds let the clipping test qualify a finite pixel for sampling.
+  const bool sample_directly =
+      !img_ref.empty() && img_ref.type() == CV_8UC1 &&
+      static_cast<double>(right) == img_ref.cols - 1 &&
+      static_cast<double>(bottom) == img_ref.rows - 1;
+  const auto stride = img_ref.step[0];
   for (int y = 0; y < patch_size; ++y) {
-    for (int x = 0; x < patch_size; ++x)  //, ++patch_ptr)
-    {
+    for (int x = 0; x < patch_size; ++x) {
       Vector2f px_patch(x - halfpatch_size, y - halfpatch_size);
       px_patch *= (1 << search_level);
       px_patch *= (1 << pyramid_level);
       const Vector2f px(A_ref_cur * px_patch + px_ref.cast<float>());
-      if (px[0] < 0 || px[1] < 0 || px[0] >= img_ref.cols - 1 ||
-          px[1] >= img_ref.rows - 1)
-        patch_ptr[patch_size_total * pyramid_level + y * patch_size + x] = 0;
-      else
-        patch_ptr[patch_size_total * pyramid_level + y * patch_size + x] =
-            (float)livo_atlas::InterpolateGray8(img_ref, px[0], px[1]);
+      float value;
+      if (px[0] < 0 || px[1] < 0 || px[0] >= right || px[1] >= bottom) {
+        value = 0;
+      } else if (sample_directly && std::isfinite(px[0]) &&
+                 std::isfinite(px[1])) {
+        const int col = static_cast<int>(px[0]);
+        const int row = static_cast<int>(px[1]);
+        const auto* pixel = img_ref.ptr<unsigned char>(row) + col;
+        value = image_internal::BilinearGray8(pixel, stride, px[0] - col,
+                                             px[1] - row);
+      } else {
+        value = InterpolateGray8(img_ref, px[0], px[1]);
+      }
+      patch[patch_size_total * pyramid_level + y * patch_size + x] = value;
     }
   }
 }

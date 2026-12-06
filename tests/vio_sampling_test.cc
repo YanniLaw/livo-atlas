@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <opencv2/core/mat.hpp>
@@ -99,6 +100,47 @@ TEST_F(VioSamplingTest, AllInvalidPatchesPreserveCovariance) {
   EXPECT_TRUE(result.pos_end.isZero(0));
   EXPECT_DOUBLE_EQ(result.inv_expo_time, 1);
   EXPECT_TRUE(result.cov.isApprox(FilterState().cov, 0));
+}
+
+TEST(VioWarpPatchTest, SamplesStridedImageAndClipsAtCoarseLevel) {
+  cv::Mat storage(10, 13, CV_8UC1);
+  for (int row = 0; row < storage.rows; ++row) {
+    for (int col = 0; col < storage.cols; ++col) {
+      storage.at<std::uint8_t>(row, col) = 4 * row + 8 * col;
+    }
+  }
+  const cv::Mat image = storage(cv::Rect(3, 2, 6, 6));
+  ASSERT_FALSE(image.isContinuous());
+  VIOManager manager(1);
+  manager.patch_size_total = 4;
+  std::array<float, 8> patch;
+  patch.fill(-1);
+
+  manager.WarpPatch(Eigen::Matrix2d::Identity(), image, Vector2d(1.25, 1.5),
+                    0, 0, 1, 1, patch.data());
+
+  // Only (1.25, 1.5) is inside the ROI. Its intensity is 32 + 8u + 4v.
+  const std::array<float, 8> expected = {-1, -1, -1, -1, 0, 0, 0, 48};
+  EXPECT_EQ(patch, expected);
+}
+
+TEST(VioWarpPatchTest, PreservesClippedPixelsBeforeAnInvalidCoordinate) {
+  const cv::Mat image(12, 12, CV_8UC1, cv::Scalar(20));
+  Eigen::Matrix2d warp;
+  warp << 1, -1, -1, 1;
+  VIOManager manager(1);
+  manager.patch_size_total = 16;
+  std::array<float, 16> patch;
+  patch.fill(-1);
+
+  // The singular inverse clips the first two samples, then multiplies
+  // infinity by zero at x=0 in patch coordinates.
+  EXPECT_THROW(manager.WarpPatch(warp, image, Vector2d(3.5, 3.5), 0, 0, 0, 2,
+                                 patch.data()),
+               std::out_of_range);
+  const std::array<float, 16> expected = {0,  0,  -1, -1, -1, -1, -1, -1,
+                                          -1, -1, -1, -1, -1, -1, -1, -1};
+  EXPECT_EQ(patch, expected);
 }
 
 TEST(VioSamplingConfigTest, RejectsNonPositiveAndOddPatchSizes) {

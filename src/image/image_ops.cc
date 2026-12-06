@@ -22,14 +22,9 @@ float InterpolateGray8(const cv::Mat& image, float u, float v) {
   const int y = static_cast<int>(std::floor(v));
   const float sub_x = u - x;
   const float sub_y = v - y;
-  const float w00 = (1.f - sub_x) * (1.f - sub_y);
-  const float w01 = (1.f - sub_x) * sub_y;
-  const float w10 = sub_x * (1.f - sub_y);
-  const float w11 = 1.f - w00 - w01 - w10;
   const std::size_t stride = image.step[0];
   const auto* pixel = image.ptr<unsigned char>(y) + x;
-  return w00 * pixel[0] + w01 * pixel[stride] + w10 * pixel[1] +
-         w11 * pixel[stride + 1];
+  return image_internal::BilinearGray8(pixel, stride, sub_x, sub_y);
 }
 
 float ShiTomasiScore(const cv::Mat& image, int u, int v) {
