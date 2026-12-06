@@ -661,7 +661,8 @@ namespace {
 
 void SearchResidual(const VoxelOctreeNode& node, int layer,
                     const VoxelMapOptions& options, PointWithCovariance& point,
-                    bool& matched, double* best_score, PointPlaneMatch& match) {
+                    bool& passed_gate, double* best_score,
+                    PointPlaneMatch& match) {
   const VoxelPlane& plane = *node.plane_ptr_;
   if (!plane.is_plane_) {
     if (layer >= options.max_layer_) return;
@@ -669,7 +670,8 @@ void SearchResidual(const VoxelOctreeNode& node, int layer,
     double* const score = best_score ? best_score : &tree_score;
     for (const auto* leaf : node.leaves_) {
       if (leaf) {
-        SearchResidual(*leaf, layer + 1, options, point, matched, score, match);
+        SearchResidual(*leaf, layer + 1, options, point, passed_gate, score,
+                       match);
       }
     }
     return;
@@ -693,7 +695,7 @@ void SearchResidual(const VoxelOctreeNode& node, int layer,
   sigma_l += plane.normal_.transpose() * point.var * plane.normal_;
   const double std_dev = std::sqrt(sigma_l);
   if (!(dis_to_plane < options.sigma_num_ * std_dev)) return;
-  matched = true;
+  passed_gate = true;
 
   // A lone plane that passes a finite three-sigma gate has a positive score.
   if (best_score || !(options.sigma_num_ <= 3.0) || !std::isfinite(sigma_l)) {
@@ -713,6 +715,7 @@ void SearchResidual(const VoxelOctreeNode& node, int layer,
   match.layer_ = layer;
   match.dis_to_plane_ = plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) +
                        plane.normal_(2) * p_w(2) + plane.d_;
+  match.is_valid_ = true;
 }
 
 }  // namespace
@@ -766,11 +769,11 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
     }
     if (root_voxel != voxel_end) {
       const VoxelOctreeNode* current_octo = root_voxel->second;
-      PointPlaneMatch single_ptpl;
-      bool matched = false;
-      SearchResidual(*current_octo, 0, config_setting_, pv, matched, nullptr,
-                     single_ptpl);
-      if (!matched) {
+      PointPlaneMatch match;
+      bool passed_gate = false;
+      SearchResidual(*current_octo, 0, config_setting_, pv, passed_gate,
+                     nullptr, match);
+      if (!passed_gate) {
         VOXEL_LOCATION near_position = position;
         if (loc_xyz[0] >
             (current_octo->voxel_center_[0] + current_octo->quater_length_)) {
@@ -795,13 +798,13 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
         }
         const auto near_voxel = voxels.find(near_position);
         if (near_voxel != voxel_end) {
-          SearchResidual(*near_voxel->second, 0, config_setting_, pv, matched,
-                         nullptr, single_ptpl);
+          SearchResidual(*near_voxel->second, 0, config_setting_, pv,
+                         passed_gate, nullptr, match);
         }
       }
-      if (matched) {
+      if (match.is_valid_) {
+        buffers.candidates[i] = match;
         buffers.match_flags[i] = 1;
-        buffers.candidates[i] = single_ptpl;
       }
     }
   }
@@ -809,9 +812,9 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
 
 void VoxelMapManager::BuildSingleResidual(PointWithCovariance& point,
                                          const VoxelOctreeNode* node, int layer,
-                                         bool& matched, double& best_score,
+                                         bool& passed_gate, double& best_score,
                                          PointPlaneMatch& match) {
-  SearchResidual(*node, layer, config_setting_, point, matched, &best_score,
+  SearchResidual(*node, layer, config_setting_, point, passed_gate, &best_score,
                  match);
 }
 

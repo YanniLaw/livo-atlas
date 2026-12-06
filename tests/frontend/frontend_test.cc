@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -369,6 +370,115 @@ TEST(VoxelMapTest, BestPlaneUsesStrictProbabilityOrder) {
     EXPECT_DOUBLE_EQ(probability, 20.0);
     EXPECT_TRUE(point.normal.isApprox(previous_normal, 0.0));
     EXPECT_TRUE(residual.center_.isApprox(previous_center, 0.0));
+  }
+}
+
+TEST(VoxelMapTest, ResidualListSkipsZeroScoresAfterPassingGate) {
+  // With finite variance, a distance of 0.25 gives exp(-32768).
+  constexpr double kSmallVariance = 1.0 / (1024.0 * 1024.0);
+  struct ScoreCase {
+    double variance;
+    double gate;
+  };
+  const ScoreCase cases[] = {{kSmallVariance, 1024.0},
+                             {std::numeric_limits<double>::infinity(), 3.0}};
+  VoxelOctreeNode primary(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(primary);
+  VoxelOctreeNode neighbor(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(neighbor);
+  neighbor.voxel_center_[0] = 1.5;
+  neighbor.plane_ptr_->center_ = Eigen::Vector3d(1.5, 0.5, 0.5);
+  neighbor.plane_ptr_->d_ = -0.5f;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+      {VOXEL_LOCATION(0, 0, 0), &primary},
+      {VOXEL_LOCATION(1, 0, 0), &neighbor}};
+
+  for (const int threads : {1, 2}) {
+    SCOPED_TRACE(threads);
+    for (const auto& test : cases) {
+      SCOPED_TRACE(test.variance);
+      VoxelMapOptions options;
+      options.max_voxel_size_ = 1.0;
+      options.sigma_num_ = test.gate;
+      VoxelMapManager map(options, voxels, threads);
+      std::vector<PointWithCovariance> points(2);
+      auto& rejected = points[0];
+      rejected.point_w = Eigen::Vector3d(0.875, 0.5, 0.5);
+      rejected.point_b = rejected.point_w;
+      rejected.var(2, 2) = test.variance;
+      rejected.normal = Eigen::Vector3d::UnitX();
+      auto& accepted = points[1];
+      accepted.point_w = Eigen::Vector3d(0.5, 0.5, 0.25);
+      accepted.point_b = accepted.point_w;
+      accepted.var(2, 2) = 0.001;
+
+      bool passed_gate = false;
+      double score = 0.0;
+      PointPlaneMatch direct_match{};
+      map.BuildSingleResidual(rejected, &primary, 0, passed_gate, score,
+                              direct_match);
+      EXPECT_TRUE(passed_gate);
+      EXPECT_EQ(score, 0.0);
+      EXPECT_FALSE(direct_match.is_valid_);
+      if (std::isfinite(test.variance)) {
+        auto neighbor_point = rejected;
+        map.BuildSingleResidual(neighbor_point, &neighbor, 0, passed_gate,
+                                score, direct_match);
+        EXPECT_GT(score, 0.0);
+        EXPECT_TRUE(direct_match.is_valid_);
+      }
+
+      std::vector<PointPlaneMatch> residuals;
+      map.BuildResidualListOMP(points, residuals);
+      EXPECT_EQ(residuals.size(), 1u);
+      if (residuals.size() == 1u) {
+        EXPECT_TRUE(residuals.front().is_valid_);
+        EXPECT_EQ(residuals.front().eigen_value_, 0.0);
+        EXPECT_TRUE(residuals.front().point_w_.isApprox(accepted.point_w, 0.0));
+      }
+      EXPECT_TRUE(rejected.normal.isApprox(Eigen::Vector3d::UnitX(), 0.0));
+    }
+  }
+}
+
+TEST(VoxelMapTest, ResidualListKeepsEarlierMatchWhenLaterPlaneScoresZero) {
+  for (const int threads : {1, 2}) {
+    SCOPED_TRACE(threads);
+    VoxelOctreeNode root(1, 0, 3, 10, 0.01f);
+    for (const int index : {0, 7}) {
+      root.leaves_[index] = new VoxelOctreeNode(1, 1, 3, 10, 0.01f);
+      InitializeTestPlane(*root.leaves_[index]);
+    }
+    auto& first_plane = *root.leaves_[0]->plane_ptr_;
+    auto& last_plane = *root.leaves_[7]->plane_ptr_;
+    last_plane.center_.z() = 0.5;
+    last_plane.d_ = -0.5f;
+    std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+        {VOXEL_LOCATION(0, 0, 0), &root}};
+    VoxelMapOptions options;
+    options.max_voxel_size_ = 1.0;
+    options.max_layer_ = 1;
+    options.sigma_num_ = 1024.0;
+    VoxelMapManager map(options, voxels, threads);
+    std::vector<PointWithCovariance> points(2);
+    for (auto& point : points) {
+      point.point_w = Eigen::Vector3d(0.5, 0.5, 0.25);
+      point.point_b = point.point_w;
+      point.var(2, 2) = 1.0 / (1024.0 * 1024.0);
+    }
+
+    std::vector<PointPlaneMatch> residuals;
+    map.BuildResidualListOMP(points, residuals);
+    ASSERT_EQ(residuals.size(), points.size());
+    for (const auto& residual : residuals) {
+      EXPECT_TRUE(residual.is_valid_);
+      EXPECT_TRUE(residual.center_.isApprox(first_plane.center_, 0.0));
+    }
+
+    first_plane.center_ = last_plane.center_;
+    first_plane.d_ = last_plane.d_;
+    map.BuildResidualListOMP(points, residuals);
+    EXPECT_TRUE(residuals.empty());
   }
 }
 

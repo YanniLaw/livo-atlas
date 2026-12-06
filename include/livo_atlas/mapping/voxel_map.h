@@ -43,8 +43,8 @@ typedef struct PointPlaneMatch {
   Matrix3d body_cov_;
   int layer_;
   double d_;
-  double eigen_value_;
-  bool is_valid_;
+  double eigen_value_ = 0.0;
+  bool is_valid_ = false;
   float dis_to_plane_;
 } PointPlaneMatch;
 
@@ -218,10 +218,11 @@ class VoxelMapManager {
   void BuildResidualListOMP(std::vector<PointWithCovariance>& points,
                             std::vector<PointPlaneMatch>& residuals);
 
-  void BuildSingleResidual(PointWithCovariance &pv,
-                           const VoxelOctreeNode *current_octo,
-                           const int current_layer, bool &is_sucess,
-                           double &prob, PointPlaneMatch &single_ptpl);
+  // Sets passed_gate for any gate pass and updates match when a score wins.
+  void BuildSingleResidual(PointWithCovariance& point,
+                           const VoxelOctreeNode* node, int layer,
+                           bool& passed_gate, double& best_score,
+                           PointPlaneMatch& match);
 
   std::vector<livo_atlas::PlaneVisualization> GetVisualization() const;
 
