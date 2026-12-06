@@ -237,8 +237,10 @@ class VoxelMapManager {
     std::vector<std::uint8_t> match_flags;
   };
 
+  using VoxelIterator = decltype(voxel_map_)::const_iterator;
+
   void MatchResiduals(std::vector<PointWithCovariance>& points,
-                      ResidualBuffers& buffers);
+                      ResidualBuffers& buffers, VoxelIterator* previous_roots);
 
   const int openmp_threads_ = 2;
   ResidualBuffers residual_buffers_;

@@ -192,6 +192,51 @@ TEST(VoxelMapTest, ResidualsUseTheLastIterationAtTheLimit) {
   EXPECT_TRUE(map.ptpl_list_.front().point_w_.isApprox(expected_world, 0.0));
 }
 
+TEST(VoxelMapTest, ResidualsFollowPointsAcrossRootVoxels) {
+  VoxelOctreeNode lower(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(lower);
+  lower.plane_ptr_->center_.z() = 1.0625;
+  lower.plane_ptr_->d_ = -1.0625f;
+  VoxelOctreeNode upper(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(upper);
+  upper.voxel_center_[2] = 1.5;
+  upper.plane_ptr_->center_.z() = 1.125;
+  upper.plane_ptr_->d_ = -1.125f;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+      {VOXEL_LOCATION(0, 0, 0), &lower},
+      {VOXEL_LOCATION(0, 0, 1), &upper}};
+  VoxelMapOptions options;
+  options.max_voxel_size_ = 1.0;
+  options.max_iterations_ = 2;
+  for (const int threads : {1, 2}) {
+    SCOPED_TRACE(threads);
+    VoxelMapManager map(options, voxels, threads);
+    map.extR_.setIdentity();
+    map.extT_.setZero();
+    for (const float x : {0.5f, 0.75f}) {
+      Point point{};
+      point.x = x;
+      point.y = 0.5f;
+      point.z = 0.984375f;
+      map.feats_down_body_->push_back(point);
+    }
+    map.feats_down_size_ = 2;
+
+    FilterState propagated;
+    map.state_ = propagated;
+    LioEstimationTiming timing;
+    map.EstimateState(propagated, &timing);
+
+    EXPECT_EQ(timing.iterations, 2);
+    ASSERT_EQ(map.ptpl_list_.size(), 2);
+    for (const auto& residual : map.ptpl_list_) {
+      EXPECT_LT(residual.point_b_.z(), 1.0);
+      EXPECT_GT(residual.point_w_.z(), 1.0);
+      EXPECT_DOUBLE_EQ(residual.center_.z(), 1.125);
+    }
+  }
+}
+
 TEST(VoxelMapTest, ResidualCovarianceUsesEachScanState) {
   VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
   InitializeTestPlane(voxel);

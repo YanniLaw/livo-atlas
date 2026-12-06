@@ -367,6 +367,13 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
   pv_list_.clear();
   pv_list_.resize(feats_down_size_);
 
+  // Root iterators stay valid across iterations of this estimate.
+  std::vector<VoxelIterator> previous_roots(
+      config_setting_.max_iterations_ > 1 ? pv_list_.size() : 0,
+      voxel_map_.cend());
+  auto* const root_cache =
+      previous_roots.empty() ? nullptr : previous_roots.data();
+
   int rematch_num = 0;
   Eigen::Matrix<double, (kStateDimension), (kStateDimension)> G, H_T_H, I_STATE;
   G.setZero();
@@ -405,7 +412,7 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
       timing->residual_preparation_seconds += timer.Toc() / 1000.0;
       timer.Tic();
     }
-    MatchResiduals(pv_list_, residual_buffers_);
+    MatchResiduals(pv_list_, residual_buffers_, root_cache);
     matched_indices_.clear();
     const auto& match_flags = residual_buffers_.match_flags;
     for (std::size_t i = 0; i < match_flags.size(); ++i) {
@@ -731,7 +738,7 @@ void VoxelMapManager::BuildResidualListOMP(
   residuals.clear();
   // Direct callers own their scratch even when they share a read-only map.
   ResidualBuffers buffers;
-  MatchResiduals(points, buffers);
+  MatchResiduals(points, buffers, nullptr);
   for (std::size_t i = 0; i < buffers.match_flags.size(); ++i) {
     if (buffers.match_flags[i]) {
       residuals.push_back(buffers.candidates[i]);
@@ -740,7 +747,8 @@ void VoxelMapManager::BuildResidualListOMP(
 }
 
 void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
-                                     ResidualBuffers& buffers) {
+                                     ResidualBuffers& buffers,
+                                     VoxelIterator* previous_roots) {
   const double voxel_size = config_setting_.max_voxel_size_;
   const std::size_t point_count = points.size();
   if (buffers.candidates.size() < point_count) {
@@ -770,8 +778,15 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
     VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
                             (std::int64_t)loc_xyz[2]);
     if (root_voxel == voxel_end || !(root_voxel->first == position)) {
-      root_voxel = voxels.find(position);
+      const auto previous_root =
+          previous_roots ? previous_roots[i] : voxel_end;
+      if (previous_root != voxel_end && previous_root->first == position) {
+        root_voxel = previous_root;
+      } else {
+        root_voxel = voxels.find(position);
+      }
     }
+    if (previous_roots) previous_roots[i] = root_voxel;
     if (root_voxel != voxel_end) {
       const VoxelOctreeNode* current_octo = root_voxel->second;
       PointPlaneMatch match;
