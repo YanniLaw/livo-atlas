@@ -192,6 +192,53 @@ TEST(VoxelMapTest, ResidualsUseTheLastIterationAtTheLimit) {
   EXPECT_TRUE(map.ptpl_list_.front().point_w_.isApprox(expected_world, 0.0));
 }
 
+TEST(VoxelMapTest, ResidualCovarianceUsesEachScanState) {
+  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+  InitializeTestPlane(voxel);
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+      {VOXEL_LOCATION(0, 0, 0), &voxel}};
+  VoxelMapOptions options;
+  options.max_voxel_size_ = 1.0;
+  options.max_iterations_ = 1;
+  VoxelMapManager map(options, voxels);
+  map.extR_ =
+      Eigen::AngleAxisd(0.1, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+  map.extT_ = Eigen::Vector3d(0.01, -0.02, 0.005);
+  Point point{};
+  point.x = 0.5f;
+  point.y = 0.5f;
+  point.z = 0.28125f;
+  map.feats_down_body_->push_back(point);
+  map.feats_down_size_ = 1;
+
+  for (const double xy_covariance : {0.001, -0.002}) {
+    SCOPED_TRACE(xy_covariance);
+    FilterState propagated;
+    propagated.rot_end =
+        Eigen::AngleAxisd(0.04, Eigen::Vector3d::UnitY()).toRotationMatrix();
+    propagated.cov(0, 1) = xy_covariance;
+    propagated.cov(1, 0) = xy_covariance;
+    map.state_ = propagated;
+
+    map.EstimateState(map.state_);
+
+    ASSERT_EQ(map.pv_list_.size(), 1);
+    ASSERT_EQ(map.ptpl_list_.size(), 1);
+    const Eigen::Matrix3d& cross = map.cross_mat_list_.front();
+    const Eigen::Matrix3d& body_covariance = map.body_cov_list_.front();
+    const Eigen::Matrix3d rotation_covariance =
+        propagated.cov.block<3, 3>(0, 0);
+    const Eigen::Matrix3d translation_covariance =
+        propagated.cov.block<3, 3>(3, 3);
+    const Eigen::Matrix3d expected =
+        propagated.rot_end * body_covariance * propagated.rot_end.transpose() +
+        (-cross) * rotation_covariance * (-cross.transpose()) +
+        translation_covariance;
+    EXPECT_TRUE((map.pv_list_.front().var.array() == expected.array()).all());
+    EXPECT_FALSE(map.state_.cov.isApprox(propagated.cov, 0.0));
+  }
+}
+
 TEST(VoxelMapTest, TransformResetsMetadataAsPointCountChanges) {
   VoxelMapOptions options;
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels;

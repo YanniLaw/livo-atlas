@@ -338,6 +338,11 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
   body_cov_list_.clear();
   body_cov_list_.reserve(feats_down_size_);
 
+  // The rotational contribution stays fixed until the final filter update.
+  const Matrix3d rotation_covariance = state_.cov.block<3, 3>(0, 0);
+  std::vector<Matrix3d> rotation_covariances;
+  rotation_covariances.reserve(feats_down_body_->size());
+
   for (std::size_t i = 0; i < feats_down_body_->size(); i++) {
     Vector3d point_this(feats_down_body_->points[i].x,
                         feats_down_body_->points[i].y,
@@ -354,6 +359,8 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
     point_crossmat << 0.0, -point_this[2], point_this[1], point_this[2], 0.0,
         -point_this[0], -point_this[1], point_this[0], 0.0;
     cross_mat_list_.push_back(point_crossmat);
+    rotation_covariances.emplace_back(
+        (-point_crossmat) * rotation_covariance * (-point_crossmat.transpose()));
   }
 
   // Reuse storage, reconstructing points so normals and scratch fields reset.
@@ -378,7 +385,6 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
         new pcl::PointCloud<pcl::PointXYZI>);
     TransformLidar(state_.rot_end, state_.pos_end, feats_down_body_,
                    world_lidar);
-    Matrix3d rot_var = state_.cov.block<3, 3>(0, 0);
     Matrix3d t_var = state_.cov.block<3, 3>(3, 3);
     for (std::size_t i = 0; i < feats_down_body_->size(); i++) {
       PointWithCovariance &pv = pv_list_[i];
@@ -388,9 +394,8 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
           world_lidar->points[i].z;
 
       Matrix3d cov = body_cov_list_[i];
-      Matrix3d point_crossmat = cross_mat_list_[i];
       cov = state_.rot_end * cov * state_.rot_end.transpose() +
-            (-point_crossmat) * rot_var * (-point_crossmat.transpose()) + t_var;
+            rotation_covariances[i] + t_var;
       pv.var = cov;
       pv.body_var = body_cov_list_[i];
     }
