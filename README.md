@@ -1,6 +1,6 @@
-# FAST-LIVO2
+# LIVO-ATLAS
 
-本工程以 `livo-atlas` 为包目录开展重构。[重构文档](docs/README.md)包含目标架构、阶段验收、跨电脑验证步骤及 C++ 编码约定。
+本工程基于fast-livo2框架以 `livo-atlas` 为包目录开展重构与拓展。[重构文档](docs/README.md)包含目标架构、阶段验收、跨电脑验证步骤及 C++ 编码约定。
 
 当前提供普通 C++17 核心库、ROS1 Noetic 和 ROS2 Humble；两个 ROS 版本共用
 `src/app/livo_main.cc` 入口、`LivoSystem` 处理流程和参数清单，接入层只负责
