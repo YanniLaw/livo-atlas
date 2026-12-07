@@ -51,10 +51,6 @@ class ImuProcessor {
   // Returns the estimate time reached by this update.
   double Process(const SynchronizedUpdate& update, FilterState& state,
                  PointCloud::Ptr undistorted_cloud);
-  void Process(SynchronizedMeasurements& measurements, FilterState& state,
-               PointCloud::Ptr undistorted_cloud);
-  void UndistortCloud(SynchronizedMeasurements &lidar_meas,
-                      FilterState &state_inout, PointCloud &pcl_out);
 
   std::vector<livo_atlas::ImuDiagnostic> diagnostics_;
   double IMU_mean_acc_norm;

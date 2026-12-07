@@ -88,8 +88,8 @@ void SplitScans(double reference_time, double image_time,
 }
 
 SyncStatus SynchronizeLivo(double exposure_time, UpdateKind last_update,
-                           SensorBuffers& buffers, PointCloud* remainder,
-                           PointCloud::Ptr cloud, SynchronizedUpdate& update) {
+                           SensorBuffers& buffers, PointCloud& remainder,
+                           SynchronizedUpdate& update) {
   const double image_time = buffers.images.front().timestamp + exposure_time;
   if (last_update == UpdateKind::kLidarInertial) {
     update.kind = UpdateKind::kVisual;
@@ -115,8 +115,8 @@ SyncStatus SynchronizeLivo(double exposure_time, UpdateKind last_update,
   }
 
   TakeImu(image_time, update.reference_time, buffers, update);
-  if (!cloud) cloud.reset(new PointCloud);
-  SplitScans(update.reference_time, image_time, buffers, *cloud, *remainder);
+  PointCloud::Ptr cloud(new PointCloud);
+  SplitScans(update.reference_time, image_time, buffers, *cloud, remainder);
   update.cloud = std::move(cloud);
   update.timestamp = image_time;
   update.kind = UpdateKind::kLidarInertial;
@@ -125,7 +125,7 @@ SyncStatus SynchronizeLivo(double exposure_time, UpdateKind last_update,
 
 SyncStatus Synchronize(FrontendMode mode, double exposure_time,
                        UpdateKind last_update, SensorBuffers& buffers,
-                       PointCloud* remainder, const PointCloud::Ptr& cloud,
+                       PointCloud& remainder,
                        SynchronizedUpdate& update) {
   if (buffers.point_clouds.empty()) return SyncStatus::kWaiting;
   if (IsEmpty(buffers.point_clouds.front())) {
@@ -147,7 +147,7 @@ SyncStatus Synchronize(FrontendMode mode, double exposure_time,
       // A pending VIO still crosses the three-queue readiness check.
       if (buffers.images.empty()) return SyncStatus::kWaiting;
       return SynchronizeLivo(exposure_time, last_update, buffers, remainder,
-                             cloud, update);
+                             update);
   }
   return SyncStatus::kWaiting;
 }
@@ -167,49 +167,11 @@ SyncStatus SensorSynchronizer::TrySynchronize(SensorBuffers* buffers,
       last_update_ == UpdateKind::kWaiting && estimate_time < 0.0;
   next.reference_time = use_first_lidar_time ? first_lidar_time_ : estimate_time;
   const auto status = Synchronize(mode_, exposure_time_, last_update_, *buffers,
-                                  &remaining_cloud_, {}, next);
+                                  remaining_cloud_, next);
   if (use_first_lidar_time) first_lidar_time_ = next.reference_time;
   if (status == SyncStatus::kReady) {
     last_update_ = next.kind;
     *update = std::move(next);
-  }
-  return status;
-}
-
-SyncStatus SensorSynchronizer::TrySynchronize(
-    SensorBuffers* buffers, SynchronizedMeasurements* measurements) const {
-  assert(buffers != nullptr);
-  assert(measurements != nullptr);
-  const auto scan = buffers->point_clouds.empty()
-                        ? PointCloud::Ptr{}
-                        : buffers->point_clouds.front().cloud;
-  SynchronizedUpdate next;
-  next.reference_time = measurements->last_lidar_update_time;
-  const auto status =
-      Synchronize(mode_, exposure_time_, measurements->update_kind, *buffers,
-                  measurements->next_cloud.get(), measurements->current_cloud,
-                  next);
-  measurements->last_lidar_update_time = next.reference_time;
-  if (mode_ != FrontendMode::kLidarInertialVisual && next.cloud) {
-    measurements->scan_start_time = next.scan_start_time;
-    measurements->scan_end_time = next.timestamp;
-    measurements->lidar_cloud = scan;
-    if (mode_ == FrontendMode::kLidarInertial) {
-      measurements->current_cloud = scan;
-    }
-  }
-  if (status != SyncStatus::kReady) return status;
-
-  measurements->update_kind = next.kind;
-  if (next.kind == UpdateKind::kVisual) measurements->updates.clear();
-  auto& group = measurements->updates.emplace_back();
-  if (next.kind == UpdateKind::kVisual) {
-    group.lidar_update_time = next.reference_time;
-    group.visual_update_time = next.timestamp;
-    group.image = std::move(next.image);
-  } else {
-    group.lidar_update_time = next.timestamp;
-    group.imu.assign(next.imu.begin(), next.imu.end());
   }
   return status;
 }

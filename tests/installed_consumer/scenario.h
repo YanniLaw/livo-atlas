@@ -26,12 +26,13 @@ inline bool RunFrontendScenario(FrontendMode mode, int frame_count = 4,
   bool tracked = false;
   for (int frame = 0; frame < frame_count; ++frame) {
     const double begin = 100 + frame * 0.25;
-    SynchronizedMeasurements input;
-    input.update_kind =
+    SynchronizedUpdate input;
+    input.kind =
         inertial ? UpdateKind::kLidarInertial : UpdateKind::kLidarOnly;
-    input.last_lidar_update_time = begin;
+    input.reference_time = begin;
     input.scan_start_time = begin;
-    input.scan_end_time = begin + 0.125;
+    input.timestamp = begin + 0.125;
+    PointCloud::Ptr cloud(new PointCloud);
     for (int y = 0; y < 8; ++y) {
       for (int x = 0; x < 8; ++x) {
         Point point{};
@@ -39,20 +40,17 @@ inline bool RunFrontendScenario(FrontendMode mode, int frame_count = 4,
         point.y = (y - 3.5) * 0.25;
         point.z = 4;
         point.curvature = 125;
-        input.lidar_cloud->push_back(point);
+        cloud->push_back(point);
       }
     }
-    input.current_cloud = input.lidar_cloud;
-    input.updates.emplace_back();
-    auto& group = input.updates.back();
-    group.lidar_update_time = begin + 0.125;
+    input.cloud = cloud;
     if (inertial) {
       for (double timestamp : {begin + 0.0625, begin + 0.125}) {
-        group.imu.push_back(
+        input.imu.push_back(
             {timestamp, Eigen::Vector3d::Zero(), Eigen::Vector3d(0, 0, -9.81)});
       }
     }
-    const auto lidar = frontend.Process(&input);
+    const auto lidar = frontend.Process(input);
     if (frame == 0 && inertial) {
       if (lidar.updated || !lidar.imu_initialized) return false;
       continue;
@@ -64,17 +62,18 @@ inline bool RunFrontendScenario(FrontendMode mode, int frame_count = 4,
     }
     ++lidar_updates;
     if (!visual) continue;
-    input.update_kind = UpdateKind::kVisual;
-    group.visual_update_time = group.lidar_update_time;
-    group.imu.clear();
-    group.image = cv::Mat(512, 512, CV_8UC3);
-    for (int y = 0; y < group.image.rows; ++y) {
-      for (int x = 0; x < group.image.cols; ++x) {
+    input.kind = UpdateKind::kVisual;
+    input.reference_time = frontend.estimate_time();
+    input.cloud.reset();
+    input.imu.clear();
+    input.image = cv::Mat(512, 512, CV_8UC3);
+    for (int y = 0; y < input.image.rows; ++y) {
+      for (int x = 0; x < input.image.cols; ++x) {
         const unsigned char gray = (x * 31 + y * 17 + x * y * 13) % 256;
-        group.image.at<cv::Vec3b>(y, x) = {gray, gray, gray};
+        input.image.at<cv::Vec3b>(y, x) = {gray, gray, gray};
       }
     }
-    const auto image = frontend.Process(&input);
+    const auto image = frontend.Process(input);
     if (!image.updated || image.color_image.empty() ||
         image.tracking_image.empty() || !image.estimate.pos_end.allFinite() ||
         !image.estimate.cov.allFinite()) {
@@ -84,7 +83,7 @@ inline bool RunFrontendScenario(FrontendMode mode, int frame_count = 4,
         cv::norm(image.color_image, image.tracking_image, cv::NORM_INF) > 0;
     ++visual_updates;
     // A caller that skips publishing must still consume this frame's cloud.
-    if (frontend.Process(&input).updated) return false;
+    if (frontend.Process(input).updated) return false;
   }
   return lidar_updates == frame_count - (inertial ? 1 : 0) &&
          (!visual || (visual_updates == frame_count - 1 && tracked));

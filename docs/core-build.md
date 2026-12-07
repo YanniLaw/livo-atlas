@@ -135,6 +135,7 @@ build-catkin-consumer/catkin_consumer
 单独记录，不用于放宽 bag 和导出比较。
 
 `FrontendResult` 的状态为值快照，图像和点云视图有效期到下一次 `Process`。
+直接调用同步器、前端或 IMU 处理器的 SDK 使用 `SynchronizedUpdate`。给 `TrySynchronize` 传入 `Frontend::estimate_time()`，并将就绪的更新交给 `Frontend::Process()`。
 直接使用 Frontend 时，文件写入和 ROS 发布由调用者处理，跳过发布也会正常消费视觉帧。
 LivoSystem 组合 CloudColorizer 和 LivoExporter；`Update` 处理一次同步结果，
 `ProcessAvailable` 处理到等待输入，回调可为空。调用方串行执行输入、处理和传播，

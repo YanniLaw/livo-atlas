@@ -17,20 +17,19 @@ bool CreateAndDestroyPopulatedFrontend(bool create_map) {
   camera.cx = camera.cy = 256;
   livo_atlas::Frontend frontend(options);
   if (!create_map) return true;
-  livo_atlas::SynchronizedMeasurements input;
-  input.update_kind = livo_atlas::UpdateKind::kLidarOnly;
+  livo_atlas::SynchronizedUpdate input;
+  input.kind = livo_atlas::UpdateKind::kLidarOnly;
   input.scan_start_time = 100;
-  input.scan_end_time = 100.125;
+  input.timestamp = 100.125;
+  livo_atlas::PointCloud::Ptr cloud(new livo_atlas::PointCloud);
   for (int i = 0; i < 2; ++i) {
     livo_atlas::Point point{};
     point.x = 2 + i;
     point.curvature = 125 * i;
-    input.lidar_cloud->push_back(point);
+    cloud->push_back(point);
   }
-  input.current_cloud = input.lidar_cloud;
-  input.updates.emplace_back();
-  input.updates.back().lidar_update_time = 100.125;
-  const auto result = frontend.Process(&input);
+  input.cloud = cloud;
+  const auto result = frontend.Process(input);
   return result.updated && result.world_cloud && !result.world_cloud->empty();
 }
 

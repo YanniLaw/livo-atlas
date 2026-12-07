@@ -36,8 +36,6 @@ class Frontend {
   // Both outputs are reset. Only the successful update's kind is populated.
   FrontendResult Process(const SynchronizedUpdate& update, LioTiming* lio_timing,
                          VioTiming* vio_timing);
-  // Compatibility for standalone callers that share a synchronization buffer.
-  FrontendResult Process(SynchronizedMeasurements* measurements);
   double estimate_time() const;
   const FilterState& state() const;
   bool imu_needs_initialization() const;
@@ -45,8 +43,6 @@ class Frontend {
   double imu_mean_acceleration_norm() const;
 
  private:
-  FrontendResult ProcessUpdate(const SynchronizedUpdate& update, cv::Mat& image,
-                               LioTiming* lio_timing, VioTiming* vio_timing);
   void CaptureOutput(FrontendResult* result);
   void AlignGravity();
   void TransformLidarCloudToWorld(const PointCloud::Ptr& lidar_cloud,

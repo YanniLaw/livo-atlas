@@ -622,40 +622,36 @@ TEST(FrontendTest, OrdinaryCallerRunsRepeatedTrackedVisualWithoutPublisher) {
       test_data::RunFrontendScenario(FrontendMode::kLidarInertialVisual));
 }
 
-SynchronizedMeasurements MakeScan(double time = 100.0,
-                                  UpdateKind kind = UpdateKind::kLidarOnly) {
-  SynchronizedMeasurements input;
-  input.update_kind = kind;
+SynchronizedUpdate MakeScan(double time = 100.0,
+                            UpdateKind kind = UpdateKind::kLidarOnly) {
+  SynchronizedUpdate input;
+  input.kind = kind;
   input.scan_start_time = time;
-  input.scan_end_time = time + 0.125;
+  input.timestamp = time + 0.125;
+  PointCloud::Ptr cloud(new PointCloud);
   for (int i = 0; i < 2; ++i) {
     Point point{};
     point.x = 2 + i;
     point.intensity = 10;
     point.curvature = 125 * i;
-    input.lidar_cloud->push_back(point);
+    cloud->push_back(point);
   }
-  input.current_cloud = input.lidar_cloud;
-  input.updates.emplace_back();
-  input.updates.back().lidar_update_time = time + 0.125;
+  input.cloud = cloud;
   if (kind == UpdateKind::kLidarInertial) {
-    input.last_lidar_update_time = time;
+    input.reference_time = time;
     for (double timestamp : {time + 0.0625, time + 0.125}) {
-      input.updates.back().imu.push_back(
+      input.imu.push_back(
           {timestamp, Eigen::Vector3d::Zero(), Eigen::Vector3d(0, 0, -9.81)});
     }
   }
   return input;
 }
 
-TEST(FrontendTest, WaitingAndEmptyGroupsDoNotStartFirstFrame) {
+TEST(FrontendTest, WaitingDoesNotStartFirstFrame) {
   Frontend frontend(MakeOptions());
-  SynchronizedMeasurements input;
-  EXPECT_FALSE(frontend.Process(&input).updated);
-  input.update_kind = UpdateKind::kLidarOnly;
-  EXPECT_FALSE(frontend.Process(&input).updated);
-  input = MakeScan();
-  const auto result = frontend.Process(&input);
+  EXPECT_FALSE(frontend.Process(SynchronizedUpdate{}).updated);
+  EXPECT_DOUBLE_EQ(frontend.estimate_time(), -1.0);
+  const auto result = frontend.Process(MakeScan());
   ASSERT_TRUE(result.updated);
   EXPECT_TRUE(result.first_frame);
 }
@@ -663,7 +659,7 @@ TEST(FrontendTest, WaitingAndEmptyGroupsDoNotStartFirstFrame) {
 TEST(FrontendTest, LidarOnlyUpdatesStateAndWorldCloud) {
   Frontend frontend(MakeOptions());
   auto input = MakeScan();
-  const auto result = frontend.Process(&input);
+  const auto result = frontend.Process(input);
   ASSERT_TRUE(result.updated);
   EXPECT_EQ(result.kind, UpdateKind::kLidarOnly);
   EXPECT_DOUBLE_EQ(result.timestamp, 100.125);
@@ -679,9 +675,9 @@ TEST(FrontendTest, LidarOnlyUpdatesStateAndWorldCloud) {
 TEST(FrontendTest, ContinuousScansKeepSharedStateAndMap) {
   Frontend frontend(MakeOptions());
   auto input = MakeScan();
-  ASSERT_TRUE(frontend.Process(&input).updated);
+  ASSERT_TRUE(frontend.Process(input).updated);
   input = MakeScan(100.25);
-  const auto result = frontend.Process(&input);
+  const auto result = frontend.Process(input);
   ASSERT_TRUE(result.updated);
   EXPECT_FALSE(result.first_frame);
   EXPECT_DOUBLE_EQ(result.timestamp, 100.375);
@@ -694,10 +690,10 @@ TEST(FrontendTest, ContinuousScansKeepSharedStateAndMap) {
 TEST(FrontendTest, ResultStateSnapshotSurvivesNextUpdate) {
   Frontend frontend(MakeOptions());
   auto input = MakeScan();
-  const auto first = frontend.Process(&input);
+  const auto first = frontend.Process(input);
   ASSERT_TRUE(first.updated);
   input = MakeScan(100.25);
-  ASSERT_TRUE(frontend.Process(&input).updated);
+  ASSERT_TRUE(frontend.Process(input).updated);
   EXPECT_NEAR(first.prediction.cov(3, 7), 0.001, 1e-15);
   EXPECT_NEAR(first.estimate.cov(3, 7), 0.001, 1e-15);
   EXPECT_GT(frontend.state().cov(3, 7), first.estimate.cov(3, 7));
@@ -707,11 +703,11 @@ TEST(FrontendTest, InstancesDoNotShareState) {
   Frontend first(MakeOptions());
   Frontend second(MakeOptions());
   auto input = MakeScan();
-  ASSERT_TRUE(first.Process(&input).updated);
+  ASSERT_TRUE(first.Process(input).updated);
   EXPECT_DOUBLE_EQ(second.state().cov(3, 7), 0);
   EXPECT_NE(&first.state(), &second.state());
   input = MakeScan(200.0);
-  const auto result = second.Process(&input);
+  const auto result = second.Process(input);
   ASSERT_TRUE(result.updated);
   EXPECT_TRUE(result.first_frame);
   EXPECT_DOUBLE_EQ(result.timestamp, 200.125);
@@ -722,7 +718,7 @@ TEST(FrontendTest, InitialImuReturnsPredictionWithoutMapping) {
   options.imu.enabled = true;
   Frontend frontend(options);
   auto input = MakeScan(100, UpdateKind::kLidarInertial);
-  const auto result = frontend.Process(&input);
+  const auto result = frontend.Process(input);
   EXPECT_FALSE(result.updated);
   EXPECT_TRUE(result.first_frame);
   EXPECT_TRUE(result.prediction.gravity.isApprox(Eigen::Vector3d(0, 0, 9.81)));
@@ -739,16 +735,14 @@ TEST(FrontendTest, AdvancesItsEstimateTimeAfterImuInitialization) {
   Frontend frontend(options);
   EXPECT_DOUBLE_EQ(frontend.estimate_time(), -1.0);
 
-  const auto first =
-      MakeScan(100.0, UpdateKind::kLidarInertial).ToUpdate(/*use_imu=*/true);
+  const auto first = MakeScan(100.0, UpdateKind::kLidarInertial);
   const auto initialized = frontend.Process(first);
   EXPECT_TRUE(initialized.imu_initialized);
   EXPECT_FALSE(initialized.updated);
   EXPECT_DOUBLE_EQ(initialized.timestamp, 100.0);
   EXPECT_DOUBLE_EQ(frontend.estimate_time(), 100.0);
 
-  auto next =
-      MakeScan(100.125, UpdateKind::kLidarInertial).ToUpdate(/*use_imu=*/true);
+  auto next = MakeScan(100.125, UpdateKind::kLidarInertial);
   next.reference_time = frontend.estimate_time();
   const auto lidar = frontend.Process(next);
   ASSERT_TRUE(lidar.updated);
@@ -784,10 +778,10 @@ TEST(FrontendTest, PredictsBiasCovariancesWithAndWithoutBiasEstimation) {
     imu.accelerometer_bias_covariance = 0.5;
     Frontend frontend(options);
     auto input = MakeScan(100, UpdateKind::kLidarInertial);
-    const auto initial = frontend.Process(&input);
+    const auto initial = frontend.Process(input);
     ASSERT_TRUE(initial.imu_initialized);
     input = MakeScan(100.125, UpdateKind::kLidarInertial);
-    const auto predicted = frontend.Process(&input).prediction.cov;
+    const auto predicted = frontend.Process(input).prediction.cov;
 
     // The second scan spans two IMU intervals, each 1/16 second.
     constexpr double kSumSquaredDt = 2 * 0.0625 * 0.0625;
@@ -811,12 +805,12 @@ TEST(FrontendTest, EmptyVisualInputDoesNotUpdate) {
   options.imu.enabled = true;
   Frontend frontend(options);
   auto input = MakeScan(100, UpdateKind::kLidarInertial);
-  frontend.Process(&input);
-  input.updates.clear();
-  input.updates.emplace_back();
-  input.updates.back().visual_update_time = 100.125;
-  input.update_kind = UpdateKind::kVisual;
-  const auto result = frontend.Process(&input);
+  frontend.Process(input);
+  SynchronizedUpdate visual;
+  visual.kind = UpdateKind::kVisual;
+  visual.timestamp = 100.125;
+  visual.reference_time = frontend.estimate_time();
+  const auto result = frontend.Process(visual);
   EXPECT_FALSE(result.updated);
   EXPECT_FALSE(result.first_frame);
   EXPECT_EQ(result.kind, UpdateKind::kVisual);
@@ -858,7 +852,7 @@ TEST(FrontendTest, DiagnosticOutputsResetForSkippedAndOtherUpdateKinds) {
 
   auto input = MakeScan();
   vio = {7, 7, 7, 7, 7, 7};
-  EXPECT_TRUE(frontend.Process(input.ToUpdate(false), &lio, &vio).updated);
+  EXPECT_TRUE(frontend.Process(input, &lio, &vio).updated);
   expect_empty_visual();
   EXPECT_TRUE(lio.map_build_seconds.has_value());
 }
@@ -869,11 +863,11 @@ TEST(FrontendTest, ImuDiagnosticsExposeOriginalUncorrectedMeans) {
   options.imu.initialization_samples = 1;
   Frontend frontend(options);
   auto input = MakeScan(100, UpdateKind::kLidarInertial);
-  const auto initialized = frontend.Process(&input);
+  const auto initialized = frontend.Process(input);
   EXPECT_TRUE(initialized.imu_initialized);
   EXPECT_TRUE(initialized.imu_diagnostics.empty());
   input = MakeScan(100.25, UpdateKind::kLidarInertial);
-  const auto result = frontend.Process(&input);
+  const auto result = frontend.Process(input);
   ASSERT_EQ(result.imu_diagnostics.size(), 2);
   EXPECT_DOUBLE_EQ(result.imu_diagnostics[0].relative_time, 0.125);
   EXPECT_DOUBLE_EQ(result.imu_diagnostics[1].relative_time, 0.3125);
@@ -891,7 +885,7 @@ TEST(FrontendTest, OptionalMapSnapshotsExposePlanesAndEffectivePoints) {
   options.voxel_map.max_voxel_size_ = 10;
   Frontend frontend(options);
   auto input = MakeScan();
-  input.lidar_cloud->clear();
+  PointCloud::Ptr cloud(new PointCloud);
   for (float x : {1, 2, 3}) {
     for (float y : {1, 2, 3}) {
       Point point;
@@ -899,10 +893,11 @@ TEST(FrontendTest, OptionalMapSnapshotsExposePlanesAndEffectivePoints) {
       point.y = y;
       point.z = 0;
       point.curvature = 125;
-      input.lidar_cloud->push_back(point);
+      cloud->push_back(point);
     }
   }
-  const auto result = frontend.Process(&input);
+  input.cloud = cloud;
+  const auto result = frontend.Process(input);
   ASSERT_TRUE(result.updated);
   ASSERT_TRUE(result.effective_cloud);
   EXPECT_TRUE(result.has_plane_visualization);
@@ -921,7 +916,7 @@ TEST(FrontendTest, ExtrinsicsTransformOutputCloud) {
   options.calibration.imu_from_lidar.translation << 1, 2, 3;
   Frontend frontend(options);
   auto input = MakeScan();
-  const auto result = frontend.Process(&input);
+  const auto result = frontend.Process(input);
   ASSERT_TRUE(result.updated);
   ASSERT_EQ(result.world_cloud->size(), 2);
   EXPECT_FLOAT_EQ(result.world_cloud->front().x, 1);

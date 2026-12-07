@@ -31,10 +31,6 @@ class SensorSynchronizer {
   SyncStatus TrySynchronize(SensorBuffers* buffers, double estimate_time,
                             SynchronizedUpdate* update);
 
-  // Compatibility for callers that keep synchronization state in measurements.
-  SyncStatus TrySynchronize(SensorBuffers* buffers,
-                            SynchronizedMeasurements* measurements) const;
-
  private:
   FrontendMode mode_;
   double exposure_time_;

@@ -15,7 +15,6 @@ which is included as part of this source code package.
 #include <pcl/filters/voxel_grid.h>
 
 #include <Eigen/Geometry>
-#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <memory>
@@ -114,32 +113,6 @@ FrontendResult Frontend::Process(const SynchronizedUpdate& update,
   if (vio_timing) *vio_timing = {};
   // VIO can replace the image header when resizing or converting to grayscale.
   cv::Mat image = update.image;
-  return ProcessUpdate(update, image, lio_timing, vio_timing);
-}
-
-FrontendResult Frontend::Process(SynchronizedMeasurements* measurements) {
-  assert(measurements != nullptr);
-  if (measurements->updates.empty() ||
-      measurements->update_kind == UpdateKind::kWaiting) {
-    FrontendResult result;
-    result.kind = measurements->update_kind;
-    return result;
-  }
-  if (options_.imu.enabled && !imu_->imu_need_init &&
-      measurements->update_kind == UpdateKind::kLidarInertial) {
-    measurements->scan_cursor = 0;
-  }
-  const auto update = measurements->ToUpdate(options_.imu.enabled);
-  const auto result =
-      ProcessUpdate(update, measurements->updates.back().image, nullptr,
-                    nullptr);
-  measurements->last_lidar_update_time = result.timestamp;
-  return result;
-}
-
-FrontendResult Frontend::ProcessUpdate(const SynchronizedUpdate& update,
-                                       cv::Mat& image, LioTiming* lio_timing,
-                                       VioTiming* vio_timing) {
   FrontendResult result;
   result.kind = update.kind;
   if (result.kind == UpdateKind::kWaiting) return result;

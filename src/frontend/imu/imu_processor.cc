@@ -13,7 +13,6 @@ which is included as part of this source code package.
 #include "livo_atlas/frontend/imu/imu_processor.h"
 
 #include <algorithm>
-#include <cassert>
 #include <deque>
 #include <ostream>
 
@@ -504,27 +503,6 @@ double ImuProcessor::Process(const SynchronizedUpdate& update,
     return update.reference_time;
   }
   return PropagateAndUndistort(update, state, *undistorted_cloud);
-}
-
-void ImuProcessor::Process(SynchronizedMeasurements& measurements,
-                           FilterState& state,
-                           PointCloud::Ptr undistorted_cloud) {
-  assert(measurements.lidar_cloud != nullptr);
-  if (imu_enabled_ && !imu_need_init &&
-      measurements.update_kind == UpdateKind::kLidarInertial) {
-    measurements.scan_cursor = 0;
-  }
-  measurements.last_lidar_update_time =
-      Process(measurements.ToUpdate(imu_enabled_), state, undistorted_cloud);
-}
-
-void ImuProcessor::UndistortCloud(SynchronizedMeasurements& measurements,
-                                  FilterState& state, PointCloud& cloud) {
-  if (measurements.update_kind == UpdateKind::kLidarInertial) {
-    measurements.scan_cursor = 0;
-  }
-  measurements.last_lidar_update_time = PropagateAndUndistort(
-      measurements.ToUpdate(/*use_imu=*/true), state, cloud);
 }
 
 }  // namespace livo_atlas
