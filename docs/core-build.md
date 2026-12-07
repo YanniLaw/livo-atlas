@@ -293,5 +293,13 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 终止错误也阻止位姿提交和非空回调注册；最后成功的位姿快照仍可读取。
 三种普通构建、双ROS和完整bag结果见[P6-01记录](p6-01-validation.md)。
 
-`livo_atlas::core` 链接 `livo_atlas::pose_graph`，后者可独立链接。求解器由 `livo_atlas::optimization` 提供。已有 CMake 使用者可继续链接 `livo_atlas::backend`（求解）、`livo_atlas::loop_backend`（准入）、`livo_atlas::online_backend`（完整系统）。
+`livo_atlas::core` 链接 `livo_atlas::pose_graph`，后者可独立链接。求解器由 `livo_atlas::optimization` 提供，回环准入由 `livo_atlas::loop_admission` 提供。旧 CMake 调用方需要替换链接目标并重编译。
+
+| 旧 CMake 目标 | 当前目标 |
+| --- | --- |
+| `livo_atlas::backend` | `livo_atlas::optimization` |
+| `livo_atlas::loop_backend` | `livo_atlas::loop_admission` |
+| `livo_atlas::online_backend` | `livo_atlas::core` |
+
+求解与准入的物理库名分别使用 `liblivo_atlas_optimization` 和 `liblivo_atlas_loop_admission`。升级时使用空安装前缀，catkin 调用方从新前缀重新导入 `${catkin_LIBRARIES}`。
 离线接口见[回环准入说明](loop-admission.md)，在线所有权、配置和停止后检查见[在线回环说明](online-loop-backend.md)。
