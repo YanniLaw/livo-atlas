@@ -110,6 +110,7 @@ livo_atlas_library(io
 target_link_libraries(livo_atlas_io PUBLIC livo_atlas_geometry livo_atlas_keyframes livo_atlas_camera Eigen3::Eigen
   pcl_io pcl_filters opencv_core opencv_imgcodecs)
 livo_atlas_library(core src/core/livo_system.cc src/sensor/sensor_dispatcher.cc
+  src/core/map_view.cc
   src/core/loop_closure_options.cc
   src/core/system_options.cc src/core/livo_config.cc src/core/map_publisher_options.cc
   src/core/keyframe_trajectory_worker.cc src/core/geometry_map_worker.cc

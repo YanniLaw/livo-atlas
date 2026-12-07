@@ -19,6 +19,7 @@ class OnlineSubmapStore {
   OnlineSubmap Read(std::uint64_t id) const;
   std::size_t size() const { return submaps_.size(); }
   std::uint64_t indexed_frame_count() const;
+  std::uint64_t latest_pose_version() const { return pose_version_; }
   void WritePoseSnapshot(const PoseSnapshot& snapshot);
   PoseSnapshot ReadPoseSnapshot(std::uint64_t version) const;
   PoseSnapshot MaterializePoseSnapshot(std::uint64_t version,
