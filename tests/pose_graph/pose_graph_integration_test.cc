@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -19,6 +20,7 @@
 
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/common/timing.h"
+#include "livo_atlas/core/map_view.h"
 #include "livo_atlas/loop_closure/loop_closure.h"
 #include "livo_atlas/pose_graph/pose_graph.h"
 #include "pose_graph/pose_graph_fixtures.h"
@@ -240,6 +242,49 @@ TEST_F(PoseGraphIntegrationTest, LatestOnlyButCompleteMetadata) {
   const auto report = InspectLoopDataset(Dataset());
   EXPECT_EQ(report.status, LoopRecoveryStatus::kConsistent)
       << testing::PrintToString(report.issues);
+}
+
+TEST_F(PoseGraphIntegrationTest, MapReadSpansLoopCommit) {
+  options_.geometry.enabled = true;
+  options_.num_background_threads = 2;
+  const auto gate = std::make_shared<Gate>();
+  const auto options = loop_test::NearbyOptions();
+  Start(options);
+  PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
+    gate->Enter(task);
+    return LoopClosure(options).Run(task);
+  });
+  ReleaseOnExit release{*gate};
+  Append(0, 4);
+  ASSERT_TRUE(gate->Wait());
+
+  const auto first = system_->CaptureMapView();
+  ASSERT_EQ(first->keyframes.frame_count(), 4u);
+  ASSERT_EQ(first->poses->version, 0u);
+  Append(4, 5);
+  const auto appended = system_->CaptureMapView();
+  EXPECT_EQ(appended->poses->version, first->poses->version);
+  EXPECT_EQ(appended->keyframes.frame_count(), 5u);
+
+  gate->Release();
+  system_->Finish();
+  const auto optimized = system_->CaptureMapView();
+  ASSERT_GT(optimized->poses->version, first->poses->version);
+  EXPECT_EQ(optimized->poses->frame_count, 5u);
+
+  constexpr std::uint64_t kSubmapId = 3;
+  const auto old_submap = std::async(std::launch::async, [first] {
+                            MapReader reader(first, {});
+                            return reader.ReadSubmap(kSubmapId);
+                          }).get();
+  EXPECT_EQ(old_submap.pose_version, first->poses->version);
+  EXPECT_EQ(old_submap.frame_count, first->poses->frame_count);
+  EXPECT_EQ(old_submap.membership.membership_revision,
+            first->submaps.at(kSubmapId).membership_revision);
+  const auto anchor = old_submap.membership.primary.anchor_keyframe_id;
+  EXPECT_TRUE(old_submap.parent_from_submap.translation.isApprox(
+      first->poses->poses.at(anchor).parent_from_body().translation, 1e-9));
+  EXPECT_EQ(old_submap.data->input_point_count, cloud_->size());
 }
 
 TEST_F(PoseGraphIntegrationTest, PoseDeliveryTimingFollowsOwnerCallbacks) {

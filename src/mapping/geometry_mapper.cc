@@ -434,6 +434,15 @@ void GeometryMapper::Append(std::uint64_t id, const Keyframe& keyframe) {
   }
 }
 
+std::vector<OnlineSubmap> GeometryMapper::CaptureSubmaps() const {
+  std::vector<OnlineSubmap> submaps;
+  submaps.reserve(entries_.size());
+  for (const auto& entry : entries_) {
+    submaps.push_back(entry.membership);
+  }
+  return submaps;
+}
+
 GeometrySubmap GeometryMapper::GetSubmap(std::uint64_t id) {
   ResetTimings();
   if (id >= entries_.size())

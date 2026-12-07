@@ -1,10 +1,12 @@
 #include "livo_atlas/core/livo_system.h"
 
 #include <filesystem>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
 #include "core/system_observations.h"
+#include "livo_atlas/core/map_view.h"
 
 namespace livo_atlas {
 namespace {
@@ -56,6 +58,30 @@ TEST(GeometrySystemTest, OnlineGeometryFollowsCommittedObservations) {
   std::filesystem::remove_all(options.exporter.directory);
 }
 
+TEST(GeometrySystemTest, MapQueryFailureLeavesSystemUsable) {
+  auto options = GeometryOptionsForSystem();
+  {
+    LivoSystem system(options);
+    for (int i = 0; i < 4; ++i) FeedGeometry(system, i);
+    const auto view = system.CaptureMapView();
+    ASSERT_FALSE(view->submaps.empty());
+
+    auto limited_geometry = options.geometry;
+    limited_geometry.max_points_per_keyframe = 1;
+    MapReader reader(view, limited_geometry);
+    EXPECT_THROW(reader.ReadSubmap(0), std::runtime_error);
+
+    FeedGeometry(system, 4);
+    const auto next = system.CaptureMapView();
+    EXPECT_EQ(next->keyframes.frame_count(), view->keyframes.frame_count() + 1);
+    system.Finish();
+    EXPECT_EQ(system.CaptureMapView()->poses->frame_count,
+              next->poses->frame_count);
+    EXPECT_TRUE(system.IsFinished());
+  }
+  std::filesystem::remove_all(options.exporter.directory);
+}
+
 TEST(GeometrySystemTest, GeometryFailureStopsCommittedWriter) {
   auto options = GeometryOptionsForSystem();
   options.geometry.max_voxels_per_submap = 1;
@@ -76,6 +102,7 @@ TEST(GeometrySystemTest, GeometryFailureStopsCommittedWriter) {
     const auto poses = system.GetPoseSnapshot();
     PoseUpdate update{poses->version, poses->frame_count, poses->poses};
     EXPECT_THROW(system.ProcessAvailable({}), std::exception);
+    EXPECT_THROW(system.CaptureMapView(), std::exception);
     EXPECT_THROW(system.GetGeometrySubmap(0), std::exception);
     EXPECT_THROW(system.ApplyPoseUpdate(update), std::exception);
     EXPECT_THROW(system.SetOnlineSubmapDeltaCallback([](const auto&) {}),

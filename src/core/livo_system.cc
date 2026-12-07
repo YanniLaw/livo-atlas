@@ -17,6 +17,7 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/common/tic_toc.h"
 #include "livo_atlas/common/timing.h"
+#include "livo_atlas/core/map_view.h"
 #include "livo_atlas/frontend/diagnostics.h"
 #include "livo_atlas/frontend/imu/imu_propagation.h"
 #include "livo_atlas/frontend/vision/image_options.h"
@@ -937,6 +938,18 @@ std::shared_ptr<const PoseSnapshot> LivoSystem::GetPoseSnapshot() const {
                          appended_poses_.end());
   snapshot->frame_count = committed_frontier_.frame_count;
   return snapshot;
+}
+
+std::shared_ptr<const MapView> LivoSystem::CaptureMapView() const {
+  if (session_error_) {
+    std::rethrow_exception(session_error_);
+  }
+  if (!geometry_) {
+    throw std::logic_error("Geometry submaps are not enabled");
+  }
+  return std::make_shared<const MapView>(
+      MapView{options_.frontend.calibration, GetKeyframeReadView(),
+              geometry_->CaptureSubmaps(), GetPoseSnapshot()});
 }
 
 MapCorrection LivoSystem::GetMapCorrection() const {

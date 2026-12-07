@@ -1,12 +1,12 @@
 #include "livo_atlas/core/map_view.h"
 
+#include <gtest/gtest.h>
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <vector>
-
-#include <gtest/gtest.h>
 
 #include "core/fixtures.h"
 #include "livo_atlas/io/keyframe_store.h"
@@ -25,8 +25,8 @@ namespace fs = std::filesystem;
 class MapViewTest : public testing::Test {
  protected:
   void SetUp() override {
-    frames_ = std::make_unique<KeyframeStore>(
-        dataset_, options_.frontend.calibration);
+    frames_ = std::make_unique<KeyframeStore>(dataset_,
+                                              options_.frontend.calibration);
   }
 
   void TearDown() override { fs::remove_all(options_.exporter.directory); }

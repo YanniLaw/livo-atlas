@@ -28,6 +28,7 @@ class GeometryMapper {
                    const PoseFrontier& frontier,
                    const Keyframe* new_keyframe = nullptr,
                    const RigidTransform* new_pose = nullptr);
+  std::vector<OnlineSubmap> CaptureSubmaps() const;
   GeometrySubmap GetSubmap(std::uint64_t id);
   GeometryCacheStats GetStats() const;
 

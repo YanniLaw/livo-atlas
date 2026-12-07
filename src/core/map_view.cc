@@ -60,13 +60,12 @@ std::shared_ptr<const MapView> OpenMap(
     }
   }
 
-  auto poses =
-      version == 0 ? store.ReadPoseSnapshot(0)
+  auto poses = version == 0
+                   ? store.ReadPoseSnapshot(0)
                    : store.MaterializePoseSnapshot(version, frame_count);
-  return std::make_shared<const MapView>(
-      MapView{keyframes.calibration(), keyframes.CaptureReadView(),
-              std::move(submaps),
-              std::make_shared<const PoseSnapshot>(std::move(poses))});
+  return std::make_shared<const MapView>(MapView{
+      keyframes.calibration(), keyframes.CaptureReadView(), std::move(submaps),
+      std::make_shared<const PoseSnapshot>(std::move(poses))});
 }
 
 MapReader::MapReader(std::shared_ptr<const MapView> view,

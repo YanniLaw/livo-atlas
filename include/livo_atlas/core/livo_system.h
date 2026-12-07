@@ -34,6 +34,7 @@ namespace livo_atlas {
 
 class GeometryMapper;
 class PoseGraphTestPeer;
+struct MapView;
 namespace pose_graph {
 struct ArchiveCommit;
 class ControlReceipt;
@@ -84,6 +85,8 @@ class LivoSystem {
   // Read the committed metadata without materializing the pose history.
   PoseFrontier GetPoseFrontier() const;
   std::shared_ptr<const PoseSnapshot> GetPoseSnapshot() const;
+  // Capture on the owner thread after processing returns.
+  std::shared_ptr<const MapView> CaptureMapView() const;
   // Constant-size derived view; safe for read-only diagnostics after a
   // committed publication failure, without materializing the full trajectory.
   MapCorrection GetMapCorrection() const;
