@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "core/fixtures.h"
+#include "gaussian/submap_delta_fixtures.h"
 #include "gaussian/submap_peer.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
@@ -216,7 +217,8 @@ class OnlineGaussianRenderTest : public testing::Test {
     }
     revisions.push_back(groups_.back());
     poses_ = next;
-    mapper_->Observe({Frame(id, image), revisions, poses_, {}});
+    mapper_->ObserveDelta(
+        test::MakeAppendDelta(*poses_, std::move(revisions), Frame(id, image)));
   }
 
   void Correct(bool deform = false, std::uint64_t member = 0) {
@@ -228,7 +230,7 @@ class OnlineGaussianRenderTest : public testing::Test {
     for (auto& pose : next->poses) pose.map_from_body.translation.y() += 1;
     if (deform) next->poses.at(member).map_from_body.translation.x() += .1;
     poses_ = next;
-    mapper_->Observe({{}, {}, poses_, {}});
+    mapper_->ObserveDelta(test::MakePoseDelta(poses_));
   }
 
   bool Wait(const std::function<bool()>& predicate, bool poll = true) {
@@ -902,7 +904,7 @@ TEST_F(OnlineGaussianRenderTest, RealSpatialWorkerSelectsNonadjacentAssets) {
     for (const auto frame : groups_[id].primary.keyframe_ids)
       moved->poses[frame].map_from_body.translation.z() -= 100;
   poses_ = moved;
-  mapper_->Observe({{}, {}, poses_, {}});
+  mapper_->ObserveDelta(test::MakePoseDelta(poses_));
   ASSERT_TRUE(Wait([&] {
     const auto result = mapper_->GetLatestRender();
     return result && result->request.pose_version == 2 &&
@@ -1089,14 +1091,14 @@ TEST_F(OnlineGaussianFreeCameraTest,
   const int first_ack = peer_->acknowledgements;
 
   // Advance the map sequence without queuing a new training view.
-  mapper_->Observe({{}, {}, poses_, {}});
+  mapper_->ObserveDelta({{}, {}, poses_->frontier(), {}, {}, {}});
   peer_->hold_map_reply = false;
   ASSERT_TRUE(Wait(
       [&] { return OnlineGaussianMapperTestPeer::HasReply(*mapper_); },
       /*poll=*/false));
   peer_->hold_map_reply = true;
   ASSERT_TRUE(Wait([&] { return peer_->acknowledgements == first_ack + 1; }));
-  mapper_->Observe({{}, {}, poses_, {}});
+  mapper_->ObserveDelta({{}, {}, poses_->frontier(), {}, {}, {}});
   ASSERT_TRUE(mapper_->RequestFreeCamera(CameraRequest(2)));
   hold_preview_publication = true;
   peer_->hold_map_reply = false;

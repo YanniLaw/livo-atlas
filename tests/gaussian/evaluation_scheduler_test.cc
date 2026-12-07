@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -11,6 +12,7 @@
 #include <utility>
 
 #include "core/fixtures.h"
+#include "gaussian/submap_delta_fixtures.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
 
@@ -31,6 +33,7 @@ class OnlineGaussianMapperTestPeer {
     const auto target = mapper.map_index_.MakeTarget(0, 1);
     mapper.map_index_.RecordConfirmed(target, GaussianOperation::kView, 1,
                                       {0, 2}, 2);
+    mapper.pending_.reset();
     mapper.remote_target_ = target;
     mapper.acknowledged_map_sequence_ = mapper.map_index_.sequence();
   }
@@ -226,20 +229,20 @@ class EvaluationSchedulerTest : public testing::Test {
         gaussian);
     OnlineGaussianMapperTestPeer::StopThread(*mapper_);
     poses_ = std::make_shared<PoseSnapshot>();
-    poses_->frame_count = 3;
-    for (int id = 0; id < 3; ++id) {
+    for (std::uint64_t id = 0; id < 3; ++id) {
       RigidTransform pose;
       pose.translation.x() = id;
-      poses_->poses.push_back({std::uint64_t(id), pose});
+      poses_->poses.push_back({id, pose});
+      ++poses_->frame_count;
+      group_.primary.keyframe_ids.push_back(id);
+      group_.membership_revision = id + 1;
+      auto frame = std::make_shared<Keyframe>();
+      frame->id = id;
+      frame->timestamp = frame->cloud_timestamp = 100 + id;
+      frame->image_timestamp = 100 + id;
+      mapper_->ObserveDelta(
+          test::MakeAppendDelta(*poses_, {group_}, std::move(frame)));
     }
-    group_.primary = {0, 0, {0}};
-    mapper_->Observe({{}, {group_}, poses_, {}});
-    group_.primary.keyframe_ids = {0, 1};
-    group_.membership_revision = 2;
-    mapper_->Observe({{}, {group_}, poses_, {}});
-    group_.primary.keyframe_ids = {0, 1, 2};
-    group_.membership_revision = 3;
-    mapper_->Observe({{}, {group_}, poses_, {}});
     OnlineGaussianMapperTestPeer::Confirm(*mapper_);
   }
 
@@ -253,7 +256,7 @@ class EvaluationSchedulerTest : public testing::Test {
   void Seal() {
     group_.state = OnlineSubmapState::kSealed;
     group_.membership_revision = 4;
-    mapper_->Observe({{}, {group_}, poses_, {}});
+    mapper_->ObserveDelta({{}, {group_}, poses_->frontier(), {}, {}, {}});
   }
 
   fs::path root_;
@@ -293,7 +296,7 @@ TEST_F(EvaluationSchedulerTest, HistoricalReplySurvivesNewerPoseFrontier) {
   poses_->optimized_frame_count = 3;
   poses_->parent_frame = PoseFrame::kMap;
   for (auto& pose : poses_->poses) pose.map_from_body.translation.y() += 10;
-  mapper_->Observe({{}, {}, poses_, {}});
+  mapper_->ObserveDelta(test::MakePoseDelta(poses_));
   OnlineGaussianMapperTestPeer::Complete(*mapper_);
   EXPECT_EQ(mapper_->GetEvaluationStatus()[0].status, "succeeded");
   EXPECT_EQ(mapper_->GetEvaluationStatus()[0].report_sha256,

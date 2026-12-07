@@ -17,9 +17,11 @@
 #include <opencv2/core.hpp>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "core/fixtures.h"
+#include "gaussian/submap_delta_fixtures.h"
 #include "gaussian/submap_peer.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/gaussian/online_gaussian_mapper.h"
@@ -155,7 +157,8 @@ class PersistentGaussianMapperTest : public testing::Test {
     }
     revisions.push_back(groups_.back());
     poses_ = next;
-    mapper_->Observe({Frame(id, image), revisions, poses_, {}});
+    mapper_->ObserveDelta(
+        test::MakeAppendDelta(*poses_, std::move(revisions), Frame(id, image)));
   }
 
   void Correct(bool deform = false, std::uint64_t member = 0) {
@@ -167,7 +170,7 @@ class PersistentGaussianMapperTest : public testing::Test {
     for (auto& pose : next->poses) pose.map_from_body.translation.y() += 1;
     if (deform) next->poses.at(member).map_from_body.translation.x() += .1;
     poses_ = next;
-    mapper_->Observe({{}, {}, poses_, {}});
+    mapper_->ObserveDelta(test::MakePoseDelta(poses_));
   }
 
   bool Wait(const std::function<bool()>& predicate) {
@@ -511,7 +514,7 @@ TEST_F(PersistentGaussianMapperTest,
 TEST_F(PersistentGaussianMapperTest, RepeatedStatusUpdatesDoNotStarveWork) {
   Append();
   for (int i = 0; i < 200 && peer_->views == 0; ++i) {
-    mapper_->Observe({{}, {}, poses_, {}});
+    mapper_->ObserveDelta({{}, {}, poses_->frontier(), {}, {}, {}});
     mapper_->Poll();
     std::this_thread::sleep_for(1ms);
   }
