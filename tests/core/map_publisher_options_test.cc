@@ -206,7 +206,7 @@ TEST_F(MapPublisherOptionsTest, ReadsAndValidatesTheProductExportBudget) {
   EXPECT_FALSE(fs::exists(directory_));
 }
 
-TEST_F(MapPublisherOptionsTest, ReadsLegacyLoopFileBeforeOpeningOutputs) {
+TEST_F(MapPublisherOptionsTest, UsesInlineLoopOptionsWithAnOldFileSetting) {
   GlobalParameters parameters(directory_ / "output");
   parameters.EnableOnlineStorage();
   parameters.booleans_["loop_closure.enabled"] = true;
@@ -218,7 +218,7 @@ TEST_F(MapPublisherOptionsTest, ReadsLegacyLoopFileBeforeOpeningOutputs) {
 
   const auto config = LoadLivoConfig(parameters);
   ASSERT_TRUE(config.system.loop_closure);
-  EXPECT_DOUBLE_EQ(config.system.loop_closure->search.search_radius_m, 9.0);
+  EXPECT_DOUBLE_EQ(config.system.loop_closure->search.search_radius_m, 12.0);
   EXPECT_TRUE(config.system.loop_closure->pose_graph_enabled);
   EXPECT_FALSE(fs::exists(directory_ / "output"));
 }

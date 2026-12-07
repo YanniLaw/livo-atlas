@@ -313,9 +313,6 @@ TEST_F(Ros1ParametersTest, ReadsLoopOptionsAndChecksRequiredOnlineStorage) {
   EXPECT_FALSE(ReadLivoConfig(*node_).system.loop_closure);
   node_->setParam("pose_graph/max_pending_keyframes", 4);
   EXPECT_EQ(ReadLivoConfig(*node_).system.max_pending_keyframes, 4u);
-  node_->setParam("loop_closure/options_file", "/nonexistent/ignored-loop.yml");
-  EXPECT_NO_THROW(ReadLivoConfig(*node_));
-  node_->deleteParam("loop_closure/options_file");
   node_->setParam("loop_closure/enabled", true);
   EXPECT_THROW(ReadLivoConfig(*node_), std::invalid_argument);
   node_->setParam("keyframes/enabled", true);

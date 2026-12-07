@@ -8,7 +8,6 @@
 #include <utility>
 
 #include "livo_atlas/core/loop_closure_options.h"
-#include "livo_atlas/io/loop_closure_store.h"
 
 namespace livo_atlas {
 namespace {
@@ -57,10 +56,7 @@ void ReadPoseGraphOptions(ParameterReader& reader, SystemOptions& options) {
         "pose_graph.enabled requires loop_closure.enabled");
   }
   if (loop_enabled) {
-    const auto legacy_file = reader.String("loop_closure.options_file", "");
-    options.loop_closure = legacy_file.empty()
-                               ? ReadLoopClosureOptions(reader)
-                               : ReadLoopAdmissionOptions(legacy_file);
+    options.loop_closure = ReadLoopClosureOptions(reader);
     options.loop_closure->pose_graph_enabled = graph_enabled;
   }
   auto& loop = options.loop_closure;

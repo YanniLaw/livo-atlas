@@ -44,7 +44,7 @@ pose_graph:
 
 每次使用新的输出目录。启用要求在线关键帧和子地图，每块最多 64 个主成员。
 worker 使用 `loop_closure.geometry` 指定的独立几何参数，默认体素大小为 0.2 m，缓存三块。
-节点在创建输出目录前校验参数。旧 `loop_closure.options_file` 非空时优先读取兼容的离线选项格式。
+节点在创建输出目录前校验参数。使用过 `loop_closure.options_file` 的部署需要把旧文件的 `search`、`registration`、`admission` 和 `geometry` 合入 `backend.yaml` 的 `loop_closure`，将 `graph` 合入 `pose_graph`，再移除 `options_file`。离线 `livo_atlas_propose_loops --config` 读取独立的选项文件。
 
 ## 候选任务调度
 

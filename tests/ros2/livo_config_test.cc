@@ -215,8 +215,6 @@ TEST(Ros2ParametersTest, ReadsLoopOptionsAndChecksRequiredOnlineStorage) {
       params.emplace_back("pose_graph.max_pending_keyframes",
                           variant == 4 ? 0 : 4);
     } else {
-      params.emplace_back("loop_closure.options_file",
-                          "/nonexistent/ignored-loop.yml");
       params.emplace_back("pose_graph.max_pending_keyframes", 4);
     }
     if (variant >= 2) {
