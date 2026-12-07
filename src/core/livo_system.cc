@@ -944,6 +944,10 @@ std::shared_ptr<const MapView> LivoSystem::CaptureMapView() const {
   if (session_error_) {
     std::rethrow_exception(session_error_);
   }
+  if (pose_graph_) {
+    pose_graph_->RethrowFailure();
+  }
+  RethrowInputFailure();
   if (!geometry_) {
     throw std::logic_error("Geometry submaps are not enabled");
   }

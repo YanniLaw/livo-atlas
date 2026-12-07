@@ -1,5 +1,6 @@
 #include "livo_atlas/core/livo_system.h"
 
+#include <exception>
 #include <filesystem>
 #include <stdexcept>
 
@@ -62,22 +63,40 @@ TEST(GeometrySystemTest, MapQueryFailureLeavesSystemUsable) {
   auto options = GeometryOptionsForSystem();
   {
     LivoSystem system(options);
-    for (int i = 0; i < 4; ++i) FeedGeometry(system, i);
+    for (int i = 0; i < 3; ++i) FeedGeometry(system, i);
     const auto view = system.CaptureMapView();
     ASSERT_FALSE(view->submaps.empty());
+    const auto& active = view->submaps.back();
+    ASSERT_EQ(active.state, OnlineSubmapState::kActive);
 
     auto limited_geometry = options.geometry;
     limited_geometry.max_points_per_keyframe = 1;
     MapReader reader(view, limited_geometry);
     EXPECT_THROW(reader.ReadSubmap(0), std::runtime_error);
 
-    FeedGeometry(system, 4);
+    FeedGeometry(system, 3);
     const auto next = system.CaptureMapView();
     EXPECT_EQ(next->keyframes.frame_count(), view->keyframes.frame_count() + 1);
+    EXPECT_EQ(next->poses->version, view->poses->version);
+    const auto& sealed = next->submaps.at(active.primary.id);
+    EXPECT_EQ(sealed.state, OnlineSubmapState::kSealed);
+    EXPECT_GT(sealed.membership_revision, active.membership_revision);
     system.Finish();
     EXPECT_EQ(system.CaptureMapView()->poses->frame_count,
               next->poses->frame_count);
     EXPECT_TRUE(system.IsFinished());
+  }
+  std::filesystem::remove_all(options.exporter.directory);
+}
+
+TEST(GeometrySystemTest, CaptureReportsInputFailure) {
+  const auto options = GeometryOptionsForSystem();
+  {
+    LivoSystem system(options);
+    FeedGeometry(system, 0);
+    system.FailInput(
+        std::make_exception_ptr(std::runtime_error("Input failed")));
+    EXPECT_THROW(system.CaptureMapView(), std::runtime_error);
   }
   std::filesystem::remove_all(options.exporter.directory);
 }

@@ -79,10 +79,16 @@ TEST_F(MapViewTest, OpensLatestSealedMap) {
     update.poses.push_back({id, pose});
   }
   update.optimized_frame_count = update.poses.size();
-  submaps_->WritePoseSnapshot(MakePoseSnapshot(update, {}, raw));
+  const auto first = MakePoseSnapshot(update, {}, raw);
+  submaps_->WritePoseSnapshot(first);
+  update.base_version = first.version;
+  for (auto& pose : update.poses) {
+    pose.map_from_body.translation.x() += 5.;
+  }
+  submaps_->WritePoseSnapshot(MakePoseSnapshot(update, first, raw));
 
   const auto view = OpenMap(dataset_);
-  EXPECT_EQ(view->poses->version, 1u);
+  EXPECT_EQ(view->poses->version, 2u);
   EXPECT_EQ(view->poses->parent_frame, PoseFrame::kMap);
   EXPECT_EQ(view->poses->frame_count, 4u);
   EXPECT_EQ(view->keyframes.frame_count(), 4u);
@@ -94,8 +100,8 @@ TEST_F(MapViewTest, OpensLatestSealedMap) {
   MapReader reader(view, {});
   const auto submap = reader.ReadSubmap(1);
   EXPECT_EQ(submap.membership.primary.anchor_keyframe_id, 2u);
-  EXPECT_DOUBLE_EQ(submap.parent_from_submap.translation.x(), 10.02);
-  EXPECT_EQ(submap.pose_version, 1u);
+  EXPECT_DOUBLE_EQ(submap.parent_from_submap.translation.x(), 15.02);
+  EXPECT_EQ(submap.pose_version, 2u);
   EXPECT_THROW(reader.ReadSubmap(2), std::out_of_range);
 }
 

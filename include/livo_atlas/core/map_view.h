@@ -24,7 +24,7 @@ struct MapView {
   std::shared_ptr<const PoseSnapshot> poses;
 };
 
-// Opens the latest view of an online submap dataset after its writer stops.
+// Opens the latest committed view of a sealed online submap dataset.
 std::shared_ptr<const MapView> OpenMap(
     const std::filesystem::path& keyframe_directory);
 

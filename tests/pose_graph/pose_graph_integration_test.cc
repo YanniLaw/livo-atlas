@@ -201,15 +201,16 @@ TEST_F(PoseGraphIntegrationTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
 TEST_F(PoseGraphIntegrationTest, BackendFailureNotifiesWithoutSensorInput) {
   auto wake = std::make_shared<BackendWake>();
   auto options = options_;
+  options.geometry.enabled = true;
   options.exporter.directory /= "notifier";
-  system_ =
-      std::make_unique<LivoSystem>(options, [wake] { wake->Notify(); });
-  const auto pending = system_->GetKeyframeReadView().directory() /
-                       "frames/.pending-0";
+  system_ = std::make_unique<LivoSystem>(options, [wake] { wake->Notify(); });
+  const auto pending =
+      system_->GetKeyframeReadView().directory() / "frames/.pending-0";
   ASSERT_TRUE(static_cast<bool>(std::ofstream(pending)));
   Enqueue(0, 1);
 
   ASSERT_TRUE(wake->WaitFor(1));
+  EXPECT_THROW(system_->CaptureMapView(), std::runtime_error);
   EXPECT_THROW(system_->HandleBackendReady(), std::runtime_error);
   EXPECT_THROW(system_->RethrowFailure(), std::runtime_error);
   EXPECT_THROW(system_->Update({}), std::runtime_error);
