@@ -134,8 +134,6 @@ class LivoSystem {
   // The system owner delivers any pending commit or failure without advancing
   // sensor synchronization.
   void HandleBackendReady();
-  // Compatibility entry point for existing SDK callers.
-  SyncStatus ProcessNext(const ResultCallback& callback);
   // Drain the current sensor batch and deliver its keyframe writes.
   void ProcessAvailable(const ResultCallback& callback);
   std::optional<PropagationResult> PropagateLatest();

@@ -69,7 +69,6 @@ inline bool RunSystemScenario(FrontendMode mode, bool online = false) {
   {
     LivoSystem session(options);
     valid &= session.Update({}) == SyncStatus::kWaiting;
-    valid &= session.ProcessNext({}) == SyncStatus::kWaiting;
     if (online)
       session.SetOnlineSubmapCallback([&](const auto& update) {
         if (update.keyframe && !held) held = update.keyframe;

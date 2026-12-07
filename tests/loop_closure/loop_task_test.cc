@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "livo_atlas/common/thread_pool.h"
+#include "livo_atlas/common/timing.h"
 #include "livo_atlas/io/keyframe_store.h"
 #include "livo_atlas/io/online_submap_store.h"
 #include "livo_atlas/loop_closure/loop_internal.h"
@@ -143,11 +144,13 @@ TEST_F(LoopTaskTest, FailedQueryDoesNotTimeSkippedBatches) {
   const auto options = loop_test::NearbyOptions();
   ManualThreadPool pool;
   auto result = std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
+  FlushStageTimings();
   testing::internal::CaptureStderr();
   ScheduleLoopQuery(
       result, options, PrepareLoopQuery(task, options), pool, 4, [](auto) {},
       true);
   while (pool.ready_count()) pool.RunLastReady();
+  FlushStageTimings();
   const auto log = testing::internal::GetCapturedStderr();
   ASSERT_TRUE(result->error);
   const std::string stage = "stage=loop_verification_batch seconds=";
@@ -161,11 +164,13 @@ TEST_F(LoopTaskTest, ForwardReverseShareCovariances) {
   const auto options = loop_test::NearbyOptions();
   ManualThreadPool pool;
   auto result = std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
+  FlushStageTimings();
   testing::internal::CaptureStderr();
   ScheduleLoopQuery(
       result, options, PrepareLoopQuery(task, options), pool, 4, [](auto) {},
       true);
   while (pool.ready_count()) pool.RunLastReady();
+  FlushStageTimings();
   const auto log = testing::internal::GetCapturedStderr();
   ASSERT_FALSE(result->error);
   ASSERT_TRUE(result->admission);
@@ -190,10 +195,12 @@ TEST(LoopGicpTimingTest, RecordsEstimatorFailureWithoutChangingTheResult) {
   ASSERT_FALSE(expected.forward.converged);
   ASSERT_EQ(expected.forward.iterations, 0);
   ASSERT_FALSE(expected.target_from_source);
+  FlushStageTimings();
   for (const bool enabled : {false, true}) {
     testing::internal::CaptureStderr();
     const auto actual =
         loop_internal::VerifyLoop(target, source, options, enabled);
+    FlushStageTimings();
     const auto log = testing::internal::GetCapturedStderr();
     EXPECT_EQ(actual.status, expected.status);
     EXPECT_EQ(actual.forward.converged, expected.forward.converged);
@@ -213,7 +220,8 @@ TEST(LoopGicpTimingTest, RecordsEstimatorFailureWithoutChangingTheResult) {
 TEST_F(LoopTaskTest, QueryStageTimingIsOptIn) {
   const auto task = Task();
   const auto options = loop_test::NearbyOptions();
-  const auto expected = RunLoopTask(task, options);
+  const auto expected = LoopClosure(options).Run(task);
+  FlushStageTimings();
   for (const bool enabled : {false, true}) {
     ManualThreadPool pool;
     auto result =
@@ -223,6 +231,7 @@ TEST_F(LoopTaskTest, QueryStageTimingIsOptIn) {
         result, options, PrepareLoopQuery(task, options), pool, 4, [](auto) {},
         enabled);
     while (pool.ready_count()) pool.RunLastReady();
+    FlushStageTimings();
     const auto log = testing::internal::GetCapturedStderr();
     ASSERT_FALSE(result->error);
     ASSERT_TRUE(result->admission);
@@ -288,7 +297,7 @@ TEST_F(LoopTaskTest, ParallelCandidatesRespectBudgetAndSearchOrder) {
       SCOPED_TRACE(resident);
       auto options = loop_test::NearbyOptions();
       options.geometry.max_resident_submaps = resident;
-      const auto expected = RunLoopTask(task, options);
+      const auto expected = LoopClosure(options).Run(task);
       ASSERT_EQ(expected.candidates.size(), 5u);
       auto result =
           std::make_shared<LoopTaskResult>(LoopTaskResult{task, {}, {}});
@@ -443,7 +452,7 @@ TEST_F(LoopTaskTest, DispatchFrontierAndGeometryViews) {
   std::ofstream(root_ / "online_submaps/dataset.yml") << "invalid";
   fs::remove(root_ / "frames/4/cloud.pcd");
   const auto before = Bytes(root_);
-  const auto result = RunLoopTask(task, loop_test::NearbyOptions());
+  const auto result = LoopClosure(loop_test::NearbyOptions()).Run(task);
   ASSERT_EQ(result.status, LoopAdmissionStatus::kProposed);
   ASSERT_TRUE(result.proposal);
   EXPECT_EQ(result.proposal->update.optimized_frame_count, 4u);
@@ -477,7 +486,7 @@ TEST_F(LoopTaskTest, DispatchFrontierAndGeometryViews) {
               1e-9);
   }
   // A later task may keep the same version while extending its frontier.
-  const auto later = RunLoopTask(Task(5), loop_test::NearbyOptions());
+  const auto later = LoopClosure(loop_test::NearbyOptions()).Run(Task(5));
   ASSERT_TRUE(later.proposal);
   EXPECT_EQ(later.proposal->update.optimized_frame_count, 5u);
   EXPECT_EQ(Bytes(root_), before);
@@ -488,14 +497,14 @@ TEST_F(LoopTaskTest, KeepsGraphBudgetAheadOfCloudReads) {
   fs::remove(root_ / "frames/0/cloud.pcd");
   auto options = loop_test::NearbyOptions();
   options.max_keyframes = 3;
-  EXPECT_EQ(RunLoopTask(task, options).status,
+  EXPECT_EQ(LoopClosure(options).Run(task).status,
             LoopAdmissionStatus::kResourceLimit);
 }
 
 TEST_F(LoopTaskTest, EnforcesConfiguredGeometryCloudLimit) {
   auto options = loop_test::NearbyOptions();
   options.geometry.max_points_per_keyframe = 1;
-  EXPECT_THROW(RunLoopTask(Task(), options), std::runtime_error);
+  EXPECT_THROW(LoopClosure(options).Run(Task()), std::runtime_error);
 }
 
 TEST_F(LoopTaskTest, RejectsDifferentTaskAndReadFrontiers) {
@@ -505,11 +514,11 @@ TEST_F(LoopTaskTest, RejectsDifferentTaskAndReadFrontiers) {
   task.input.raw_poses.resize(3);
   task.timestamps.resize(3);
   for (auto& info : task.input.submaps) info.frame_count = 3;
-  EXPECT_THROW(RunLoopTask(task, loop_test::NearbyOptions()),
+  EXPECT_THROW(LoopClosure(loop_test::NearbyOptions()).Run(task),
                std::invalid_argument);
   task = Task();
   task.timestamps.pop_back();
-  EXPECT_THROW(RunLoopTask(task, loop_test::NearbyOptions()),
+  EXPECT_THROW(LoopClosure(loop_test::NearbyOptions()).Run(task),
                std::invalid_argument);
 }
 
@@ -518,13 +527,13 @@ TEST_F(LoopTaskTest, RejectsChangedCommittedSourceMetadata) {
   task.input.raw_poses[0].translation.x() = .01;
   task.input.poses.poses[0].map_from_body.translation.x() = .01;
   task.input.submaps[0].parent_from_submap.translation.x() = .01;
-  EXPECT_THROW(RunLoopTask(task, loop_test::NearbyOptions()),
+  EXPECT_THROW(LoopClosure(loop_test::NearbyOptions()).Run(task),
                std::invalid_argument);
   task = Task();
   task.timestamps[0] = 10.25;
   task.input.submaps[0].first_timestamp = 10.25;
   task.input.submaps[0].last_timestamp = 10.25;
-  EXPECT_THROW(RunLoopTask(task, loop_test::NearbyOptions()),
+  EXPECT_THROW(LoopClosure(loop_test::NearbyOptions()).Run(task),
                std::invalid_argument);
 }
 
@@ -537,7 +546,7 @@ TEST_F(LoopTaskTest, RejectsMalformedMembershipBeforeIndexingTimestamps) {
   ASSERT_EXIT(
       {
         try {
-          RunLoopTask(task, loop_test::NearbyOptions());
+          LoopClosure(loop_test::NearbyOptions()).Run(task);
         } catch (const std::invalid_argument&) {
           _exit(0);
         }

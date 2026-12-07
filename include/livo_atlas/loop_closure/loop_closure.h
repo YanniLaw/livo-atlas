@@ -8,15 +8,12 @@ namespace livo_atlas {
 class LoopClosure {
  public:
   explicit LoopClosure(LoopAdmissionOptions options);
+  // Uses owned task data, committed assets and a private geometry cache.
   LoopAdmissionResult Run(const LoopTask& task) const;
 
  private:
   const LoopAdmissionOptions options_;
 };
-
-// Uses only owned task data, committed assets and a private geometry cache.
-LoopAdmissionResult RunLoopTask(const LoopTask& task,
-                                const LoopAdmissionOptions& options);
 
 }  // namespace livo_atlas
 

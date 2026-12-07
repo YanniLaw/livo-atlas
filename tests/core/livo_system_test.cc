@@ -35,39 +35,6 @@ TEST(SystemOptionsTest, DerivesModesFromSensorFlags) {
   }
 }
 
-TEST(SystemTest, UpdateMatchesLegacyProcessNext) {
-  LivoSystem current(test::Options(FrontendMode::kLidarOnly));
-  LivoSystem legacy(test::Options(FrontendMode::kLidarOnly));
-  ASSERT_TRUE(current.AddLidar(test::Scan(100)));
-  ASSERT_TRUE(legacy.AddLidar(test::Scan(100)));
-
-  std::vector<double> current_state;
-  std::vector<double> legacy_state;
-  const auto collect = [](const FrontendResult& result,
-                          std::vector<double>* state) {
-    state->push_back(result.timestamp);
-    state->insert(state->end(), result.estimate.pos_end.data(),
-                  result.estimate.pos_end.data() + 3);
-    state->insert(state->end(), result.estimate.cov.data(),
-                  result.estimate.cov.data() + result.estimate.cov.size());
-  };
-  const auto current_status = current.Update(
-      [&](const auto& result, const auto&, double) {
-        collect(result, &current_state);
-      });
-  const auto legacy_status = legacy.ProcessNext(
-      [&](const auto& result, const auto&, double) {
-        collect(result, &legacy_state);
-      });
-
-  EXPECT_EQ(current_status, SyncStatus::kReady);
-  EXPECT_EQ(current_status, legacy_status);
-  ASSERT_FALSE(current_state.empty());
-  EXPECT_EQ(current_state, legacy_state);
-  EXPECT_EQ(current.Update({}), SyncStatus::kWaiting);
-  EXPECT_EQ(legacy.ProcessNext({}), SyncStatus::kWaiting);
-}
-
 TEST(SystemTest, StageTimingTracksAdmittedQueuesAndReadySteps) {
   FlushStageTimings();
   for (bool enabled : {false, true}) {

@@ -101,7 +101,7 @@ class LoopClosureStoreTest : public testing::Test {
     }
     LoopTask task{
         1, std::move(input), {10, 11, 12, 13}, frames_->CaptureReadView()};
-    auto result = RunLoopTask(task, options);
+    auto result = LoopClosure(options).Run(task);
     return {std::move(task), std::move(result), {}};
   }
 

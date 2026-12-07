@@ -13,9 +13,4 @@ LoopAdmissionResult LoopClosure::Run(const LoopTask& task) const {
   return RunLoopQuery(task, options_);
 }
 
-LoopAdmissionResult RunLoopTask(const LoopTask& task,
-                                const LoopAdmissionOptions& options) {
-  return LoopClosure(options).Run(task);
-}
-
 }  // namespace livo_atlas

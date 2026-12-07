@@ -33,7 +33,7 @@ class LoopCommitTest : public testing::Test {
 
 TEST_F(LoopCommitTest, TailGrowthPreservesTaskPrefix) {
   const auto task = loop_test::CaptureTask(*system_, 2);
-  const auto result = RunLoopTask(task, loop_test::NearbyOptions());
+  const auto result = LoopClosure(loop_test::NearbyOptions()).Run(task);
   ASSERT_TRUE(result.proposal);
   PoseGraphTestPeer::Append(*system_, loop_test::DenseFrame(4, cloud_));
   const auto current = loop_test::CaptureTask(*system_, 2);
@@ -57,7 +57,7 @@ TEST_F(LoopCommitTest, TailGrowthPreservesTaskPrefix) {
 
 TEST_F(LoopCommitTest, RejectsStaleVersionRawAndMembership) {
   const auto task = loop_test::CaptureTask(*system_, 2);
-  const auto result = RunLoopTask(task, loop_test::NearbyOptions());
+  const auto result = LoopClosure(loop_test::NearbyOptions()).Run(task);
   ASSERT_TRUE(result.proposal);
   for (int change = 0; change < 5; ++change) {
     auto current = task.input;

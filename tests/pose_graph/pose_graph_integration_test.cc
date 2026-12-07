@@ -221,7 +221,7 @@ TEST_F(PoseGraphIntegrationTest, LatestOnlyButCompleteMetadata) {
   Start(options);
   PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
     gate->Enter(task);
-    return RunLoopTask(task, options);
+    return LoopClosure(options).Run(task);
   });
   ReleaseOnExit release{*gate};
   Append(0, 4);
@@ -344,7 +344,7 @@ TEST_F(PoseGraphIntegrationTest, FullQueueCanDeliverAResultAndSealInput) {
   Start(options);
   PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
     gate->Enter(task);
-    return RunLoopTask(task, options);
+    return LoopClosure(options).Run(task);
   });
   Append(0, 4);
   EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
@@ -373,7 +373,7 @@ TEST_F(PoseGraphIntegrationTest, OverflowPreservesOnlyTheCommittedPrefix) {
   Start(options);
   PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
     gate->Enter(task);
-    return RunLoopTask(task, options);
+    return LoopClosure(options).Run(task);
   });
   Append(0, 4);
   EXPECT_EQ(system_->Update({}), SyncStatus::kWaiting);
@@ -401,7 +401,7 @@ TEST_F(PoseGraphIntegrationTest, FrontendContinuesWhileArchiveWriterIsBusy) {
   Start(options);
   PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
     gate->Enter(task);
-    return RunLoopTask(task, options);
+    return LoopClosure(options).Run(task);
   });
   const auto owner = std::this_thread::get_id();
   system_->SetOnlineSubmapCallback([this, owner](const auto& update) {
@@ -445,7 +445,7 @@ TEST_F(PoseGraphIntegrationTest, BackgroundPoolWritesWhileLoopQueryIsBlocked) {
         system, [gate, loop](const LoopTask& task) {
           EXPECT_TRUE(gate->Enter(task))
               << "Archive work did not progress while the loop was blocked";
-          return RunLoopTask(task, loop);
+          return LoopClosure(loop).Run(task);
         });
     for (std::uint64_t id = 0; id < 4; ++id)
       PoseGraphTestPeer::Enqueue(system, loop_test::DenseFrame(id, cloud_));
@@ -502,7 +502,7 @@ TEST_F(PoseGraphIntegrationTest, CrossedBudgetDoesNotCommit) {
   Start(options);
   PoseGraphTestPeer::SetLoopRunner(*system_, [gate, options](const auto& task) {
     gate->Enter(task);
-    return RunLoopTask(task, options);
+    return LoopClosure(options).Run(task);
   });
   ReleaseOnExit release{*gate};
   Append(0, 4);
@@ -662,7 +662,7 @@ TEST_F(PoseGraphIntegrationTest, RejectsMalformedRunnerNoiseBeforePreparing) {
   Start(options);
   PoseGraphTestPeer::SetLoopRunner(
       *system_, [options](const auto& task) {
-        auto result = RunLoopTask(task, options);
+        auto result = LoopClosure(options).Run(task);
         if (result.proposal)
           result.proposal->loop.constraint.translation_sigma_m = .3;
         return result;

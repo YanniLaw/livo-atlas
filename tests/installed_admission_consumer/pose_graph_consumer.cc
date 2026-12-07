@@ -33,8 +33,7 @@ bool RunLoopQuery(const std::filesystem::path& directory) {
   LoopAdmissionOptions options;
   options.max_whitened_residual_norm = 2.5;
   const auto expected = LoopAdmissionStatus::kNoCandidate;
-  return LoopClosure(options).Run(task).status == expected &&
-         RunLoopTask(task, options).status == expected;
+  return LoopClosure(options).Run(task).status == expected;
 }
 
 }  // namespace

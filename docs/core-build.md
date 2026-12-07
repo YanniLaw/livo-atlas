@@ -138,7 +138,7 @@ build-catkin-consumer/catkin_consumer
 直接使用 Frontend 时，文件写入和 ROS 发布由调用者处理，跳过发布也会正常消费视觉帧。
 LivoSystem 组合 CloudColorizer 和 LivoExporter；`Update` 处理一次同步结果，
 `ProcessAvailable` 处理到等待输入，回调可为空。调用方串行执行输入、处理和传播，
-正常退出调用 `Finish`。回调视图在下一次处理前消费。旧 SDK 的 `ProcessNext` 转发到 `Update`。
+正常退出调用 `Finish`。回调视图在下一次处理前消费。使用过 `ProcessNext` 的 SDK 调用方改用 `Update` 后重新编译。
 ROS 层仅对成功更新打印一次整体 LIO/VIO 耗时；LivoSystem测量耗时，估计仍使用传感器时间。
 
 ## 阶段计时

@@ -658,10 +658,6 @@ SyncStatus LivoSystem::Update(const ResultCallback& callback) {
   return status;
 }
 
-SyncStatus LivoSystem::ProcessNext(const ResultCallback& callback) {
-  return Update(callback);
-}
-
 void LivoSystem::ProcessAvailable(const ResultCallback& callback) {
   while (Update(callback) != SyncStatus::kWaiting) {
   }
