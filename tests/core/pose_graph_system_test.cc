@@ -42,7 +42,7 @@ TEST(PoseGraphSystemTest, DelayedUpdateRebuildsGeometryAndPreservesFrontend) {
       Optimizer optimizer({});
       std::optional<FramePose> pending;
       bool overflow = false;
-      system.SetOnlineSubmapCallback([&](const OnlineSubmapUpdate& event) {
+      system.SetOnlineSubmapDeltaCallback([&](const OnlineSubmapDelta& event) {
         if (!event.keyframe) return;
         if (pending) {
           overflow = true;

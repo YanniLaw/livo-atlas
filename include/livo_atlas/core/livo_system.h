@@ -75,13 +75,11 @@ class LivoSystem {
       std::function<void(const FrontendResult&, const ColoredCloud::ConstPtr&,
                          double frontend_seconds)>;
   using BackendReadyCallback = std::function<void()>;
-  using OnlineSubmapCallback = std::function<void(const OnlineSubmapUpdate&)>;
   using OnlineSubmapDeltaCallback =
       std::function<void(const OnlineSubmapDelta&)>;
   // Register before the first queued frame. The system owner calls consumers
   // in commit order. Callbacks may read committed views and must not reenter
   // processing. An exception stops the session after retaining the commit.
-  void SetOnlineSubmapCallback(OnlineSubmapCallback callback);
   void SetOnlineSubmapDeltaCallback(OnlineSubmapDeltaCallback callback);
   // Read the committed metadata without materializing the pose history.
   PoseFrontier GetPoseFrontier() const;
@@ -201,7 +199,6 @@ class LivoSystem {
   std::optional<MapCorrection> map_correction_{MapCorrection{}};
   std::unique_ptr<GeometryMapper> geometry_;
   std::uint64_t submap_count_ = 0;
-  OnlineSubmapCallback submap_callback_;
   OnlineSubmapDeltaCallback submap_delta_callback_;
   std::unique_ptr<pose_graph::PoseGraph> pose_graph_;
   LivoExporter writer_;

@@ -31,7 +31,7 @@ void UseObservation(const livo_atlas::CameraConfig& calibration,
 不能设为 0。超限、无图像、非法标定、图像尺寸不符或快照无效会抛异常。传入的标定必须与关键帧的
 `calibration_id` 对应；接口保留该 ID，但不能仅凭相机参数判断它来自哪个标定文件。
 
-可从 `OnlineSubmapUpdate` 保存其 `keyframe` 与 `poses` 后，在消费者自己的线程中构造视图；
+可从 `OnlineSubmapDelta` 保留 `keyframe`，在系统所有者线程按需读取 `GetPoseSnapshot()`，再在消费者线程中构造视图。
 回调不得重入 `LivoSystem` 或抛异常。复制 `cv::Mat` 可能共享视图自身的存储，异步消费者应按
 只读方式使用。此阶段没有提供队列或多消费者注册机制；输出中的版本和前沿供未来消费者检查，
 该函数不会自动阻止一个稍后过期的训练结果被提交。前沿增长本身不代表已有帧的位姿变化；

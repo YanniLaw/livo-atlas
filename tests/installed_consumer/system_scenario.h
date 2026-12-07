@@ -70,7 +70,7 @@ inline bool RunSystemScenario(FrontendMode mode, bool online = false) {
     LivoSystem session(options);
     valid &= session.Update({}) == SyncStatus::kWaiting;
     if (online)
-      session.SetOnlineSubmapCallback([&](const auto& update) {
+      session.SetOnlineSubmapDeltaCallback([&](const auto& update) {
         if (update.keyframe && !held) held = update.keyframe;
       });
     const bool queued_lidar_only = !inertial && !online;

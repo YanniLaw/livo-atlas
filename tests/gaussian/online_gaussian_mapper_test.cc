@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "core/fixtures.h"
+#include "gaussian/submap_delta_fixtures.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/online_gaussian_options.h"
@@ -328,18 +329,18 @@ class OnlineGaussianMapperTest : public ::testing::Test {
     return keyframe;
   }
 
-  void Observe(std::uint64_t frame, std::uint64_t version = 0) {
-    auto poses = Poses(frame, version);
+  void Observe(std::uint64_t frame) {
+    const auto poses = Poses(frame);
     auto keyframe = Frame(frame);
     OnlineSubmap group;
     group.membership_revision = frame + 1;
     for (std::uint64_t id = 0; id <= frame; ++id)
       group.primary.keyframe_ids.push_back(id);
-    mapper_->Observe({keyframe, {group}, poses, {}});
+    mapper_->ObserveDelta(test::MakeAppendDelta(*poses, {group}, keyframe));
   }
 
   void PoseOnly(std::uint64_t frame, std::uint64_t version) {
-    mapper_->Observe({{}, {}, Poses(frame, version), {}});
+    mapper_->ObserveDelta(test::MakePoseDelta(Poses(frame, version)));
   }
 
   template <typename Predicate>
@@ -462,8 +463,8 @@ TEST_F(OnlineGaussianMapperTest,
   LivoSystem system(options);
   mapper_ = std::make_unique<OnlineGaussianMapper>(
       system, options.frontend.calibration.camera, options_);
-  system.SetOnlineSubmapCallback([&](const auto& update) {
-    mapper_->Observe(update);
+  system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
+    mapper_->ObserveDelta(update);
   });
   const auto cloud = loop_test::DenseCloud();
   for (std::uint64_t id = 0; id < 4; ++id)
@@ -507,7 +508,8 @@ TEST_F(OnlineGaussianMapperTest,
   auto sealed = first;
   sealed.state = OnlineSubmapState::kSealed;
   sealed.membership_revision = 2;
-  mapper_->Observe({Frame(0), {first, sealed}, Poses(0), {}});
+  mapper_->ObserveDelta(
+      test::MakeAppendDelta(*Poses(0), {first, sealed}, Frame(0)));
   ASSERT_TRUE(Wait([&] { return mapper_->GetLatestPreview() != nullptr; }));
   EXPECT_EQ(mapper_->GetLatestPreview()->submap_id, 0u);
   OnlineSubmap second;
@@ -515,7 +517,8 @@ TEST_F(OnlineGaussianMapperTest,
   second.primary.anchor_keyframe_id = 1;
   second.primary.keyframe_ids = {1};
   second.support_keyframe_ids = {0};
-  mapper_->Observe({Frame(1), {sealed, second}, Poses(1), {}});
+  mapper_->ObserveDelta(
+      test::MakeAppendDelta(*Poses(1), {sealed, second}, Frame(1)));
   EXPECT_FALSE(mapper_->GetLatestPreview());
   ASSERT_TRUE(Wait([&] {
     const auto preview = mapper_->GetLatestPreview();
@@ -568,7 +571,7 @@ TEST_F(OnlineGaussianMapperTest,
   OnlineSubmap invalid;
   invalid.primary.anchor_keyframe_id = 1;
   invalid.primary.keyframe_ids = {1};
-  mapper_->Observe({Frame(1), {invalid}, Poses(1), {}});
+  mapper_->ObserveDelta(test::MakeAppendDelta(*Poses(1), {invalid}, Frame(1)));
   EXPECT_EQ(mapper_->GetStats().failed, 1u);
   EXPECT_FALSE(mapper_->GetLatestPreview());
 }
@@ -633,7 +636,8 @@ TEST_F(OnlineGaussianMapperTest, SkipsMissingImageAndDepthBeforeSendingViews) {
   missing_image->image_timestamp.reset();
   OnlineSubmap group;
   group.primary.keyframe_ids = {0};
-  mapper_->Observe({missing_image, {group}, Poses(0), {}});
+  mapper_->ObserveDelta(
+      test::MakeAppendDelta(*Poses(0), {group}, missing_image));
   ASSERT_TRUE(Wait([&] { return mapper_->GetStats().skipped_no_image == 1; }));
   auto missing_depth = Frame(1);
   PointCloud::Ptr behind(new PointCloud);
@@ -643,7 +647,8 @@ TEST_F(OnlineGaussianMapperTest, SkipsMissingImageAndDepthBeforeSendingViews) {
   missing_depth->cloud = behind;
   group.primary.keyframe_ids = {0, 1};
   group.membership_revision = 2;
-  mapper_->Observe({missing_depth, {group}, Poses(1), {}});
+  mapper_->ObserveDelta(
+      test::MakeAppendDelta(*Poses(1), {group}, missing_depth));
   ASSERT_TRUE(Wait([&] { return mapper_->GetStats().skipped_no_depth == 1; }));
   Observe(2);
   ASSERT_TRUE(Wait([&] { return mapper_->GetStats().accepted == 1; }));
@@ -656,9 +661,9 @@ TEST_F(OnlineGaussianMapperTest, FrontierLimitDisablesOnlyTheMapper) {
   Start();
   Observe(0);
   ASSERT_TRUE(Wait([&] { return mapper_->GetStats().accepted == 1; }));
-  auto poses = std::make_shared<PoseSnapshot>();
-  poses->frame_count = 513;
-  mapper_->Observe({{}, {}, poses, {}});
+  OnlineSubmapDelta oversized;
+  oversized.frontier.frame_count = 513;
+  mapper_->ObserveDelta(oversized);
   EXPECT_EQ(mapper_->GetStats().resource_limited, 1u);
   EXPECT_EQ(mapper_->GetStats().failed, 1u);
   EXPECT_EQ(mapper_->GetStats().in_flight, 0u);
@@ -671,9 +676,9 @@ TEST_F(OnlineGaussianMapperTest, FrontierLimitCancelsAnInFlightView) {
   Start();
   Observe(0);
   ASSERT_TRUE(Wait([&] { return peer_->views() == 1; }));
-  auto poses = std::make_shared<PoseSnapshot>();
-  poses->frame_count = 513;
-  mapper_->Observe({{}, {}, poses, {}});
+  OnlineSubmapDelta oversized;
+  oversized.frontier.frame_count = 513;
+  mapper_->ObserveDelta(oversized);
   EXPECT_EQ(mapper_->GetStats().failed, 1u);
   EXPECT_EQ(mapper_->GetStats().in_flight, 0u);
   EXPECT_EQ(mapper_->GetStats().pending, 0u);
@@ -738,9 +743,9 @@ TEST_F(OnlineGaussianMapperTest, FailureStatusFollowsAnInFlightStatusWrite) {
     mapper_->Poll();
     std::this_thread::sleep_for(1ms);
   }
-  auto poses = std::make_shared<PoseSnapshot>();
-  poses->frame_count = 513;
-  mapper_->Observe({{}, {}, poses, {}});
+  OnlineSubmapDelta oversized;
+  oversized.frontier.frame_count = 513;
+  mapper_->ObserveDelta(oversized);
   const int unblock = open(fifo.c_str(), O_RDWR | O_NONBLOCK);
   ASSERT_GE(unblock, 0);
   const bool reported = Wait([&] {
@@ -796,7 +801,7 @@ TEST_F(OnlineGaussianMapperTest, RealPythonWorkerConfirmsAndResetsGpuModel) {
   OnlineSubmap group;
   group.primary.keyframe_ids = {0, 1};
   group.membership_revision = 2;
-  mapper_->Observe({Frame(1), {group}, poses, {}});
+  mapper_->ObserveDelta(test::MakeAppendDelta(*poses, {group}, Frame(1)));
   ASSERT_TRUE(Wait([&] {
     const auto preview = mapper_->GetLatestPreview();
     return (preview && preview->frame_ids.size() == 2) ||
@@ -831,9 +836,9 @@ TEST_F(OnlineGaussianMapperTest, RealPythonWorkerExitsAfterOwnerFailure) {
     return mapper_->GetStats().accepted == 1 || mapper_->GetStats().failed;
   }));
   ASSERT_EQ(mapper_->GetStats().failed, 0u) << mapper_->GetStats().error;
-  auto poses = std::make_shared<PoseSnapshot>();
-  poses->frame_count = 513;
-  mapper_->Observe({{}, {}, poses, {}});
+  OnlineSubmapDelta oversized;
+  oversized.frontier.frame_count = 513;
+  mapper_->ObserveDelta(oversized);
   EXPECT_EQ(mapper_->GetStats().failed, 1u);
   // The Python worker removes its socket when it observes the disconnect.
   const auto deadline = std::chrono::steady_clock::now() + 8s;

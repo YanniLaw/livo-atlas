@@ -9,6 +9,7 @@
 #include <Eigen/Geometry>
 #include <cerrno>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -16,7 +17,9 @@
 #include <opencv2/core.hpp>
 #include <string>
 #include <system_error>
+#include <utility>
 
+#include "gaussian/submap_delta_fixtures.h"
 #include "livo_atlas/gaussian/gaussian_map_index.h"
 
 namespace {
@@ -96,7 +99,7 @@ GaussianMapSnapshot Snapshot() {
   poses->poses.push_back({0, {}});
   OnlineSubmap first;
   first.primary = {0, 0, {0}};
-  index.Observe({{}, {first}, poses, {}});
+  index.ObserveDelta(test::MakeAppendDelta(*poses, {first}));
   index.RecordConfirmed(index.MakeTarget(0, 1), GaussianOperation::kView, 1,
                         {0}, 1);
   GaussianAssetReference asset;
@@ -116,22 +119,25 @@ GaussianMapSnapshot Snapshot() {
   first.state = OnlineSubmapState::kSealed;
   OnlineSubmap group;
   group.primary = {1, 1, {1}};
-  index.Observe({{}, {first, group}, next, {}});
+  index.ObserveDelta(test::MakeAppendDelta(*next, {first, group}));
   index.RecordConfirmed(index.MakeTarget(1, 2), GaussianOperation::kView, 2,
                         {1}, 1);
   asset.asset_id = 2;
   asset.content = *index.Snapshot().entries[1].content;
   index.RecordCheckpoint(asset);
   auto latest = std::make_shared<PoseSnapshot>(*next);
-  latest->version = 3;
-  latest->base_version = 2;
   latest->optimized_frame_count = 2;
   latest->parent_frame = PoseFrame::kMap;
   for (auto& value : latest->poses) {
     value.map_from_body.rotation << 0, -1, 0, 1, 0, 0, 0, 0, 1;
     value.map_from_body.translation = {4, static_cast<double>(value.id) - 2, 1};
   }
-  index.Observe({{}, {}, latest, {}});
+  for (std::uint64_t version = 1; version <= 3; ++version) {
+    auto committed = std::make_shared<PoseSnapshot>(*latest);
+    committed->version = version;
+    committed->base_version = version - 1;
+    index.ObserveDelta(test::MakePoseDelta(std::move(committed)));
+  }
   return index.Snapshot();
 }
 

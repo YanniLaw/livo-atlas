@@ -51,7 +51,6 @@ class GeometryMapWorker {
   GeometryMapWorker(const GeometryMapWorker&) = delete;
   GeometryMapWorker& operator=(const GeometryMapWorker&) = delete;
 
-  void Observe(const OnlineSubmapUpdate& update) noexcept;
   void ObserveDelta(const OnlineSubmapDelta& update) noexcept;
   void SchedulePendingBuild();
   void Finish();
@@ -74,11 +73,10 @@ class GeometryMapWorker {
 
   bool ApplyRevisions(const std::vector<OnlineSubmap>& revisions,
                       const Keyframe* keyframe, std::uint64_t frame_count);
-  void ObserveFrontier(const std::vector<OnlineSubmap>& revisions,
-                       const Keyframe* keyframe,
-                       std::optional<PoseFrontier> frontier,
-                       const std::shared_ptr<const PoseSnapshot>& snapshot,
-                       bool full_observation = false) noexcept;
+  void ObserveFrontier(
+      const std::vector<OnlineSubmap>& revisions, const Keyframe* keyframe,
+      const PoseFrontier& poses,
+      const std::shared_ptr<const PoseSnapshot>& snapshot) noexcept;
   void SchedulePendingBuild(bool force);
   void Run();
   void Stop();
@@ -90,7 +88,6 @@ class GeometryMapWorker {
   const SnapshotCallback on_snapshot_;
   std::string producer_id_;
   GeometryMapSnapshot latest_header_;
-  std::shared_ptr<const PoseSnapshot> latest_full_poses_;
   std::deque<OnlineSubmap> submaps_;
   std::optional<PendingUpdate> pending_update_;
   std::exception_ptr observe_error_;

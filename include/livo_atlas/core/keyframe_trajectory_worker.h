@@ -48,7 +48,6 @@ class KeyframeTrajectoryWorker {
   KeyframeTrajectoryWorker(const KeyframeTrajectoryWorker&) = delete;
   KeyframeTrajectoryWorker& operator=(const KeyframeTrajectoryWorker&) = delete;
 
-  void Observe(const OnlineSubmapUpdate& update) noexcept;
   void ObserveDelta(const OnlineSubmapDelta& update) noexcept;
   void SchedulePendingBuild();
   void Finish();
@@ -70,8 +69,8 @@ class KeyframeTrajectoryWorker {
 
   void SchedulePendingBuild(bool force);
   void ObserveFrontier(
-      std::optional<PoseFrontier> frontier,
-      const std::shared_ptr<const PoseSnapshot>& poses) noexcept;
+      const PoseFrontier& poses,
+      const std::shared_ptr<const PoseSnapshot>& snapshot) noexcept;
   void Run();
   void Stop();
   void RecordFailure(const std::string& error);

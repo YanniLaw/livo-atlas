@@ -70,7 +70,7 @@ TEST_F(InputSealTest, SealAllowsCommitBeforeFinish) {
   LivoSystem system(options_);
   EXPECT_FALSE(system.IsFinished());
   int seals = 0, pose_events = 0;
-  system.SetOnlineSubmapCallback([&](const auto& update) {
+  system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
     for (const auto& group : update.revisions)
       if (group.state == OnlineSubmapState::kSealed) ++seals;
     if (!update.pose_changes.empty()) ++pose_events;
@@ -201,8 +201,8 @@ TEST_F(InputSealTest, InputOverflowKeepsCommittedViewsAndAnIncompleteJournal) {
 
 TEST_F(InputSealTest, PublishedPoseSurvivesNotificationFailure) {
   LivoSystem system(options_);
-  system.SetOnlineSubmapCallback([](const auto& update) {
-    if (!update.keyframe && update.poses->version)
+  system.SetOnlineSubmapDeltaCallback([](const auto& update) {
+    if (!update.keyframe && update.frontier.version)
       throw std::runtime_error("pose consumer failed");
   });
   Populate(system);
@@ -227,7 +227,7 @@ TEST_F(InputSealTest, LegacyFinishReportsWriterFailureBeforeSealing) {
   options_.exporter.pcd = true;
   LivoSystem system(options_);
   int seals = 0;
-  system.SetOnlineSubmapCallback([&](const auto& update) {
+  system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
     for (const auto& group : update.revisions)
       if (group.state == OnlineSubmapState::kSealed) ++seals;
   });

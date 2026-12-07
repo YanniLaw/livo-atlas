@@ -776,12 +776,6 @@ void LivoSystem::CheckCallbackRegistration() {
     throw std::logic_error("Register online callback before processing frames");
 }
 
-void LivoSystem::SetOnlineSubmapCallback(OnlineSubmapCallback callback) {
-  CheckOnlineMapping();
-  if (callback) CheckCallbackRegistration();
-  submap_callback_ = std::move(callback);
-}
-
 void LivoSystem::SetOnlineSubmapDeltaCallback(
     OnlineSubmapDeltaCallback callback) {
   CheckOnlineMapping();
@@ -854,11 +848,6 @@ void LivoSystem::ApplyArchiveCommit(pose_graph::ArchiveCommit commit) {
     auto& update = *commit.submaps;
     if (geometry_) UpdateGeometry(update);
     if (submap_delta_callback_) submap_delta_callback_(update);
-    if (submap_callback_) {
-      auto poses = GetPoseSnapshot();
-      submap_callback_({std::move(update.keyframe), std::move(update.revisions),
-                        std::move(poses), std::move(update.pose_changes)});
-    }
   }
   pose_graph_->AcknowledgeCommit();
 }

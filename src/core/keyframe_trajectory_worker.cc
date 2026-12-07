@@ -84,29 +84,19 @@ KeyframeTrajectoryWorker::KeyframeTrajectoryWorker(
 
 KeyframeTrajectoryWorker::~KeyframeTrajectoryWorker() { Stop(); }
 
-void KeyframeTrajectoryWorker::Observe(
-    const OnlineSubmapUpdate& update) noexcept {
-  const auto frontier =
-      update.poses ? std::optional<PoseFrontier>(update.poses->frontier())
-                   : std::nullopt;
-  ObserveFrontier(frontier, update.poses);
-}
-
 void KeyframeTrajectoryWorker::ObserveDelta(
     const OnlineSubmapDelta& update) noexcept {
   ObserveFrontier(update.frontier, update.poses);
 }
 
 void KeyframeTrajectoryWorker::ObserveFrontier(
-    std::optional<PoseFrontier> frontier,
+    const PoseFrontier& poses,
     const std::shared_ptr<const PoseSnapshot>& snapshot) noexcept {
   if (!options_.enabled || finished_ || terminal_pending_) return;
   const auto start = Clock::now();
   try {
     std::lock_guard<std::mutex> lock(mutex_);
     if (failed_) return;
-    if (!frontier) throw std::invalid_argument("Missing trajectory poses");
-    const auto& poses = *frontier;
     CheckHeader(poses);
     if (snapshot && (snapshot->poses.size() != poses.frame_count ||
                      !(snapshot->frontier() == poses))) {

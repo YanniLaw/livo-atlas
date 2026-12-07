@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "gaussian/render_metadata_test_helpers.h"
+#include "gaussian/submap_delta_fixtures.h"
 
 namespace livo_atlas {
 namespace {
@@ -47,16 +48,10 @@ OnlineSubmap Group(std::uint64_t id, std::uint64_t first, std::uint64_t count,
   return result;
 }
 
-void Observe(GaussianMapIndex& index, const PoseSnapshot& poses,
-             std::vector<OnlineSubmap> revisions = {}) {
-  OnlineSubmapUpdate update;
-  update.poses = std::make_shared<const PoseSnapshot>(poses);
-  update.revisions = std::move(revisions);
-  index.Observe(update);
-}
-
 void Populate(GaussianMapIndex& index, int count) {
-  for (int i = 1; i <= count; ++i) Observe(index, Poses(i), {Group(0, 0, i)});
+  for (int i = 1; i <= count; ++i) {
+    test::ObserveIndex(index, Poses(i), {Group(0, 0, i)});
+  }
 }
 
 GaussianAssetReference Asset(const GaussianContentId& content,
@@ -71,90 +66,66 @@ GaussianAssetReference Asset(const GaussianContentId& content,
   return result;
 }
 
-TEST(GaussianMapIndexTest, DeltaMatchesFullAcrossRolloverAndOptimization) {
-  GaussianMapIndex full(kSession);
-  GaussianMapIndex delta(kSession);
-  const auto append = [&](const PoseSnapshot& poses,
-                          const std::vector<OnlineSubmap>& revisions) {
-    auto frame = std::make_shared<Keyframe>();
-    frame->id = poses.frame_count - 1;
-    full.Observe({frame, revisions, std::make_shared<PoseSnapshot>(poses), {}});
-    delta.ObserveDelta({frame,
-                        revisions,
-                        poses.frontier(),
-                        {},
-                        {},
-                        poses.poses.back().parent_from_body()});
-  };
-  const auto commit = [&](const PoseSnapshot& poses) {
-    Observe(full, poses);
-    delta.ObserveDelta({{}, {}, poses.frontier(),
-                        std::make_shared<PoseSnapshot>(poses), {}, {}});
-  };
-  append(Poses(1), {Group(0, 0, 1)});
-  append(Poses(2), {Group(0, 0, 2)});
-  const auto first = delta.GetPoseSnapshot();
-  for (auto* index : {&full, &delta}) {
-    index->RecordConfirmed(index->MakeTarget(0, 1), GaussianOperation::kView, 1,
-                           {0, 1}, 2);
-    ASSERT_TRUE(index->RecordCheckpoint(Asset({kSession, 0, 1, 1})));
-  }
+TEST(GaussianMapIndexTest, DeltaPreservesAssetsAcrossRolloverAndOptimization) {
+  GaussianMapIndex index(kSession);
+  test::ObserveIndex(index, Poses(1), {Group(0, 0, 1)});
+  test::ObserveIndex(index, Poses(2), {Group(0, 0, 2)});
+  const auto first = index.GetPoseSnapshot();
+  index.RecordConfirmed(index.MakeTarget(0, 1), GaussianOperation::kView, 1,
+                        {0, 1}, 2);
+  ASSERT_TRUE(index.RecordCheckpoint(Asset({kSession, 0, 1, 1})));
 
   auto second_group = Group(1, 2, 1);
   second_group.support_keyframe_ids = {0};
-  auto frame = std::make_shared<Keyframe>();
-  frame->id = 2;
   const auto rolled = Poses(3);
-  EXPECT_THROW(delta.ObserveDelta({frame,
-                                   {Group(0, 0, 2, true), second_group},
-                                   rolled.frontier(),
-                                   {},
-                                   {},
-                                   rolled.poses.back().parent_from_body()}),
-               std::invalid_argument);
-  EXPECT_EQ(delta.GetPoseSnapshot(), first);
-  EXPECT_EQ(delta.Snapshot().entries.front().group.state,
+  EXPECT_THROW(
+      test::ObserveIndex(index, rolled, {Group(0, 0, 2, true), second_group}),
+      std::invalid_argument);
+  EXPECT_EQ(index.GetPoseSnapshot(), first);
+  EXPECT_EQ(index.Snapshot().entries.front().group.state,
             OnlineSubmapState::kActive);
   second_group.support_keyframe_ids = {1};
-  append(rolled, {Group(0, 0, 2, true), second_group});
-  commit(Poses(3, 1, true));
-  EXPECT_TRUE(delta.Snapshot().entries.front().asset_current);
+  test::ObserveIndex(index, rolled, {Group(0, 0, 2, true), second_group});
+  test::ObserveIndex(index, Poses(3, 1, true));
+  EXPECT_TRUE(index.Snapshot().entries.front().asset_current);
 
   auto extended = Poses(4, 1, true);
   extended.optimized_frame_count = 3;
   second_group.primary.keyframe_ids.push_back(3);
   ++second_group.membership_revision;
-  append(extended, {second_group});
-  const auto current = delta.GetPoseSnapshot();
+  test::ObserveIndex(index, extended, {second_group});
+  const auto current = index.GetPoseSnapshot();
   ASSERT_EQ(current->poses.size(), 4u);
   EXPECT_EQ(first->frame_count, 2u);
   EXPECT_TRUE(current->frontier() == extended.frontier());
-  EXPECT_EQ(delta.Snapshot().entries.front().binding.frame_count, 4u);
-  EXPECT_EQ(delta.MakeTarget(0, 7).frame_count, 4u);
-  auto invalid_prefix = extended;
-  invalid_prefix.poses[3].map_from_body.translation.x() += 1;
-  EXPECT_THROW(Observe(delta, invalid_prefix), std::invalid_argument);
+  EXPECT_EQ(index.Snapshot().entries.front().binding.frame_count, 4u);
+  EXPECT_EQ(index.MakeTarget(0, 7).frame_count, 4u);
+  auto invalid_prefix = std::make_shared<PoseSnapshot>(extended);
+  invalid_prefix->poses[3].map_from_body.translation.x() += 1;
+  EXPECT_THROW(index.ObserveDelta(test::MakePoseDelta(invalid_prefix)),
+               std::invalid_argument);
+  EXPECT_EQ(index.GetPoseSnapshot(), current);
 
+  const auto before = index.Snapshot();
   auto repaired = Poses(4, 2, true);
   repaired.poses[1].map_from_body.translation.x() += 1;
-  commit(repaired);
-  const auto before = full.Snapshot();
-  const auto after = delta.Snapshot();
-  EXPECT_EQ(after.map_sequence, before.map_sequence);
+  test::ObserveIndex(index, repaired);
+  const auto after = index.Snapshot();
+  EXPECT_EQ(after.map_sequence, before.map_sequence + 1);
   ASSERT_EQ(after.entries.size(), 2u);
   for (std::size_t id = 0; id < after.entries.size(); ++id) {
-    const auto& a = after.entries[id];
-    const auto& b = before.entries[id];
-    EXPECT_EQ(a.group.primary.keyframe_ids, b.group.primary.keyframe_ids);
-    EXPECT_EQ(a.asset_current, b.asset_current);
-    EXPECT_EQ(a.availability, b.availability);
-    EXPECT_EQ(a.binding.frame_count, b.binding.frame_count);
-    EXPECT_TRUE(a.binding.parent_from_submap.translation.isApprox(
-        b.binding.parent_from_submap.translation));
+    const auto& entry = after.entries[id];
+    EXPECT_EQ(entry.group.primary.keyframe_ids,
+              before.entries[id].group.primary.keyframe_ids);
+    EXPECT_EQ(entry.binding.frame_count, 4u);
+    EXPECT_EQ(entry.binding.pose_version, 2u);
+    const auto anchor = entry.group.primary.anchor_keyframe_id;
+    EXPECT_TRUE(entry.binding.parent_from_submap.translation.isApprox(
+        repaired.poses[anchor].parent_from_body().translation));
   }
   EXPECT_EQ(after.entries.front().availability,
             GaussianAvailability::kNeedsRebuild);
-  EXPECT_EQ(delta.NextRepair(), 0u);
+  EXPECT_EQ(index.NextRepair(), 0u);
 }
 
 TEST(GaussianMapIndexTest, MetadataFollowsConfirmedContentAndRigidReuse) {
@@ -166,7 +137,7 @@ TEST(GaussianMapIndexTest, MetadataFollowsConfirmedContentAndRigidReuse) {
                         1, {0, 2}, 2, metadata);
   ASSERT_EQ(index.Snapshot().entries[0].render_metadata, metadata);
   ASSERT_TRUE(index.RecordCheckpoint(Asset(metadata.content)));
-  Observe(index, Poses(3, 1, true));
+  test::ObserveIndex(index, Poses(3, 1, true));
   index.RecordConfirmed(index.MakeTarget(0, 2), GaussianOperation::kReuse,
                         2, {0, 2}, 2, metadata);
   EXPECT_EQ(index.Snapshot().entries[0].render_metadata, metadata);
@@ -214,7 +185,7 @@ TEST(GaussianMapIndexTest, RebuildReplacesMetadataWithoutRewritingOldAsset) {
   ASSERT_TRUE(index.RecordCheckpoint(Asset(old.content)));
   auto changed = Poses(3, 1);
   changed.poses[1].map_from_body.translation.y() += .5;
-  Observe(index, changed);
+  test::ObserveIndex(index, changed);
   EXPECT_EQ(index.Snapshot().entries[0].render_metadata, old);
   const auto fresh = test::RenderMetadata({kSession, 0, 2, 2}, {0, 2});
   index.RecordConfirmed(index.MakeTarget(0, 2), GaussianOperation::kRebuild,
@@ -231,7 +202,7 @@ TEST(GaussianMapIndexTest, ThirdResidentKeepsEarlierConfirmedMetadata) {
     std::vector<OnlineSubmap> groups;
     if (i) groups.push_back(Group(i - 1, i - 1, 1, true));
     groups.push_back(Group(i, i, 1));
-    Observe(index, Poses(i + 1), groups);
+    test::ObserveIndex(index, Poses(i + 1), groups);
     const auto metadata = test::RenderMetadata(
         {kSession, static_cast<std::uint64_t>(i),
          static_cast<std::uint64_t>(i + 1),
@@ -279,7 +250,8 @@ TEST(GaussianMapIndexTest,
                         {0, 2}, 2);
   const auto before = index.Snapshot().entries.front();
   ASSERT_TRUE(index.RecordCheckpoint(Asset(*before.content)));
-  Observe(index, Poses(3, 3, true));
+  for (std::uint64_t version = 1; version <= 3; ++version)
+    test::ObserveIndex(index, Poses(3, version, true));
   const auto entry = index.Snapshot().entries.front();
   EXPECT_EQ(entry.availability, GaussianAvailability::kCurrent);
   EXPECT_TRUE(entry.asset_current);
@@ -308,7 +280,7 @@ TEST(GaussianMapIndexTest, ChangedEvictedPrimaryRequiresRebuild) {
       index.RecordCheckpoint(Asset(*index.Snapshot().entries[0].content)));
   auto latest = Poses(12, 1);
   latest.poses[1].map_from_body.translation.y() = 0.5;
-  Observe(index, latest);
+  test::ObserveIndex(index, latest);
   const auto entry = index.Snapshot().entries.front();
   EXPECT_EQ(entry.availability, GaussianAvailability::kNeedsRebuild);
   EXPECT_FALSE(entry.asset_current);
@@ -321,7 +293,7 @@ TEST(GaussianMapIndexTest, SameVersionFrontierGrowthPreservesOlderCoverage) {
   Populate(index, 2);
   index.RecordConfirmed(index.MakeTarget(0, 1), GaussianOperation::kView, 1,
                         {1}, 1);
-  Observe(index, Poses(3), {Group(0, 0, 3)});
+  test::ObserveIndex(index, Poses(3), {Group(0, 0, 3)});
   const auto entry = index.Snapshot().entries.front();
   EXPECT_EQ(entry.availability, GaussianAvailability::kCurrent);
   EXPECT_EQ(entry.group.primary.keyframe_ids.size(), 3u);
@@ -330,17 +302,23 @@ TEST(GaussianMapIndexTest, SameVersionFrontierGrowthPreservesOlderCoverage) {
   EXPECT_EQ(entry.binding.frame_count, 3u);
 }
 
-TEST(GaussianMapIndexTest, VersionJumpUsesAbsoluteTarget) {
+TEST(GaussianMapIndexTest, PoseCommitsRequireThePreviousVersion) {
   GaussianMapIndex index(kSession);
   Populate(index, 2);
   index.RecordConfirmed(index.MakeTarget(0, 1), GaussianOperation::kView, 1,
                         {1}, 1);
   auto changed = Poses(2, 1);
   changed.poses[1].map_from_body.translation.y() = 1;
-  Observe(index, changed);
+  test::ObserveIndex(index, changed);
   ASSERT_EQ(index.Snapshot().entries[0].availability,
             GaussianAvailability::kNeedsRebuild);
-  Observe(index, Poses(2, 3, true));
+  EXPECT_THROW(test::ObserveIndex(index, Poses(2, 3, true)),
+               std::invalid_argument);
+  EXPECT_EQ(index.frontier().version, 1u);
+  changed.version = 2;
+  changed.base_version = 1;
+  test::ObserveIndex(index, changed);
+  test::ObserveIndex(index, Poses(2, 3, true));
   EXPECT_EQ(index.Snapshot().entries[0].availability,
             GaussianAvailability::kCurrent);
   EXPECT_EQ(index.MakeTarget(0, 5).pose_version, 3u);
@@ -353,14 +331,14 @@ TEST(GaussianMapIndexTest, RepeatedSmallChangesDoNotMoveCanonicalBaseline) {
                         {1}, 1);
   auto first = Poses(2, 1);
   first.poses[1].map_from_body.translation.y() = 0.75e-9;
-  Observe(index, first);
+  test::ObserveIndex(index, first);
   ASSERT_EQ(index.Snapshot().entries[0].availability,
             GaussianAvailability::kCurrent);
   index.RecordConfirmed(index.MakeTarget(0, 2), GaussianOperation::kReuse, 2,
                         {1}, 1);
   auto second = Poses(2, 2);
   second.poses[1].map_from_body.translation.y() = 1.5e-9;
-  Observe(index, second);
+  test::ObserveIndex(index, second);
   EXPECT_EQ(index.Snapshot().entries[0].availability,
             GaussianAvailability::kNeedsRebuild);
   EXPECT_DOUBLE_EQ(index.Snapshot()
@@ -377,7 +355,7 @@ TEST(GaussianMapIndexTest, LogicalTailAndAssetCoverageRemainDistinct) {
                         {1}, 1);
   ASSERT_TRUE(
       index.RecordCheckpoint(Asset(*index.Snapshot().entries[0].content)));
-  Observe(index, Poses(3), {Group(0, 0, 3)});
+  test::ObserveIndex(index, Poses(3), {Group(0, 0, 3)});
   index.RecordConfirmed(index.MakeTarget(0, 1), GaussianOperation::kView, 2,
                         {1, 2}, 2);
   const auto entry = index.Snapshot().entries[0];
@@ -394,9 +372,11 @@ TEST(GaussianMapIndexTest, LateConfirmationAndCheckpointCannotRegressTarget) {
   const auto old = index.MakeTarget(0, 1);
   index.RecordConfirmed(old, GaussianOperation::kView, 1, {1}, 1);
   const auto old_asset = Asset(*index.Snapshot().entries[0].content);
-  auto latest = Poses(2, 3);
-  latest.poses[1].map_from_body.translation.y() = 1;
-  Observe(index, latest);
+  for (std::uint64_t version = 1; version <= 3; ++version) {
+    auto latest = Poses(2, version);
+    latest.poses[1].map_from_body.translation.y() = 1;
+    test::ObserveIndex(index, latest);
+  }
   index.RecordConfirmed(old, GaussianOperation::kView, 2, {1}, 1);
   EXPECT_FALSE(index.RecordCheckpoint(old_asset));
   EXPECT_EQ(index.Snapshot().entries[0].binding.pose_version, 3u);
@@ -411,7 +391,7 @@ TEST(GaussianMapIndexTest,
     std::vector<OnlineSubmap> revisions;
     if (i) revisions.push_back(Group(i - 1, i - 1, 1, true));
     revisions.push_back(Group(i, i, 1));
-    Observe(index, Poses(i + 1), revisions);
+    test::ObserveIndex(index, Poses(i + 1), revisions);
     if (i < 32) {
       ASSERT_TRUE(index.CanTrain(i));
       index.RecordConfirmed(index.MakeTarget(i, i + 1),
@@ -436,7 +416,7 @@ TEST(GaussianMapIndexTest, RepeatedUpdatesStayBounded) {
   index.RecordConfirmed(index.MakeTarget(0, 1), GaussianOperation::kView, 1,
                         {2}, 1);
   for (int version = 1; version < 1000; ++version)
-    Observe(index, Poses(3, version, true));
+    test::ObserveIndex(index, Poses(3, version, true));
   const auto snapshot = index.Snapshot();
   ASSERT_EQ(snapshot.entries.size(), 1u);
   EXPECT_EQ(snapshot.entries[0].content_target.submap_from_body.size(), 3u);
@@ -446,11 +426,23 @@ TEST(GaussianMapIndexTest, RepeatedUpdatesStayBounded) {
 TEST(GaussianMapIndexTest, InvalidUpdateDoesNotMutateExistingDirectory) {
   GaussianMapIndex index(kSession);
   Populate(index, 2);
-  EXPECT_THROW(Observe(index, Poses(2), {Group(0, 0, 4)}),
+  EXPECT_THROW(test::ObserveIndex(index, Poses(2), {Group(0, 0, 4)}),
                std::invalid_argument);
   EXPECT_EQ(index.Snapshot().entries[0].group.primary.keyframe_ids.size(), 2u);
-  EXPECT_THROW(Observe(index, Poses(513)), std::invalid_argument);
   EXPECT_EQ(index.Snapshot().frame_count, 2u);
+}
+
+TEST(GaussianMapIndexTest, FrameLimitRejectsTheNextAppend) {
+  GaussianMapIndex index(kSession);
+  Populate(index, 512);
+  const auto poses = index.GetPoseSnapshot();
+  const auto sequence = index.Snapshot().map_sequence;
+  EXPECT_THROW(test::ObserveIndex(index, Poses(513),
+                                 {Group(0, 0, 512, true), Group(1, 512, 1)}),
+               std::invalid_argument);
+  EXPECT_EQ(index.Snapshot().frame_count, 512u);
+  EXPECT_EQ(index.Snapshot().map_sequence, sequence);
+  EXPECT_EQ(index.GetPoseSnapshot(), poses);
 }
 
 TEST(GaussianMapIndexTest, RepairsRotateAcrossBlocksUnderRepeatedPoseUpdates) {
@@ -458,19 +450,19 @@ TEST(GaussianMapIndexTest, RepairsRotateAcrossBlocksUnderRepeatedPoseUpdates) {
   Populate(index, 2);
   index.RecordConfirmed(index.MakeTarget(0, 1), GaussianOperation::kView, 1,
                         {1}, 1);
-  Observe(index, Poses(3), {Group(0, 0, 2, true), Group(1, 2, 1)});
-  Observe(index, Poses(4), {Group(1, 2, 2)});
+  test::ObserveIndex(index, Poses(3), {Group(0, 0, 2, true), Group(1, 2, 1)});
+  test::ObserveIndex(index, Poses(4), {Group(1, 2, 2)});
   index.RecordConfirmed(index.MakeTarget(1, 2), GaussianOperation::kView, 2,
                         {3}, 1);
   auto latest = Poses(4, 1);
   latest.poses[1].map_from_body.translation.y() = 1;
   latest.poses[3].map_from_body.translation.y() = 1;
-  Observe(index, latest);
+  test::ObserveIndex(index, latest);
   ASSERT_EQ(index.NextRepair(), 0u);
   index.MarkRepairAttempt(0);
   latest.version = 2;
   latest.base_version = 1;
-  Observe(index, latest);
+  test::ObserveIndex(index, latest);
   EXPECT_EQ(index.NextRepair(), 1u);
   index.MarkRepairAttempt(1);
   EXPECT_EQ(index.NextRepair(), 0u);

@@ -177,46 +177,6 @@ GaussianMapIndex::GaussianMapIndex(std::string session_id)
     throw std::invalid_argument("Invalid Gaussian session");
 }
 
-void GaussianMapIndex::Observe(const OnlineSubmapUpdate& update) {
-  if (!update.poses || update.poses->frame_count > kMaxFrames ||
-      update.revisions.size() > 2)
-    throw std::invalid_argument("Gaussian observation exceeds metadata limits");
-  const auto& next = *update.poses;
-  ValidatePoseSnapshot(next);
-  if (next.version < poses_.version || next.frame_count < poses_.frame_count ||
-      next.optimized_frame_count < poses_.optimized_frame_count)
-    throw std::invalid_argument("Gaussian pose frontier moved backwards");
-  if (next.version == poses_.version) {
-    if (next.optimized_frame_count != poses_.optimized_frame_count)
-      throw std::invalid_argument(
-          "Gaussian optimized frontier changed within a version");
-    for (std::size_t i = 0; i < poses_.poses.size(); ++i)
-      if (!pose_math::Equal(poses_.poses[i].parent_from_body(),
-                            next.poses[i].parent_from_body()))
-        throw std::invalid_argument("Gaussian pose changed within a version");
-  }
-  auto entries = entries_;
-  bool found = false;
-  for (const auto& group : update.revisions) {
-    ValidateGroup(group, next.frame_count);
-    ApplyRevision(&entries, group);
-    if (update.keyframe &&
-        group.primary.keyframe_ids.back() == update.keyframe->id)
-      found = true;
-  }
-  if (update.keyframe &&
-      (!found || update.keyframe->id + 1 != next.frame_count))
-    throw std::invalid_argument(
-        "Gaussian observation is not the committed primary tail");
-  for (auto& entry : entries) ReclassifyEntry(entry, next);
-  // Keep room for subsequent native appends at this version.
-  poses_.poses.reserve(kMaxFrames);
-  Advance(&sequence_);
-  poses_ = next;
-  entries_.swap(entries);
-  pose_snapshot_ = update.poses;
-}
-
 void GaussianMapIndex::ObserveDelta(const OnlineSubmapDelta& update) {
   if (update.poses) {
     if (!(update.poses->frontier() == update.frontier) || update.keyframe ||
@@ -225,7 +185,19 @@ void GaussianMapIndex::ObserveDelta(const OnlineSubmapDelta& update) {
         update.frontier.base_version != poses_.version ||
         update.frontier.frame_count != poses_.frame_count)
       throw std::invalid_argument("Invalid Gaussian pose commit");
-    Observe({{}, {}, update.poses, {}});
+    const auto& next = *update.poses;
+    ValidatePoseSnapshot(next);
+    if (next.optimized_frame_count < poses_.optimized_frame_count) {
+      throw std::invalid_argument("Gaussian pose frontier moved backwards");
+    }
+    auto entries = entries_;
+    for (auto& entry : entries) ReclassifyEntry(entry, next);
+    // Keep room for subsequent appends at this version.
+    poses_.poses.reserve(kMaxFrames);
+    Advance(&sequence_);
+    poses_ = next;
+    entries_.swap(entries);
+    pose_snapshot_ = update.poses;
     return;
   }
 

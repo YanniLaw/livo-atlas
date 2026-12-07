@@ -53,16 +53,6 @@ void CheckHeader(const PoseFrontier& poses) {
     throw std::invalid_argument("Invalid live geometry map source header");
 }
 
-bool SamePose(const KeyframePose& a, const KeyframePose& b) {
-  return a.id == b.id &&
-         (a.parent_from_body().rotation.array() ==
-          b.parent_from_body().rotation.array())
-             .all() &&
-         (a.parent_from_body().translation.array() ==
-          b.parent_from_body().translation.array())
-             .all();
-}
-
 double Seconds(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
       .count();
@@ -138,14 +128,6 @@ bool GeometryMapWorker::ApplyRevisions(
   return true;
 }
 
-void GeometryMapWorker::Observe(const OnlineSubmapUpdate& update) noexcept {
-  const auto frontier =
-      update.poses ? std::optional<PoseFrontier>(update.poses->frontier())
-                   : std::nullopt;
-  ObserveFrontier(update.revisions, update.keyframe.get(), frontier,
-                  update.poses, /*full_observation=*/true);
-}
-
 void GeometryMapWorker::ObserveDelta(const OnlineSubmapDelta& update) noexcept {
   ObserveFrontier(update.revisions, update.keyframe.get(), update.frontier,
                   update.poses);
@@ -153,16 +135,13 @@ void GeometryMapWorker::ObserveDelta(const OnlineSubmapDelta& update) noexcept {
 
 void GeometryMapWorker::ObserveFrontier(
     const std::vector<OnlineSubmap>& revisions, const Keyframe* keyframe,
-    std::optional<PoseFrontier> frontier,
-    const std::shared_ptr<const PoseSnapshot>& snapshot,
-    bool full_observation) noexcept {
+    const PoseFrontier& poses,
+    const std::shared_ptr<const PoseSnapshot>& snapshot) noexcept {
   if (!options_.enabled || finished_ || terminal_pending_) return;
   const auto start = Clock::now();
   try {
     std::lock_guard<std::mutex> lock(mutex_);
     if (failed_) return;
-    if (!frontier) throw std::invalid_argument("Missing geometry map poses");
-    const auto& poses = *frontier;
     CheckHeader(poses);
     if (snapshot && (snapshot->poses.size() != poses.frame_count ||
                      !(snapshot->frontier() == poses))) {
@@ -177,13 +156,6 @@ void GeometryMapWorker::ObserveFrontier(
       throw std::invalid_argument("Geometry map source moved backwards");
     const bool frame_limit =
         poses.frame_count > static_cast<std::uint64_t>(options_.max_keyframes);
-    if (!limited_ && !frame_limit && latest_full_poses_ && snapshot &&
-        poses.version == latest_full_poses_->version &&
-        !std::equal(latest_full_poses_->poses.begin(),
-                    latest_full_poses_->poses.end(), snapshot->poses.begin(),
-                    SamePose))
-      throw std::invalid_argument("Geometry map pose version changed in place");
-
     bool membership_changed = false;
     if (!limited_ && !frame_limit) {
       membership_changed =
@@ -251,9 +223,6 @@ void GeometryMapWorker::ObserveFrontier(
                          ? "Geometry map exceeds configured max_keyframes"
                          : "Geometry map exceeds configured message budget";
       submaps_.clear();
-      latest_full_poses_.reset();
-    } else if (full_observation) {
-      latest_full_poses_ = snapshot;
     }
     if (pending_update_) ++stats_.coalesced;
     pending_update_ =
@@ -267,7 +236,6 @@ void GeometryMapWorker::ObserveFrontier(
   } catch (...) {
     observe_error_ = std::current_exception();
     terminal_pending_ = true;
-    latest_full_poses_.reset();
     submaps_.clear();
     if (pending_update_) pending_update_->poses.reset();
   }
@@ -282,7 +250,6 @@ void GeometryMapWorker::SchedulePendingBuild(bool force) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (failed_) {
       pending_update_.reset();
-      latest_full_poses_.reset();
       submaps_.clear();
       return;
     }
@@ -333,7 +300,6 @@ void GeometryMapWorker::SchedulePendingBuild(bool force) {
         pending_update_->poses.reset();
         keyframe_view.reset();
         terminal_pending_ = true;
-        latest_full_poses_.reset();
         submaps_.clear();
       }
     }
@@ -459,13 +425,7 @@ void GeometryMapWorker::Finish() {
   if (finished_) return;
   if (options_.enabled) {
     if (!GetStats().failed && !terminal_pending_) {
-      if (latest_full_poses_) {
-        OnlineSubmapUpdate final;
-        final.poses = system_.GetPoseSnapshot();
-        Observe(final);
-      } else {
-        ObserveFrontier({}, nullptr, system_.GetPoseFrontier(), {});
-      }
+      ObserveFrontier({}, nullptr, system_.GetPoseFrontier(), {});
     }
     for (;;) {
       SchedulePendingBuild(true);

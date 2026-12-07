@@ -82,7 +82,6 @@ class OnlineGaussianMapper {
   OnlineGaussianMapper(const OnlineGaussianMapper&) = delete;
   OnlineGaussianMapper& operator=(const OnlineGaussianMapper&) = delete;
 
-  void Observe(const OnlineSubmapUpdate& update) noexcept;
   void ObserveDelta(const OnlineSubmapDelta& update) noexcept;
   void Poll() noexcept;
   void Finish() noexcept;
@@ -203,8 +202,6 @@ class OnlineGaussianMapper {
   };
 
   void Run() noexcept;
-  void ObserveUpdate(const OnlineSubmapUpdate* full,
-                     const OnlineSubmapDelta* delta) noexcept;
   void DispatchSubmaps();
   void HandleSubmapReply(Reply reply);
   Reply RunSubmapCommand(int fd, const Command& command);

@@ -18,7 +18,6 @@ class GaussianMapIndex {
  public:
   explicit GaussianMapIndex(std::string session_id);
 
-  void Observe(const OnlineSubmapUpdate& update);
   void ObserveDelta(const OnlineSubmapDelta& update);
   PoseFrontier frontier() const { return poses_.frontier(); }
   std::shared_ptr<const PoseSnapshot> GetPoseSnapshot() const;

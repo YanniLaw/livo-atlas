@@ -32,10 +32,7 @@ class GeometryMapWorkerTest : public testing::Test {
 
   void TearDown() override {
     Release();
-    if (system_) {
-      system_->SetOnlineSubmapCallback({});
-      system_->SetOnlineSubmapDeltaCallback({});
-    }
+    if (system_) system_->SetOnlineSubmapDeltaCallback({});
     output_.reset();
     if (system_) EXPECT_NO_THROW(system_->Finish());
     system_.reset();
@@ -43,8 +40,7 @@ class GeometryMapWorkerTest : public testing::Test {
   }
 
   void Start(int max_frames = 20, int max_bytes = 8388608,
-             GeometryMapWorker::SnapshotCallback on_snapshot = {},
-             bool incremental = false) {
+             GeometryMapWorker::SnapshotCallback on_snapshot = {}) {
     GeometryMapWorkerOptions output_options;
     output_options.enabled = true;
     output_options.max_frequency_hz = 2;
@@ -62,13 +58,8 @@ class GeometryMapWorkerTest : public testing::Test {
     }
     output_ = std::make_unique<GeometryMapWorker>(
         *system_, output_options, options_.geometry, on_snapshot);
-    if (incremental) {
-      system_->SetOnlineSubmapDeltaCallback(
-          [this](const auto& update) { output_->ObserveDelta(update); });
-    } else {
-      system_->SetOnlineSubmapCallback(
-          [this](const auto& update) { output_->Observe(update); });
-    }
+    system_->SetOnlineSubmapDeltaCallback(
+        [this](const auto& update) { output_->ObserveDelta(update); });
   }
 
   void FeedTo(std::uint64_t count) {
@@ -130,7 +121,7 @@ class GeometryMapWorkerTest : public testing::Test {
 };
 
 TEST_F(GeometryMapWorkerTest, DeltasCoalesceAndCaptureTheCommittedVersion) {
-  Start(20, 8388608, {}, /*incremental=*/true);
+  Start();
   FeedTo(2);
   Optimize();
   FeedTo(3);
@@ -150,7 +141,7 @@ TEST_F(GeometryMapWorkerTest, DeltasCoalesceAndCaptureTheCommittedVersion) {
 }
 
 TEST_F(GeometryMapWorkerTest, RejectsADeltaWithoutMatchingCommittedPoses) {
-  Start(20, 8388608, {}, /*incremental=*/true);
+  Start();
   FeedTo(1);
   OnlineSubmapDelta delta;
   delta.frontier = {1,
@@ -248,7 +239,7 @@ TEST_F(GeometryMapWorkerTest, ByteLimitClearsWithoutReading) {
 }
 
 TEST_F(GeometryMapWorkerTest, FinalSealAdvancesResourceLimitedRevision) {
-  Start(1, 8388608, {}, /*incremental=*/true);
+  Start(1);
   FeedTo(3);
   ASSERT_TRUE(WaitForSize(1));
   const auto before = Snapshot(0);
@@ -279,13 +270,13 @@ TEST_F(GeometryMapWorkerTest, InvalidMembershipIsReportedWithoutThrowing) {
   Start();
   FeedTo(1);
   ASSERT_TRUE(WaitForSize(1));
-  OnlineSubmapUpdate bad;
-  bad.poses = system_->GetPoseSnapshot();
+  OnlineSubmapDelta bad;
+  bad.frontier = system_->GetPoseFrontier();
   OnlineSubmap group;
   group.primary.id = 2;
   group.primary.keyframe_ids = {0};
   bad.revisions.push_back(group);
-  EXPECT_NO_THROW(output_->Observe(bad));
+  EXPECT_NO_THROW(output_->ObserveDelta(bad));
   ASSERT_TRUE(WaitForSize(2));
   EXPECT_EQ(Snapshot(1).status, GeometryMapStatus::kError);
   EXPECT_TRUE(Snapshot(1).sources.empty());
@@ -299,11 +290,12 @@ TEST_F(GeometryMapWorkerTest, RejectsReadViewBehindThePoseFrontier) {
   poses->poses = {{0, {}}};
   OnlineSubmap group;
   group.primary.keyframe_ids = {0};
-  OnlineSubmapUpdate update;
+  OnlineSubmapDelta update;
+  update.frontier = poses->frontier();
   update.poses = poses;
   update.revisions.push_back(group);
   std::weak_ptr<const PoseSnapshot> borrowed = poses;
-  output_->Observe(update);
+  output_->ObserveDelta(update);
   update.poses.reset();
   poses.reset();
   ASSERT_TRUE(WaitForSize(2));
@@ -318,9 +310,10 @@ TEST_F(GeometryMapWorkerTest, OversizedInputIsNotRetained) {
   poses->frame_count = 2;
   poses->poses = {{0, {}}, {1, {}}};
   std::weak_ptr<const PoseSnapshot> borrowed = poses;
-  OnlineSubmapUpdate update;
+  OnlineSubmapDelta update;
+  update.frontier = poses->frontier();
   update.poses = poses;
-  output_->Observe(update);
+  output_->ObserveDelta(update);
   update.poses.reset();
   poses.reset();
   EXPECT_TRUE(borrowed.expired());
@@ -332,7 +325,7 @@ TEST_F(GeometryMapWorkerTest, DestructorDoesNotReadExpiredSystem) {
   Start();
   FeedTo(1);
   output_->SchedulePendingBuild();
-  system_->SetOnlineSubmapCallback({});
+  system_->SetOnlineSubmapDeltaCallback({});
   system_->Finish();
   system_.reset();
   EXPECT_NO_THROW(output_.reset());
@@ -376,15 +369,16 @@ TEST_F(GeometryMapWorkerTest, RejectsAttachingAfterFirstFrame) {
                std::invalid_argument);
 }
 
-TEST_F(GeometryMapWorkerTest, SameVersionOldPoseCannotChange) {
+TEST_F(GeometryMapWorkerTest, SnapshotMustMatchTheNotifiedFrontier) {
   Start();
   FeedTo(1);
   ASSERT_TRUE(WaitForSize(1));
   auto changed = std::make_shared<PoseSnapshot>(*system_->GetPoseSnapshot());
-  changed->poses[0].map_from_body.translation.x() += 1;
-  OnlineSubmapUpdate notification;
+  --changed->frame_count;
+  OnlineSubmapDelta notification;
+  notification.frontier = system_->GetPoseFrontier();
   notification.poses = changed;
-  EXPECT_NO_THROW(output_->Observe(notification));
+  EXPECT_NO_THROW(output_->ObserveDelta(notification));
   ASSERT_TRUE(WaitForSize(2));
   EXPECT_EQ(Snapshot(1).status, GeometryMapStatus::kError);
 }

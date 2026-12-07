@@ -275,7 +275,7 @@ Gaussian socket 和输出目录。[在线回环参数](online-loop-backend.md#�
 
 ## 同步器与前端边界
 
-`SensorSynchronizer` 持有 LiDAR 启动时间锚、待交付 VIO 阶段和跨图像保留的点云。等待时，待处理图像继续计入输入队列预算。一次同步交付一份 `SynchronizedUpdate`，`Frontend` 处理后通过 `estimate_time()` 提供实际推进到的时间。C++ 调用方可继续使用 `SynchronizedMeasurements` 入口。
+`SensorSynchronizer` 持有 LiDAR 启动时间锚、待交付 VIO 阶段和跨图像保留的点云。等待时，待处理图像继续计入输入队列预算。一次同步交付一份 `SynchronizedUpdate`，`Frontend` 处理后通过 `estimate_time()` 提供实际推进到的时间。
 
 [时序规则、实施计划与验证](superpowers/plans/2026-12-05-synchronizer-frontend-boundary.md)
 

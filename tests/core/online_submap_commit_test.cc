@@ -49,41 +49,33 @@ class OnlineSubmapCommitTest : public testing::Test {
 };
 
 TEST_F(OnlineSubmapCommitTest, LegacyTailFailurePreservesCommittedData) {
-  for (const bool incremental : {false, true}) {
-    SCOPED_TRACE(incremental);
-    auto config = options_;
-    config.exporter.directory /= incremental ? "delta" : "full";
-    config.submaps.max_keyframes = 2;
-    const auto directory = config.exporter.directory / "keyframes";
-    LivoSystem system(config);
-    int notifications = 0;
-    if (incremental) {
-      system.SetOnlineSubmapDeltaCallback(
-          [&](const auto&) { ++notifications; });
-    } else {
-      system.SetOnlineSubmapCallback([&](const auto&) { ++notifications; });
-    }
-    PoseGraphTestPeer::Append(system, ApproximateFrame(0));
-    PoseUpdate update;
-    update.optimized_frame_count = 1;
-    update.poses.push_back({0, {}});
-    system.ApplyPoseUpdate(update);
-    const auto pose_file = directory / "online_submaps/poses/1.yml";
-    const auto bytes = ReadBytes(pose_file);
+  auto config = options_;
+  config.submaps.max_keyframes = 2;
+  const auto directory = config.exporter.directory / "keyframes";
+  LivoSystem system(config);
+  int notifications = 0;
+  system.SetOnlineSubmapDeltaCallback(
+      [&](const auto&) { ++notifications; });
+  PoseGraphTestPeer::Append(system, ApproximateFrame(0));
+  PoseUpdate update;
+  update.optimized_frame_count = 1;
+  update.poses.push_back({0, {}});
+  system.ApplyPoseUpdate(update);
+  const auto pose_file = directory / "online_submaps/poses/1.yml";
+  const auto bytes = ReadBytes(pose_file);
 
-    EXPECT_THROW(PoseGraphTestPeer::Append(system, ApproximateFrame(1)),
-                 std::invalid_argument);
-    EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 1u);
-    EXPECT_EQ(notifications, 2);
-    EXPECT_THROW(system.Finish(), std::invalid_argument);
-    EXPECT_EQ(ReadBytes(pose_file), bytes);
-    const KeyframeStore frames(directory);
-    EXPECT_DOUBLE_EQ(frames.ReadRawBodyPose(1).rotation(0, 0), 1.000045);
-    const OnlineSubmapStore reader(directory / "online_submaps", frames);
-    EXPECT_EQ(reader.indexed_frame_count(), 2u);
-    EXPECT_EQ(reader.ReadPoseSnapshot(1).frame_count, 1u);
-    EXPECT_THROW(reader.MaterializePoseSnapshot(1, 2), std::invalid_argument);
-  }
+  EXPECT_THROW(PoseGraphTestPeer::Append(system, ApproximateFrame(1)),
+               std::invalid_argument);
+  EXPECT_EQ(system.GetKeyframeReadView().frame_count(), 1u);
+  EXPECT_EQ(notifications, 2);
+  EXPECT_THROW(system.Finish(), std::invalid_argument);
+  EXPECT_EQ(ReadBytes(pose_file), bytes);
+  const KeyframeStore frames(directory);
+  EXPECT_DOUBLE_EQ(frames.ReadRawBodyPose(1).rotation(0, 0), 1.000045);
+  const OnlineSubmapStore reader(directory / "online_submaps", frames);
+  EXPECT_EQ(reader.indexed_frame_count(), 2u);
+  EXPECT_EQ(reader.ReadPoseSnapshot(1).frame_count, 1u);
+  EXPECT_THROW(reader.MaterializePoseSnapshot(1, 2), std::invalid_argument);
 }
 
 TEST_F(OnlineSubmapCommitTest, DeltasCarryPosesOnlyAtPoseCommits) {
@@ -91,11 +83,11 @@ TEST_F(OnlineSubmapCommitTest, DeltasCarryPosesOnlyAtPoseCommits) {
   options_.submaps.max_keyframes = 4;
   LivoSystem system(options_);
   std::vector<OnlineSubmapDelta> deltas;
-  std::vector<OnlineSubmapUpdate> full;
-  system.SetOnlineSubmapDeltaCallback(
-      [&](const auto& update) { deltas.push_back(update); });
-  system.SetOnlineSubmapCallback(
-      [&](const auto& update) { full.push_back(update); });
+  std::vector<std::shared_ptr<const PoseSnapshot>> snapshots;
+  system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
+    deltas.push_back(update);
+    snapshots.push_back(system.GetPoseSnapshot());
+  });
   for (std::uint64_t id = 0; id < 2; ++id) {
     PoseGraphTestPeer::Append(system, ApproximateFrame(id));
   }
@@ -107,23 +99,22 @@ TEST_F(OnlineSubmapCommitTest, DeltasCarryPosesOnlyAtPoseCommits) {
   system.Finish();
 
   ASSERT_EQ(deltas.size(), 4u);
-  ASSERT_EQ(full.size(), deltas.size());
+  ASSERT_EQ(snapshots.size(), deltas.size());
   for (std::size_t i = 0; i < deltas.size(); ++i) {
     SCOPED_TRACE(i);
     const auto& delta = deltas[i];
-    ASSERT_TRUE(full[i].poses);
-    EXPECT_EQ(delta.frontier.version, full[i].poses->version);
+    ASSERT_TRUE(snapshots[i]);
+    EXPECT_EQ(delta.frontier.version, snapshots[i]->version);
     EXPECT_EQ(delta.frontier.frame_count, i == 0 ? 1u : 2u);
-    EXPECT_EQ(delta.frontier.frame_count, full[i].poses->frame_count);
-    EXPECT_EQ(delta.keyframe, full[i].keyframe);
-    EXPECT_EQ(delta.revisions.size(), full[i].revisions.size());
+    EXPECT_EQ(delta.frontier.frame_count, snapshots[i]->frame_count);
+    EXPECT_EQ(delta.revisions.size(), i < 3 ? 1u : 0u);
     if (i < 3) {
       EXPECT_FALSE(delta.poses);
       EXPECT_TRUE(delta.pose_changes.empty());
     }
     if (delta.keyframe) {
       ASSERT_TRUE(delta.appended_pose);
-      const auto& pose = full[i].poses->poses.back().parent_from_body();
+      const auto& pose = snapshots[i]->poses.back().parent_from_body();
       EXPECT_TRUE(delta.appended_pose->rotation.isApprox(pose.rotation));
       EXPECT_TRUE(
           delta.appended_pose->translation.isApprox(pose.translation));
@@ -136,7 +127,7 @@ TEST_F(OnlineSubmapCommitTest, DeltasCarryPosesOnlyAtPoseCommits) {
   EXPECT_FALSE(deltas[2].keyframe);
   ASSERT_EQ(deltas[2].revisions.size(), 1u);
   EXPECT_EQ(deltas[2].revisions[0].state, OnlineSubmapState::kSealed);
-  EXPECT_EQ(deltas.back().poses, full.back().poses);
+  EXPECT_EQ(deltas.back().poses, snapshots.back());
   EXPECT_EQ(deltas.back().frontier.version, 1u);
   ASSERT_EQ(deltas.back().pose_changes.size(), 1u);
 }
@@ -145,7 +136,7 @@ TEST_F(OnlineSubmapCommitTest, ProjectedTailContinuesAndReloads) {
   options_.submaps.max_keyframes = 2;
   LivoSystem system(options_);
   int delivered = 0;
-  system.SetOnlineSubmapCallback([&](const auto& update) {
+  system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
     if (update.keyframe) ++delivered;
   });
   PoseGraphTestPeer::Append(system, ApproximateFrame(0));
@@ -192,9 +183,9 @@ TEST_F(OnlineSubmapCommitTest, PoseCommitReportsChangesAcrossSubmaps) {
     const auto directory = options.exporter.directory / "keyframes";
     const auto submaps = directory / "online_submaps";
     LivoSystem system(options);
-    OnlineSubmapUpdate notification;
+    OnlineSubmapDelta notification;
     int notification_count = 0;
-    system.SetOnlineSubmapCallback([&](const OnlineSubmapUpdate& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const OnlineSubmapDelta& update) {
       ++notification_count;
       if (!update.pose_changes.empty()) notification = update;
     });

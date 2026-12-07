@@ -131,9 +131,9 @@ int RunInstalledAdmissionConsumer() {
       GeometryMapWorker geometry(
           system, geometry_options, options.geometry,
           [&](const auto& item) { maps.push_back(item); });
-      system.SetOnlineSubmapCallback([&](const auto& update) {
-        trajectory.Observe(update);
-        geometry.Observe(update);
+      system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
+        trajectory.ObserveDelta(update);
+        geometry.ObserveDelta(update);
       });
       system.Finish();
       if (!system.GetLoopStats())

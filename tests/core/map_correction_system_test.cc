@@ -133,8 +133,8 @@ TEST_F(CommittedMapCorrectionTest, ProjectedAnchorMatchesMaterializedTail) {
 }
 
 TEST_F(CommittedMapCorrectionTest, ReadsAfterPublishedNotificationFailure) {
-  system_->SetOnlineSubmapCallback([](const OnlineSubmapUpdate& update) {
-    if (update.poses->version > 0)
+  system_->SetOnlineSubmapDeltaCallback([](const OnlineSubmapDelta& update) {
+    if (update.frontier.version > 0)
       throw std::runtime_error("notification failed");
   });
   for (std::uint64_t id = 0; id < 3; ++id) Append(id);
@@ -198,7 +198,7 @@ TEST(MapCorrectionSystemTest, OrdinaryResultCallbackReadsCommittedFrontier) {
     LivoSystem system(options);
     std::uint64_t committed = 0, version = 0;
     int callbacks = 0;
-    system.SetOnlineSubmapCallback([&](const OnlineSubmapUpdate& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const OnlineSubmapDelta& update) {
       if (update.keyframe) ++committed;
     });
     const auto collect = [&](const auto&, const auto&, double) {

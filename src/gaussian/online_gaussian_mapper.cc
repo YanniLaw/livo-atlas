@@ -173,17 +173,8 @@ bool OnlineGaussianMapper::IsCurrent(std::uint64_t generation,
          pose_version == map_index_.frontier().version;
 }
 
-void OnlineGaussianMapper::Observe(const OnlineSubmapUpdate& update) noexcept {
-  ObserveUpdate(&update, nullptr);
-}
-
 void OnlineGaussianMapper::ObserveDelta(
     const OnlineSubmapDelta& update) noexcept {
-  ObserveUpdate(nullptr, &update);
-}
-
-void OnlineGaussianMapper::ObserveUpdate(
-    const OnlineSubmapUpdate* full, const OnlineSubmapDelta* delta) noexcept {
   if (!options_.enabled || finished_ || failed_) return;
   if (failure_origin_ == FailureOrigin::kWorker) {
     Fail(worker_error_);
@@ -195,11 +186,9 @@ void OnlineGaussianMapper::ObserveUpdate(
   }
   const auto start = Clock::now();
   try {
-    if (full && !full->poses)
-      throw std::invalid_argument("Missing Gaussian pose snapshot");
-    const auto& keyframe = full ? full->keyframe : delta->keyframe;
-    const auto& poses = full ? full->poses : delta->poses;
-    const auto next = full ? poses->frontier() : delta->frontier;
+    const auto& keyframe = update.keyframe;
+    const auto& poses = update.poses;
+    const auto& next = update.frontier;
     if (next.frame_count > kMaxFrames) {
       ++stats_.resource_limited;
       Invalidate();
@@ -207,10 +196,7 @@ void OnlineGaussianMapper::ObserveUpdate(
       return;
     }
     const bool changed_pose = next.version != map_index_.frontier().version;
-    if (full)
-      map_index_.Observe(*full);
-    else
-      map_index_.ObserveDelta(*delta);
+    map_index_.ObserveDelta(update);
     const auto* entry = map_index_.LastEntry();
     const bool changed_group =
         entry && (!submap_ || entry->group.primary.id != submap_->primary.id);

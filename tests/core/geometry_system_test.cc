@@ -40,7 +40,7 @@ TEST(GeometrySystemTest, OnlineGeometryFollowsCommittedObservations) {
   {
     LivoSystem system(options);
     int notifications = 0;
-    system.SetOnlineSubmapCallback([&](const auto& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
       if (update.keyframe) ++notifications;
     });
     for (int i = 0; i < 4; ++i) FeedGeometry(system, i);
@@ -62,7 +62,7 @@ TEST(GeometrySystemTest, GeometryFailureStopsCommittedWriter) {
   {
     LivoSystem system(options);
     int notifications = 0;
-    system.SetOnlineSubmapCallback([&](const auto&) { ++notifications; });
+    system.SetOnlineSubmapDeltaCallback([&](const auto&) { ++notifications; });
     bool failed = false;
     for (int i = 0; i < 4 && !failed; ++i) {
       try {
@@ -78,7 +78,7 @@ TEST(GeometrySystemTest, GeometryFailureStopsCommittedWriter) {
     EXPECT_THROW(system.ProcessAvailable({}), std::exception);
     EXPECT_THROW(system.GetGeometrySubmap(0), std::exception);
     EXPECT_THROW(system.ApplyPoseUpdate(update), std::exception);
-    EXPECT_THROW(system.SetOnlineSubmapCallback([](const auto&) {}),
+    EXPECT_THROW(system.SetOnlineSubmapDeltaCallback([](const auto&) {}),
                  std::exception);
     EXPECT_NO_THROW(system.GetPoseSnapshot());
     EXPECT_THROW(system.Finish(), std::exception);

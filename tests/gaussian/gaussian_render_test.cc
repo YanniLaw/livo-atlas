@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "gaussian/render_metadata_test_helpers.h"
+#include "gaussian/submap_delta_fixtures.h"
 #include "livo_atlas/gaussian/gaussian_map_index.h"
 
 namespace livo_atlas {
@@ -46,14 +47,6 @@ OnlineSubmap Group(int id, int count, bool sealed = false) {
   return result;
 }
 
-void Observe(GaussianMapIndex& index, const PoseSnapshot& poses,
-             std::vector<OnlineSubmap> groups = {}) {
-  OnlineSubmapUpdate update;
-  update.poses = std::make_shared<const PoseSnapshot>(poses);
-  update.revisions = std::move(groups);
-  index.Observe(update);
-}
-
 GaussianAssetReference Asset(const GaussianContentId& content,
                              std::uint64_t id) {
   GaussianAssetReference result;
@@ -74,9 +67,9 @@ class GaussianRenderTest : public testing::Test {
       std::vector<OnlineSubmap> revisions;
       if (count % 2 && id) revisions.push_back(Group(id - 1, 2, true));
       revisions.push_back(Group(id, count % 2 ? 1 : 2));
-      Observe(index_, Poses(count), revisions);
+      test::ObserveIndex(index_, Poses(count), revisions);
     }
-    Observe(index_, poses_, {Group(2, 2, true)});
+    test::ObserveIndex(index_, poses_, {Group(2, 2, true)});
     for (int id = 0; id < 3; ++id) {
       index_.RecordConfirmed(index_.MakeTarget(id, id + 1),
                              GaussianOperation::kView, id + 1,
@@ -164,7 +157,7 @@ TEST_F(GaussianRenderTest,
                          {5}, 1);
   auto changed = Poses(6, 1);
   changed.poses[4].map_from_body.translation.z() = 1;
-  Observe(index_, changed);
+  test::ObserveIndex(index_, changed);
   const auto map = index_.Snapshot();
   ASSERT_EQ(map.entries[2].availability, GaussianAvailability::kNeedsRebuild);
   EXPECT_FALSE(SelectGaussianRender(map, changed, 5, nullptr));
@@ -199,7 +192,7 @@ TEST_F(GaussianRenderTest, VolatileResidentUsesTheExactCpuConfirmation) {
 
 TEST_F(GaussianRenderTest, OldCaptureKeepsCurrentBindingsAndProjectedTail) {
   poses_ = Poses(6, 1);
-  Observe(index_, poses_);
+  test::ObserveIndex(index_, poses_);
   map_ = index_.Snapshot();
   const auto result = Select();
   EXPECT_EQ(result.pose_version, 1u);
@@ -271,9 +264,9 @@ class SpatialGaussianRenderTest : public testing::Test {
       std::vector<OnlineSubmap> groups;
       if (count % 2 && id) groups.push_back(Group(id - 1, 2, true));
       groups.push_back(Group(id, count % 2 ? 1 : 2));
-      Observe(index_, Poses(count), groups);
+      test::ObserveIndex(index_, Poses(count), groups);
     }
-    Observe(index_, poses_, {Group(3, 2, true)});
+    test::ObserveIndex(index_, poses_, {Group(3, 2, true)});
     for (std::uint64_t id = 0; id < 4; ++id) {
       const std::vector<std::uint64_t> frames{2 * id, 2 * id + 1};
       auto metadata =

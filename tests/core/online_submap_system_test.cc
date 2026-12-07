@@ -65,28 +65,28 @@ TEST(OnlineSubmapSystemTest, AllModesPreserveFrontendAndRawAssets) {
 }
 TEST(OnlineSubmapSystemTest, OwnedObservationIsPublishedAfterCommit) {
   auto options = Options();
-  OnlineSubmapUpdate saved;
+  OnlineSubmapDelta saved;
   {
     LivoSystem system(options);
-    system.SetOnlineSubmapCallback([&](const OnlineSubmapUpdate& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const OnlineSubmapDelta& update) {
       if (!update.keyframe) return;
       KeyframeStore frames(options.exporter.directory / "keyframes");
       OnlineSubmapStore store(
           options.exporter.directory / "keyframes/online_submaps", frames);
-      EXPECT_EQ(store.indexed_frame_count(), update.poses->frame_count);
+      EXPECT_EQ(store.indexed_frame_count(), update.frontier.frame_count);
       EXPECT_EQ(frames.Read(update.keyframe->id).cloud->size(),
                 update.keyframe->cloud->size());
       saved = update;
     });
     Populate(system);
-    const auto count = saved.poses->frame_count;
+    const auto count = saved.frontier.frame_count;
     Feed(system, 4);
     EXPECT_GT(system.GetPoseSnapshot()->frame_count, count);
-    system.SetOnlineSubmapCallback({});
+    system.SetOnlineSubmapDeltaCallback({});
     const auto cloud = saved.keyframe->cloud;
     Feed(system, 5);
     EXPECT_EQ(saved.keyframe->cloud, cloud);
-    EXPECT_THROW(system.SetOnlineSubmapCallback([](const auto&) {}),
+    EXPECT_THROW(system.SetOnlineSubmapDeltaCallback([](const auto&) {}),
                  std::logic_error);
     system.Finish();
     system.Finish();
@@ -122,7 +122,7 @@ TEST(OnlineSubmapSystemTest, RawSaveFailureBlocksOnlineMutations) {
   {
     LivoSystem system(options);
     int notifications = 0;
-    system.SetOnlineSubmapCallback([&](const auto&) { ++notifications; });
+    system.SetOnlineSubmapDeltaCallback([&](const auto&) { ++notifications; });
     Populate(system);
     const auto before = system.GetPoseSnapshot();
     const auto count = notifications;
@@ -148,9 +148,9 @@ TEST(OnlineSubmapSystemTest, RawSaveFailureBlocksOnlineMutations) {
     EXPECT_EQ(notifications, count);
     EXPECT_FALSE(fs::exists(options.exporter.directory /
                             "keyframes/online_submaps/poses/1.yml"));
-    EXPECT_NO_THROW(system.SetOnlineSubmapCallback({}));
+    EXPECT_NO_THROW(system.SetOnlineSubmapDeltaCallback({}));
     try {
-      system.SetOnlineSubmapCallback([](const auto&) {});
+      system.SetOnlineSubmapDeltaCallback([](const auto&) {});
       ADD_FAILURE() << "Nonempty registration must preserve terminal state";
     } catch (const std::exception& error) {
       EXPECT_EQ(error.what(), failure);
@@ -179,7 +179,7 @@ TEST(OnlineSubmapSystemTest, CallbackExceptionRemainsVisible) {
   auto options = Options();
   {
     LivoSystem system(options);
-    system.SetOnlineSubmapCallback(
+    system.SetOnlineSubmapDeltaCallback(
         [](const auto&) { throw std::runtime_error("consumer failed"); });
     EXPECT_THROW(Populate(system), std::runtime_error);
     EXPECT_THROW(system.ProcessAvailable({}), std::runtime_error);
@@ -192,7 +192,7 @@ TEST(OnlineSubmapSystemTest, FailedRevisionPublishesNoPartialEvent) {
   {
     LivoSystem system(options);
     int events = 0;
-    system.SetOnlineSubmapCallback([&](const auto&) { ++events; });
+    system.SetOnlineSubmapDeltaCallback([&](const auto&) { ++events; });
     Populate(system);
     const int committed_events = events;
     const auto last = system.GetPoseSnapshot();
@@ -253,7 +253,7 @@ TEST(OnlineSubmapSystemTest, OwnedVisualImageSurvivesSourceMutation) {
   std::uint64_t hash = 0;
   {
     LivoSystem system(options);
-    system.SetOnlineSubmapCallback([&](const OnlineSubmapUpdate& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const OnlineSubmapDelta& update) {
       if (update.keyframe && !held) {
         held = update.keyframe;
         hash = test_data::ImageHash(held->image);
@@ -281,9 +281,9 @@ TEST(OnlineSubmapSystemTest, NotificationsInvalidateStaleConsumerResults) {
   auto options = Options();
   {
     LivoSystem system(options);
-    OnlineSubmapUpdate latest;
+    OnlineSubmapDelta latest;
     std::vector<OnlineSubmap> groups;
-    system.SetOnlineSubmapCallback([&](const auto& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
       latest = update;
       for (const auto& revision : update.revisions) {
         if (revision.primary.id == groups.size())
@@ -302,14 +302,14 @@ TEST(OnlineSubmapSystemTest, NotificationsInvalidateStaleConsumerResults) {
     ASSERT_EQ(groups.back().state, OnlineSubmapState::kActive);
     const auto group_id = groups.back().primary.id;
     const auto old_revision = groups[group_id].membership_revision;
-    const auto old_version = latest.poses->version;
+    const auto old_version = latest.frontier.version;
     const auto skipped = system.GetPoseSnapshot();
     const auto existing = groups[0];
     std::uint64_t representation_revision = 0;
     const auto commit = [&](std::uint64_t id, std::uint64_t membership,
                             std::uint64_t pose_version) {
       if (id >= groups.size() || groups[id].membership_revision != membership ||
-          latest.poses->version != pose_version)
+          latest.frontier.version != pose_version)
         return false;
       ++representation_revision;
       return true;
@@ -317,7 +317,7 @@ TEST(OnlineSubmapSystemTest, NotificationsInvalidateStaleConsumerResults) {
     auto update = Update(*system.GetPoseSnapshot());
     update.poses[1].map_from_body.translation.y() += 2;
     system.ApplyPoseUpdate(update);
-    ASSERT_EQ(latest.poses->version, 1u);
+    ASSERT_EQ(latest.frontier.version, 1u);
     ASSERT_FALSE(latest.pose_changes.empty());
     EXPECT_EQ(latest.pose_changes[0].changed_keyframe_ids,
               (std::vector<std::uint64_t>{1}));
@@ -329,7 +329,7 @@ TEST(OnlineSubmapSystemTest, NotificationsInvalidateStaleConsumerResults) {
     EXPECT_TRUE(commit(group_id, groups[group_id].membership_revision, 1));
     EXPECT_EQ(representation_revision, 1u);
     system.ApplyPoseUpdate(Update(*system.GetPoseSnapshot()));
-    ASSERT_EQ(latest.poses->version, 2u);
+    ASSERT_EQ(latest.frontier.version, 2u);
     EXPECT_FALSE(commit(group_id, groups[group_id].membership_revision, 1));
     EXPECT_EQ(representation_revision, 1u);
     KeyframeStore frames(options.exporter.directory / "keyframes");

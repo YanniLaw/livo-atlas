@@ -253,7 +253,7 @@ TEST_F(PoseGraphIntegrationTest, PoseDeliveryTimingFollowsOwnerCallbacks) {
     config.loop_closure->max_loops = 1;
     LivoSystem system(config);
     bool delivered = false;
-    system.SetOnlineSubmapCallback([&](const auto& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
       if (!update.pose_changes.empty()) {
         delivered = true;
         // The owner has applied the pose, but has not acknowledged it yet.
@@ -302,7 +302,7 @@ TEST_F(PoseGraphIntegrationTest,
   PoseDeliveryLog log;
   config.loop_closure = loop_test::NearbyOptions();
   LivoSystem system(config);
-  system.SetOnlineSubmapCallback([&](const auto& update) {
+  system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
     if (!update.pose_changes.empty())
       throw std::runtime_error("Failed pose delivery");
   });
@@ -404,11 +404,12 @@ TEST_F(PoseGraphIntegrationTest, FrontendContinuesWhileArchiveWriterIsBusy) {
     return LoopClosure(options).Run(task);
   });
   const auto owner = std::this_thread::get_id();
-  system_->SetOnlineSubmapCallback([this, owner](const auto& update) {
+  system_->SetOnlineSubmapDeltaCallback([this, owner](const auto& update) {
     EXPECT_EQ(std::this_thread::get_id(), owner);
     EXPECT_EQ(system_->GetKeyframeReadView().frame_count(),
-              update.poses->frame_count);
-    EXPECT_EQ(system_->GetMapCorrection().pose_version, update.poses->version);
+              update.frontier.frame_count);
+    EXPECT_EQ(system_->GetMapCorrection().pose_version,
+              update.frontier.version);
   });
   Append(0, 4);
   ASSERT_TRUE(gate->Wait());
@@ -521,12 +522,12 @@ TEST_F(PoseGraphIntegrationTest, CrossedBudgetDoesNotCommit) {
 TEST_F(PoseGraphIntegrationTest, FinishDeliversEachCommittedPoseOnce) {
   Start();
   int notifications = 0;
-  system_->SetOnlineSubmapCallback([&](const auto& update) {
+  system_->SetOnlineSubmapDeltaCallback([&](const auto& update) {
     if (!update.pose_changes.empty()) {
       ++notifications;
       EXPECT_TRUE(fs::is_regular_file(
           Dataset() / "loop_closure/prepared" /
-          (std::to_string(update.poses->version) + ".yml")));
+          (std::to_string(update.frontier.version) + ".yml")));
     }
   });
   Append(0, 4);
@@ -550,7 +551,7 @@ TEST_F(PoseGraphIntegrationTest, SystemCommitsAfterObserverUnsubscribes) {
   ASSERT_TRUE(system.GetLoopStats());
   EXPECT_THROW(system.ApplyPoseUpdate({}), std::logic_error);
   int keyframes = 0;
-  system.SetOnlineSubmapCallback([&](const auto& update) {
+  system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
     if (update.keyframe) ++keyframes;
   });
   for (std::uint64_t id = 0; id < 4; ++id) {
@@ -558,7 +559,7 @@ TEST_F(PoseGraphIntegrationTest, SystemCommitsAfterObserverUnsubscribes) {
   }
   EXPECT_EQ(keyframes, 4);
   EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
-  system.SetOnlineSubmapCallback({});
+  system.SetOnlineSubmapDeltaCallback({});
   system.Finish();
   system.Finish();
   EXPECT_TRUE(system.IsFinished());
@@ -588,7 +589,7 @@ TEST_F(PoseGraphIntegrationTest, PostPublicationFailureIsCommittedAndTerminal) {
     LivoSystem system(local_options);
     const auto dataset = local_options.exporter.directory / "keyframes";
     std::uint64_t completed_at_publication = 0;
-    system.SetOnlineSubmapCallback([&](const auto& update) {
+    system.SetOnlineSubmapDeltaCallback([&](const auto& update) {
       if (!update.pose_changes.empty()) {
         if (variant == 0)
           throw std::runtime_error("notification after publication");

@@ -100,9 +100,9 @@ class GaussianFinalizationTest : public testing::Test {
     peer_ = std::make_unique<test::SubmapPeer>(options_.socket_path);
     mapper_ =
         std::make_unique<OnlineGaussianMapper>(*system_, Camera(), options_);
-    system_->SetOnlineSubmapCallback([&](const auto& update) {
+    system_->SetOnlineSubmapDeltaCallback([&](const auto& update) {
       if (deliver_)
-        mapper_->Observe(update);
+        mapper_->ObserveDelta(update);
       else
         delayed_.push_back(update);
     });
@@ -271,7 +271,7 @@ class GaussianFinalizationTest : public testing::Test {
   std::unique_ptr<test::SubmapPeer> peer_;
   std::unique_ptr<OnlineGaussianMapper> mapper_;
   bool deliver_ = true;
-  std::vector<OnlineSubmapUpdate> delayed_;
+  std::vector<OnlineSubmapDelta> delayed_;
   std::atomic<bool> cancel_{false};
   std::vector<std::thread> releases_;
 };
@@ -312,9 +312,6 @@ TEST_F(GaussianFinalizationTest, FinalPoseIncludesBackendTail) {
 }
 
 TEST_F(GaussianFinalizationTest, IncrementalObservationsPreserveFinalization) {
-  system_->SetOnlineSubmapCallback({});
-  system_->SetOnlineSubmapDeltaCallback(
-      [&](const auto& update) { mapper_->ObserveDelta(update); });
   Populate(2);
   const auto original = mapper_->GetMapSnapshot()->entries.front().content;
   ASSERT_TRUE(original);
@@ -400,7 +397,7 @@ TEST_F(GaussianFinalizationTest, WorkerFailurePublishesConfirmedHistory) {
   ExpectFailedStatus(*confirmed, Text(ready["state_sequence"]), reason);
   // The worker writes terminal status before the owner next consumes a reply.
   // A concurrent source error must preserve the already reported failure.
-  mapper_->Observe(OnlineSubmapUpdate{});
+  mapper_->ObserveDelta(OnlineSubmapDelta{});
   ASSERT_TRUE(Wait([&] { return mapper_->GetStats().failed == 1; }));
   EXPECT_EQ(mapper_->GetStats().error, reason);
   EXPECT_EQ(Bytes(map_path), map_bytes);
@@ -573,7 +570,7 @@ TEST_F(GaussianFinalizationTest, FrozenTargetMismatchCannotSucceed) {
   EXPECT_FALSE(invalid.target_valid);
   EXPECT_EQ(mapper_->GetStats().failed, 0u);
   EXPECT_FALSE(fs::exists(options_.output_directory / "finalization.json"));
-  for (const auto& update : delayed_) mapper_->Observe(update);
+  for (const auto& update : delayed_) mapper_->ObserveDelta(update);
   ExpectSuccess(mapper_->Finalize(2s), 0);
 }
 

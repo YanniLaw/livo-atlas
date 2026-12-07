@@ -32,10 +32,7 @@ class KeyframeTrajectoryWorkerTest : public testing::Test {
 
   void TearDown() override {
     Release();
-    if (system_) {
-      system_->SetOnlineSubmapCallback({});
-      system_->SetOnlineSubmapDeltaCallback({});
-    }
+    if (system_) system_->SetOnlineSubmapDeltaCallback({});
     output_.reset();
     if (system_) EXPECT_NO_THROW(system_->Finish());
     system_.reset();
@@ -43,8 +40,7 @@ class KeyframeTrajectoryWorkerTest : public testing::Test {
   }
 
   void Start(int limit = 20,
-             KeyframeTrajectoryWorker::SnapshotCallback on_snapshot = {},
-             bool incremental = false) {
+             KeyframeTrajectoryWorker::SnapshotCallback on_snapshot = {}) {
     KeyframeTrajectoryWorkerOptions options;
     options.enabled = true;
     options.max_frequency_hz = 10;
@@ -62,13 +58,8 @@ class KeyframeTrajectoryWorkerTest : public testing::Test {
     }
     output_ = std::make_unique<KeyframeTrajectoryWorker>(*system_, options,
                                                          on_snapshot);
-    if (incremental) {
-      system_->SetOnlineSubmapDeltaCallback(
-          [this](const auto& update) { output_->ObserveDelta(update); });
-    } else {
-      system_->SetOnlineSubmapCallback(
-          [this](const auto& update) { output_->Observe(update); });
-    }
+    system_->SetOnlineSubmapDeltaCallback(
+        [this](const auto& update) { output_->ObserveDelta(update); });
   }
 
   void FeedTo(std::uint64_t count) {
@@ -132,7 +123,7 @@ class KeyframeTrajectoryWorkerTest : public testing::Test {
 
 TEST_F(KeyframeTrajectoryWorkerTest,
        CapturesTheLatestIncrementalFrontierOnDispatch) {
-  Start(20, {}, /*incremental=*/true);
+  Start();
   FeedTo(1);
   Optimize();
   FeedTo(3);
@@ -153,7 +144,7 @@ TEST_F(KeyframeTrajectoryWorkerTest,
 
 TEST_F(KeyframeTrajectoryWorkerTest,
        RejectsAnIncrementalFrontierWithoutMatchingPoses) {
-  Start(20, {}, /*incremental=*/true);
+  Start();
   FeedTo(1);
   OnlineSubmapDelta update;
   update.frontier = {1,
@@ -298,9 +289,10 @@ TEST_F(KeyframeTrajectoryWorkerTest,
   poses->poses.resize(20001);
   for (std::size_t i = 0; i < poses->poses.size(); ++i) poses->poses[i].id = i;
   std::weak_ptr<const PoseSnapshot> borrowed = poses;
-  OnlineSubmapUpdate update;
+  OnlineSubmapDelta update;
+  update.frontier = poses->frontier();
   update.poses = std::move(poses);
-  output_->Observe(update);
+  output_->ObserveDelta(update);
   update.poses.reset();
   EXPECT_TRUE(borrowed.expired());
   // No such disk prefix exists: the resource result must not query it.
@@ -330,7 +322,7 @@ TEST_F(KeyframeTrajectoryWorkerTest, DestructorDoesNotReadTheExpiredSystem) {
   Start();
   FeedTo(1);
   output_->SchedulePendingBuild();
-  system_->SetOnlineSubmapCallback({});
+  system_->SetOnlineSubmapDeltaCallback({});
   system_->Finish();
   system_.reset();
   EXPECT_NO_THROW(output_.reset());
@@ -355,7 +347,7 @@ TEST_F(KeyframeTrajectoryWorkerTest, RestartHasANewProducerAndAResetRevision) {
   Start();
   ASSERT_TRUE(WaitForSize(1));
   const auto first = Snapshot(0);
-  system_->SetOnlineSubmapCallback({});
+  system_->SetOnlineSubmapDeltaCallback({});
   output_.reset();
   Start();
   ASSERT_TRUE(Pump([&] { return output_->GetStats().delivered == 1; }));
@@ -369,9 +361,10 @@ TEST_F(KeyframeTrajectoryWorkerTest,
   ASSERT_TRUE(WaitForSize(1));
   auto bad = std::make_shared<PoseSnapshot>();
   bad->tail_policy = static_cast<PoseTailPolicy>(42);
-  OnlineSubmapUpdate notification;
+  OnlineSubmapDelta notification;
+  notification.frontier = bad->frontier();
   notification.poses = bad;
-  EXPECT_NO_THROW(output_->Observe(notification));
+  EXPECT_NO_THROW(output_->ObserveDelta(notification));
   ASSERT_TRUE(WaitForSize(2));
   EXPECT_EQ(Snapshot(1).status, TrajectoryStatus::kError);
   EXPECT_TRUE(Snapshot(1).keyframes.empty());
@@ -384,9 +377,10 @@ TEST_F(KeyframeTrajectoryWorkerTest, ReadFrontierMismatchDeliversAnErrorState) {
   auto bad = std::make_shared<PoseSnapshot>();
   bad->frame_count = 1;
   bad->poses = {{0, {}}};
-  OnlineSubmapUpdate notification;
+  OnlineSubmapDelta notification;
+  notification.frontier = bad->frontier();
   notification.poses = bad;
-  output_->Observe(notification);
+  output_->ObserveDelta(notification);
   ASSERT_TRUE(WaitForSize(2));
   EXPECT_EQ(Snapshot(1).status, TrajectoryStatus::kError);
   EXPECT_EQ(Snapshot(1).frame_count, 1);
