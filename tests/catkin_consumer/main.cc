@@ -1,10 +1,17 @@
+#include <string_view>
+
 #include "livo_atlas/camera/camera_config.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/common/timing.h"
+#include "map_view_scenario.h"
 #include "scenario.h"
 
-int main(int, char** argv) {
+int main(int argc, char** argv) {
   livo_atlas::InitializeLogging(argv[0]);
+  if (argc > 1 && std::string_view(argv[1]) == "--read-map") {
+    if (argc != 4) return 2;
+    return livo_atlas::test_data::ReadMapScenario(argv[2], argv[3]);
+  }
   livo_atlas::CameraConfig camera{
       "Pinhole", 32, 24, 1, 10, 10, 16, 12, {}};
   if (!livo_atlas::ValidateCameraConfig(camera).empty()) return 1;

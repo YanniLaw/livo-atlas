@@ -56,6 +56,29 @@ ROS1 在节点所在命名空间读取斜杠形式的参数名，如 `submaps/ge
 `KeyframeStore::ReadBodyCloud(id, max_points)` 不打开或验证图像；它验证点数及 PCD 文件，
 并在 PCL 分配前限制单点布局不超过 64 字节。普通 `KeyframeStore::Read` 仍验证完整图像资产。
 
+### 封口地图与在线视图
+
+`OpenMap()` 读取带有在线子地图索引的已封口关键帧目录，选择最新完整提交的位姿和成员。
+打开时只读元数据。`MapReader` 在访问某块时才读取该块的主关键帧点云。
+链接 `livo_atlas::core` 即可调用相同接口。
+
+```cpp
+#include "livo_atlas/core/livo_system.h"
+#include "livo_atlas/core/map_view.h"
+
+// 归档写入已结束，可以从独立进程打开。
+const auto view = livo_atlas::OpenMap("/output/keyframes");
+livo_atlas::MapReader reader(view, {});
+const auto submap = reader.ReadSubmap(view->submaps.front().primary.id);
+```
+
+示例假设视图已有子地图。在线读取启用 `submaps.geometry.enabled` 后，在系统所有者线程的当前处理调用
+返回后执行 `const auto view = system.CaptureMapView();`。可把捕获结果交给另一线程，
+由该线程创建并串行使用自己的 `MapReader`。在视图使用期间保留源目录及其中已提交的文件。
+后续关键帧追加和回环交付不会改动已有视图。未知块、点云读取和重建预算错误由当前读取者处理。
+`OpenMap()` 报告封口和归档校验错误。`CaptureMapView()` 重新抛出系统已记录的错误，
+包括尚未交付给处理线程的输入和后端终止错误。
+
 ## 坐标与来源
 
 每个子地图的局部坐标系固定为其第一个主关键帧的 body 系。输出中的 `parent_frame` 为

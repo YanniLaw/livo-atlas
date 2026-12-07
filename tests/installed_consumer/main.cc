@@ -1,8 +1,10 @@
 #include <exception>
 #include <string>
+#include <string_view>
 
 #include "export_scenario.h"
 #include "geometry_scenario.h"
+#include "map_view_scenario.h"
 #include "online_submap_scenario.h"
 #include "scenario.h"
 #include "system_scenario.h"
@@ -12,6 +14,10 @@
 
 int main(int argc, char** argv) {
   livo_atlas::InitializeLogging(argv[0]);
+  if (argc > 1 && std::string_view(argv[1]) == "--read-map") {
+    if (argc != 4) return 2;
+    return livo_atlas::test_data::ReadMapScenario(argv[2], argv[3]);
+  }
   if (argc != 1) {
     if (argc != 3 || (std::string(argv[1]) != "--online-fixtures" &&
                       std::string(argv[1]) != "--geometry-fixtures"))
