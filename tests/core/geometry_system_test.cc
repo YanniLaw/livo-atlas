@@ -60,6 +60,53 @@ TEST(GeometrySystemTest, OnlineGeometryFollowsCommittedObservations) {
   std::filesystem::remove_all(options.exporter.directory);
 }
 
+TEST(GeometrySystemTest, DeviceRestartStartsNewArchive) {
+  auto options = GeometryOptionsForSystem();
+  const auto root = options.exporter.directory;
+  options.exporter.directory = root / "before-restart";
+  {
+    LivoSystem system(options);
+    ASSERT_TRUE(system.Enqueue(test::Scan(100)));
+    ASSERT_EQ(system.ProcessSensors({}).sync_status, SyncStatus::kReady);
+    ASSERT_TRUE(system.Enqueue(test::Scan(100.25)));
+    ASSERT_TRUE(system.Enqueue(test::Scan(90)));
+    system.DrainSensors();
+    system.Finish();
+    EXPECT_EQ(system.GetSlamStatus().lidar_rollback_rejections, 1u);
+  }
+  const auto before = OpenMap(options.exporter.directory / "keyframes");
+
+  options.exporter.directory = root / "after-restart";
+  {
+    LivoSystem system(options);
+    ASSERT_TRUE(system.Enqueue(test::Scan(90)));
+    ASSERT_TRUE(system.Enqueue(test::Scan(90.25)));
+    system.DrainSensors();
+    system.Finish();
+    EXPECT_EQ(system.GetSlamStatus().lidar_rollback_rejections, 0u);
+  }
+  const auto after = OpenMap(options.exporter.directory / "keyframes");
+
+  EXPECT_NE(before->keyframes.directory(), after->keyframes.directory());
+  for (const auto& view : {before, after}) {
+    ASSERT_EQ(view->keyframes.frame_count(), 2u);
+    EXPECT_EQ(view->poses->version, 0u);
+    EXPECT_EQ(view->poses->frame_count, 2u);
+    ASSERT_EQ(view->poses->poses.size(), 2u);
+    EXPECT_EQ(view->poses->poses.front().id, 0u);
+    EXPECT_EQ(view->poses->poses.back().id, 1u);
+    MapReader reader(view, options.geometry);
+    const auto submap = reader.ReadSubmap(0);
+    ASSERT_TRUE(submap.data);
+    EXPECT_GT(submap.data->input_point_count, 0u);
+  }
+  EXPECT_DOUBLE_EQ(before->keyframes.ReadTimestamp(0), 100.125);
+  EXPECT_DOUBLE_EQ(before->keyframes.ReadTimestamp(1), 100.375);
+  EXPECT_DOUBLE_EQ(after->keyframes.ReadTimestamp(0), 90.125);
+  EXPECT_DOUBLE_EQ(after->keyframes.ReadTimestamp(1), 90.375);
+  std::filesystem::remove_all(root);
+}
+
 TEST(GeometrySystemTest, MapQueryFailureLeavesSystemUsable) {
   auto options = GeometryOptionsForSystem();
   {

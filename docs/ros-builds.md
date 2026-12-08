@@ -45,14 +45,33 @@ LiDAR 关闭或相机启用时 IMU 关闭，节点会在创建输出文件前报
 
 `sensor_buffer` 设置核心同步队列。默认允许 64 扫 LiDAR、4096 条 IMU、32 帧图像，
 每个队列的校正时戳跨度最多 3 秒。IMU 传播队列采用相同的 IMU 数目和跨度上限。
-首个有效 LiDAR 到达时交接有界的启动缓存。运行中输入超限会记录队列名、占用和时戳并以失败退出，
-已提交关键帧与位姿仍可读取。 [backend.yaml](../config/backend.yaml)
+首个有效且时间非负的 LiDAR 到达时交接有界的启动缓存。队首输入达到容量限制时，
+系统先尝试接纳已入队且能推进同步的传感器数据。启用 `common.ros_driver_bug_fix` 时，
+只有图像可以先行，LiDAR 和 IMU 保持原入队顺序以维持 IMU 整秒校正的锚点。
+实际输入超限会记录队列名、占用和时戳并以失败退出。已提交关键帧与位姿仍可读取。
+[backend.yaml](../config/backend.yaml)
 
 `imu.acc_cov` 和 `imu.gyr_cov` 控制加速度计和陀螺仪的测量噪声。
 `imu.b_acc_cov` 和 `imu.b_gyr_cov` 分别控制两者的零偏过程噪声，默认均为 0.0001，取值必须有限且非负。
 每个 IMU 积分步长为 Δt 时，对应零偏的三个轴各自增加 `q × Δt²` 的过程噪声，q 直接取配置值。
 `imu.ba_bg_est_en=false` 时，传播会关闭姿态、速度与零偏的耦合，零偏协方差仍按上述规则增长。
 旧配置中显式填写的零偏噪声现在会生效，复现此前结果时两项均使用 0.0001。
+
+## LiDAR 时间回拨与设备重启
+
+会话拒绝比最近一次接纳时间更早的有效 LiDAR 扫描，并在两端 `/slam_status` 的
+`lidar_rollback_rejections` 中累计次数。处理线程继续处理已有扫描、IMU 和配对图像。
+启动后的计数从 0 开始。
+
+```bash
+rostopic echo /slam_status
+ros2 topic echo /slam_status
+```
+
+确认传感器设备重启后，按 Ctrl+C 结束当前节点，等待输入排空和地图封口。再用新的
+`output.directory` 启动节点，由新会话建立时间锚点。独立 SDK 对应调用
+`DrainSensors()`、`Finish()`，再用新目录创建一个 `LivoSystem`。旧档案仍可通过
+`OpenMap()` 打开。[回放及读回验证](regression-tools.md#slam-同步子地图与预算回归)
 
 ## 处理耗时和路径发布
 

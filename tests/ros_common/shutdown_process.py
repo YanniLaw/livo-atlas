@@ -263,6 +263,7 @@ def main():
                 assert values['sync_wait'] == 'lidar' and values['loop_state'] == 'disabled'
                 assert values['pose_version'] == values['frame_count'] == values['pending_keyframes'] == '0'
                 assert float(values['oldest_backend_wait_ms']) == 0
+                assert values['lidar_rollback_rejections'] == '0'
                 began = time.monotonic()
                 process.send_signal(getattr(signal, args.signal))
                 returncode = process.wait(timeout=8)
