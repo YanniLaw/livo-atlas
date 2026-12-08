@@ -736,7 +736,7 @@ TEST_F(SensorDispatcherTest, MissingImuLeavesLidarOverflowTerminal) {
   EXPECT_THROW(system.RethrowFailure(), std::overflow_error);
 }
 
-TEST_F(SensorDispatcherTest, WaitingContinuesAfterTransferringBlockedHead) {
+TEST_F(SensorDispatcherTest, AdmitsImuWhenPropagationCanBeTrimmed) {
   options_.frontend.imu.enabled = true;
   options_.propagate_imu = true;
   options_.sensor_buffer.max_imu_samples = 3;
@@ -754,12 +754,57 @@ TEST_F(SensorDispatcherTest, WaitingContinuesAfterTransferringBlockedHead) {
 
   ASSERT_TRUE(system.AddLidar(test::Scan(101.25)));
   ASSERT_TRUE(system.Enqueue(Imu{101.375, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-  const auto waiting = system.ProcessSensors({});
-  EXPECT_EQ(waiting.sync_status, SyncStatus::kWaiting);
-  EXPECT_TRUE(waiting.needs_sensor_step);
-  EXPECT_FALSE(system.HasPendingInput());
-
   EXPECT_EQ(system.ProcessSensors({}).sync_status, SyncStatus::kReady);
+  EXPECT_FALSE(system.HasPendingInput());
+  EXPECT_EQ(system.GetSensorBufferCounts().propagation_imu, 2u);
+}
+
+TEST_F(SensorDispatcherTest, CoveringImuReclaimsPropagationSpace) {
+  options_.frontend.imu.enabled = true;
+  options_.propagate_imu = true;
+  options_.sensor_buffer.max_lidar_scans = 1;
+  options_.sensor_buffer.max_imu_samples = 3;
+  options_.sensor_buffer.max_span_s = 0.5;
+  for (const bool drain : {false, true}) {
+    SCOPED_TRACE(drain);
+    LivoSystem system(options_);
+    for (const double timestamp : {100.0, 101.0}) {
+      ASSERT_TRUE(system.Enqueue(test::Scan(timestamp)));
+      if (timestamp == 101.0) {
+        ASSERT_TRUE(system.Enqueue(
+            Imu{100.75, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+      }
+      for (const double offset : {0.0625, 0.125}) {
+        ASSERT_TRUE(system.Enqueue(
+            Imu{timestamp + offset, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+      }
+      ASSERT_EQ(system.ProcessSensors({}).sync_status, SyncStatus::kReady);
+    }
+    ASSERT_EQ(system.GetSensorBufferCounts().propagation_imu, 3u);
+
+    ASSERT_TRUE(system.AddLidar(test::Scan(101.25)));
+    ASSERT_TRUE(system.Enqueue(test::Scan(101.5)));
+    ASSERT_TRUE(
+        system.Enqueue(Imu{101.375, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+
+    std::vector<double> estimates;
+    const auto collect = [&](const auto& result, const auto&, double) {
+      estimates.push_back(result.timestamp);
+    };
+    if (drain) {
+      ASSERT_NO_THROW(system.DrainSensors(collect));
+    } else {
+      SensorStep progress{SyncStatus::kWaiting, true};
+      for (int i = 0; i < 4 && progress.needs_sensor_step; ++i) {
+        ASSERT_NO_THROW(progress = system.ProcessSensors(collect));
+      }
+      EXPECT_FALSE(progress.needs_sensor_step);
+    }
+    EXPECT_EQ(estimates, std::vector<double>{101.375});
+    EXPECT_EQ(system.GetSensorBufferCounts().propagation_imu, 2u);
+    EXPECT_EQ(system.GetSensorBufferCounts().lidar, 1u);
+    EXPECT_FALSE(system.GetSlamStatus().failed);
+  }
 }
 
 TEST_F(SensorDispatcherTest, DroppedImageKeepsProcessingRunnable) {

@@ -71,22 +71,28 @@ std::size_t TrimStartupSpan(std::deque<Sample>* buffer, double max_span_s) {
   return dropped;
 }
 
-void DiscardCoveredImu(double estimate_time, std::deque<Imu>* buffer) {
-  while (!buffer->empty() && buffer->front().timestamp < estimate_time) {
-    buffer->pop_front();
-  }
+std::deque<Imu>::const_iterator FirstUncoveredImu(const std::deque<Imu>& buffer,
+                                                  double estimate_time) {
+  return std::find_if_not(buffer.begin(), buffer.end(),
+                          [estimate_time](const Imu& imu) {
+                            return imu.timestamp < estimate_time;
+                          });
 }
 
-template <typename Sample>
-double BufferSpan(const std::deque<Sample>& buffer, double timestamp,
+void DiscardCoveredImu(double estimate_time, std::deque<Imu>* buffer) {
+  buffer->erase(buffer->begin(), FirstUncoveredImu(*buffer, estimate_time));
+}
+
+template <typename Iterator>
+double BufferSpan(Iterator first, Iterator last, double timestamp,
                   bool ordered = true) {
-  double earliest = buffer.front().timestamp;
-  double latest = buffer.back().timestamp;
+  double earliest = first->timestamp;
+  double latest = (last - 1)->timestamp;
   // Startup IMU samples can be out of order before clock correction. The
   // active queue still accepts the legacy ordering across nonpositive times.
   if (!ordered || earliest <= 0) {
-    const auto limits = std::minmax_element(
-        buffer.begin(), buffer.end(), [](const auto& lhs, const auto& rhs) {
+    const auto limits =
+        std::minmax_element(first, last, [](const auto& lhs, const auto& rhs) {
           return lhs.timestamp < rhs.timestamp;
         });
     earliest = limits.first->timestamp;
@@ -95,12 +101,18 @@ double BufferSpan(const std::deque<Sample>& buffer, double timestamp,
   return std::max(latest, timestamp) - std::min(earliest, timestamp);
 }
 
+template <typename Iterator>
+bool ExceedsBufferLimit(Iterator first, Iterator last, int max_count,
+                        double timestamp, double max_span) {
+  return first != last && (last - first >= max_count ||
+                           !(BufferSpan(first, last, timestamp) <= max_span));
+}
+
 template <typename Sample>
 bool ExceedsBufferLimit(const std::deque<Sample>& buffer, int max_count,
                         double timestamp, double max_span) {
-  return !buffer.empty() &&
-         (buffer.size() >= static_cast<std::size_t>(max_count) ||
-          !(BufferSpan(buffer, timestamp) <= max_span));
+  return ExceedsBufferLimit(buffer.begin(), buffer.end(), max_count, timestamp,
+                            max_span);
 }
 
 void LogLioTiming(const LioTiming& timing) {
@@ -252,6 +264,7 @@ bool LivoSystem::DispatchAfterSyncWait(
           DispatchStatus::kDispatched) {
     return true;
   }
+  // Admission reports a true overflow or rejects an invalid head sample.
   return dispatcher_.DispatchOne() == DispatchStatus::kDispatched;
 }
 
@@ -351,7 +364,7 @@ void LivoSystem::CheckBufferLimit(const char* name,
   const double max_span = options_.sensor_buffer.max_span_s;
   if (!ExceedsBufferLimit(buffer, max_count, timestamp, max_span)) return;
   const double oldest = buffer.front().timestamp;
-  const double span = BufferSpan(buffer, timestamp);
+  const double span = BufferSpan(buffer.begin(), buffer.end(), timestamp);
   std::ostringstream message;
   message << std::setprecision(std::numeric_limits<double>::max_digits10)
           << "sensor_buffer overflow in " << name << " queue"
@@ -367,8 +380,9 @@ void LivoSystem::RecordBufferPeak(const std::deque<Sample>& buffer,
                                  BufferPeak* peak, bool ordered) {
   if (!options_.stage_timing || buffer.empty()) return;
   peak->count = std::max(peak->count, buffer.size());
-  peak->span_s = std::max(
-      peak->span_s, BufferSpan(buffer, buffer.back().timestamp, ordered));
+  peak->span_s =
+      std::max(peak->span_s, BufferSpan(buffer.begin(), buffer.end(),
+                                        buffer.back().timestamp, ordered));
 }
 
 void LivoSystem::ReportBufferPeaks() const {
@@ -603,12 +617,24 @@ bool LivoSystem::WouldExceedInputLimit(const Imu& imu) const {
     return false;
   }
   const auto& limits = options_.sensor_buffer;
-  return ExceedsBufferLimit(buffers_.imu, limits.max_imu_samples,
-                            corrected.timestamp, limits.max_span_s) ||
-         (options_.propagate_imu && !frontend_.imu_needs_initialization() &&
-          (!has_estimate_ || corrected.timestamp >= latest_estimate_time_) &&
-          ExceedsBufferLimit(propagation_buffer_, limits.max_imu_samples,
-                             corrected.timestamp, limits.max_span_s));
+  if (ExceedsBufferLimit(buffers_.imu, limits.max_imu_samples,
+                         corrected.timestamp, limits.max_span_s)) {
+    return true;
+  }
+  if (!options_.propagate_imu || frontend_.imu_needs_initialization() ||
+      (has_estimate_ && corrected.timestamp < latest_estimate_time_)) {
+    return false;
+  }
+  const auto& propagation = propagation_buffer_;
+  if (!ExceedsBufferLimit(propagation, limits.max_imu_samples,
+                          corrected.timestamp, limits.max_span_s)) {
+    return false;
+  }
+  return !has_estimate_ ||
+         ExceedsBufferLimit(
+             FirstUncoveredImu(propagation, latest_estimate_time_),
+             propagation.end(), limits.max_imu_samples, corrected.timestamp,
+             limits.max_span_s);
 }
 
 bool LivoSystem::WouldExceedInputLimit(const TimedImage& image) const {

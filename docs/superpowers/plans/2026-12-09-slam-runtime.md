@@ -84,8 +84,11 @@
   也调用同一函数。成功消费和交付时保留缓冲采样，数目受每批和每次处理约束。
 - [ ] 在独立 SDK 和 Noetic 执行 `sensor_dispatcher_test`、`input_seal_test`、
   `synchronizer_test`、`livo_system_test`、`processing_test`。核对
-  `WaitingContinuesAfterTransferringBlockedHead` 和 `PreservesDriverFixAnchorOrderAndImageFifo` 通过。
+  `AdmitsImuWhenPropagationCanBeTrimmed` 和 `PreservesDriverFixAnchorOrderAndImageFifo` 通过。
   提交 `fix: admit needed sensor input when the queue head is blocked`。
+- [ ] 处理复核发现的传播队列边界。在满 LiDAR 队首后提供可推进同步的 IMU，同时使现有
+  传播队列含有已覆盖的样本。用 `CoveringImuReclaimsPropagationSpace` 复现在线误报，
+  修复后验证在线与排空均交付该估计，传播队列保留与估计时间相等的样本。
 
 ## 任务 3　有效 LiDAR 的时间回拨
 
