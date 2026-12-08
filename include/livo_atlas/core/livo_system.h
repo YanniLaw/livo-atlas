@@ -22,6 +22,7 @@
 #include "livo_atlas/mapping/geometry_submap.h"
 #include "livo_atlas/mapping/keyframe_selector.h"
 #include "livo_atlas/mapping/map_correction.h"
+#include "livo_atlas/mapping/online_submap.h"
 #include "livo_atlas/mapping/pose_snapshot.h"
 #include "livo_atlas/mapping/submap.h"
 #include "livo_atlas/sensor/lidar_preprocessor.h"
@@ -85,7 +86,7 @@ class LivoSystem {
   // Read the committed metadata without materializing the pose history.
   PoseFrontier GetPoseFrontier() const;
   std::shared_ptr<const PoseSnapshot> GetPoseSnapshot() const;
-  // Capture on the owner thread after processing returns.
+  // Capture committed online submaps on the owner thread.
   std::shared_ptr<const MapView> CaptureMapView() const;
   // Constant-size derived view; safe for read-only diagnostics after a
   // committed publication failure, without materializing the full trajectory.
@@ -93,6 +94,7 @@ class LivoSystem {
   KeyframeReadView GetKeyframeReadView() const;
   std::optional<LoopSessionStats> GetLoopStats() const;
   void ApplyPoseUpdate(const PoseUpdate& update);
+  // A read may build geometry on this thread. Read errors are local to it.
   GeometrySubmap GetGeometrySubmap(std::uint64_t id);
   GeometryCacheStats GetGeometryStats() const;
   explicit LivoSystem(SystemOptions options);
@@ -181,7 +183,6 @@ class LivoSystem {
   void CheckOnlineMapping() const;
   void CheckCallbackRegistration();
   void ApplyArchiveCommit(pose_graph::ArchiveCommit commit);
-  void UpdateGeometry(const OnlineSubmapDelta& update);
   void WaitForKeyframes();
   std::exception_ptr WaitForControl(const pose_graph::ControlReceipt& receipt);
   void Propagate(const Imu& measurement);
@@ -197,11 +198,12 @@ class LivoSystem {
   std::exception_ptr session_error_;
   std::optional<KeyframeReadView> committed_keyframes_;
   PoseFrontier committed_frontier_;
+  std::vector<OnlineSubmap> committed_submaps_;
   std::shared_ptr<const PoseSnapshot> frozen_poses_;
   std::vector<KeyframePose> appended_poses_;
   std::optional<MapCorrection> map_correction_{MapCorrection{}};
   std::unique_ptr<GeometryMapper> geometry_;
-  std::uint64_t submap_count_ = 0;
+  bool geometry_dirty_ = false;
   OnlineSubmapDeltaCallback submap_delta_callback_;
   std::unique_ptr<pose_graph::PoseGraph> pose_graph_;
   LivoExporter writer_;

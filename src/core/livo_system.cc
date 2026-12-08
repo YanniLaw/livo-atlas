@@ -1,14 +1,12 @@
 #include "livo_atlas/core/livo_system.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <deque>
 #include <exception>
 #include <iomanip>
 #include <limits>
-#include <locale>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -841,53 +839,32 @@ void LivoSystem::ApplyArchiveCommit(pose_graph::ArchiveCommit commit) {
     committed_frontier_ = update.frontier;
     map_correction_ = commit.correction;
     for (const auto& revision : update.revisions) {
-      submap_count_ = std::max(submap_count_, revision.primary.id + 1);
+      const auto id = revision.primary.id;
+      if (id == committed_submaps_.size()) {
+        committed_submaps_.push_back(revision);
+      } else {
+        committed_submaps_[id] = revision;
+      }
     }
+    geometry_dirty_ = true;
   }
   committed_keyframes_ = std::move(commit.keyframes);
-  if (commit.submaps) {
-    auto& update = *commit.submaps;
-    if (geometry_) UpdateGeometry(update);
-    if (submap_delta_callback_) submap_delta_callback_(update);
+  if (commit.submaps && submap_delta_callback_) {
+    submap_delta_callback_(*commit.submaps);
   }
   pose_graph_->AcknowledgeCommit();
-}
-
-void LivoSystem::UpdateGeometry(const OnlineSubmapDelta& update) {
-  const auto start = std::chrono::steady_clock::now();
-  if (update.poses) {
-    geometry_->Update(update.revisions, update.poses);
-  } else {
-    geometry_->UpdateDelta(update.revisions, update.frontier,
-                           update.keyframe.get(),
-                           update.appended_pose ? &*update.appended_pose
-                                                : nullptr);
-  }
-  const auto total =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-          .count();
-  const auto stats = geometry_->GetStats();
-  std::ostringstream message;
-  message.imbue(std::locale::classic());
-  message << std::setprecision(17) << "geometry_total_seconds=" << total
-          << " geometry_update_seconds=" << stats.last_update_seconds
-          << " geometry_cloud_read_seconds=" << stats.last_cloud_read_seconds
-          << " geometry_full_build_seconds=" << stats.last_full_build_seconds
-          << " geometry_snapshot_seconds=" << stats.last_snapshot_seconds;
-  LOG(INFO) << message.str();
 }
 
 GeometrySubmap LivoSystem::GetGeometrySubmap(std::uint64_t id) {
   if (session_error_) std::rethrow_exception(session_error_);
   if (!geometry_) throw std::logic_error("Geometry submaps are not enabled");
-  if (id >= submap_count_)
+  if (id >= committed_submaps_.size())
     throw std::out_of_range("Unknown geometry submap ID");
-  try {
-    return geometry_->GetSubmap(id);
-  } catch (...) {
-    RecordFailure(std::current_exception());
-    throw;
+  if (geometry_dirty_) {
+    geometry_->Update(committed_submaps_, GetPoseSnapshot());
+    geometry_dirty_ = false;
   }
+  return geometry_->GetSubmap(id);
 }
 
 GeometryCacheStats LivoSystem::GetGeometryStats() const {
@@ -948,12 +925,10 @@ std::shared_ptr<const MapView> LivoSystem::CaptureMapView() const {
     pose_graph_->RethrowFailure();
   }
   RethrowInputFailure();
-  if (!geometry_) {
-    throw std::logic_error("Geometry submaps are not enabled");
-  }
+  CheckOnlineMapping();
   return std::make_shared<const MapView>(
       MapView{options_.frontend.calibration, GetKeyframeReadView(),
-              geometry_->CaptureSubmaps(), GetPoseSnapshot()});
+              committed_submaps_, GetPoseSnapshot()});
 }
 
 MapCorrection LivoSystem::GetMapCorrection() const {

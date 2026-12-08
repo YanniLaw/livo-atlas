@@ -46,12 +46,13 @@ ROS1 在节点所在命名空间读取斜杠形式的参数名，如 `submaps/ge
 `GetGeometryStats()` 返回内部驻留数量、重建和读取计数以及最近操作计时。
 在与系统相同的串行执行者上、处理调用返回后查询；不要在在线通知回调中重入系统。
 正常 `Finish()` 后仍可查询；未启用时查询抛 `std::logic_error`，未知 ID 抛 `std::out_of_range`。
-查询历史块可能同步读取点云并重建，调用者应计入等待时间。
+首次查询或块内相对位姿变化后，读取会同步加载点云并重建。读取异常由调用者处理，
+系统仍可提交关键帧和封口。
 
 `GeometryMapper` 可作为独立普通 C++ 组件使用。它绑定一个只读取已提交 body 云的 reader，
-`Update` 接收同一份 `PoseSnapshot` 和已提交成员。`LivoSystem` 在普通追加或封存时用
-`UpdateDelta` 提交前沿和受影响的子地图成员，追加时随附新帧及其修正位姿。优化提交通过
-`Update` 检查已有缓存的相对位姿。调用方必须保证 reader 对同一 ID 返回
+`Update` 接收同一份 `PoseSnapshot` 和已提交成员。`LivoSystem` 提交子地图元数据和位姿，
+在下一次显式查询时刷新几何缓存。同一前沿的封口也会刷新成员修订号。
+调用方必须保证 reader 对同一 ID 返回
 同一数据集内不可变的观测；跨数据集相同整数 ID 并不代表相同观测。
 `KeyframeStore::ReadBodyCloud(id, max_points)` 不打开或验证图像；它验证点数及 PCD 文件，
 并在 PCL 分配前限制单点布局不超过 64 字节。普通 `KeyframeStore::Read` 仍验证完整图像资产。
@@ -72,7 +73,7 @@ livo_atlas::MapReader reader(view, {});
 const auto submap = reader.ReadSubmap(view->submaps.front().primary.id);
 ```
 
-示例假设视图已有子地图。在线读取启用 `submaps.geometry.enabled` 后，在系统所有者线程的当前处理调用
+示例假设视图已有子地图。启用关键帧和在线子地图后，在系统所有者线程的当前处理调用
 返回后执行 `const auto view = system.CaptureMapView();`。可把捕获结果交给另一线程，
 由该线程创建并串行使用自己的 `MapReader`。在视图使用期间保留源目录及其中已提交的文件。
 后续关键帧追加和回环交付不会改动已有视图。未知块、点云读取和重建预算错误由当前读取者处理。
@@ -134,9 +135,9 @@ manifest 记录数据集来源说明、算法、配置、标定和位姿覆盖�
 
 ## 时间与资源
 
-已启用时，每次几何更新输出 `geometry_total_seconds` 及 update、读云、完整重建、快照时长。
-total 包含本轮的位姿准备和局部几何更新，计时在诊断日志与外部回调之前结束。
-这些阶段存在嵌套，不能直接相加。
+系统的几何读取和重建计数在第一次显式查询前都为 0。
+通过 `GetGeometryStats()` 查看最近的缓存刷新、读云、完整重建与快照时长。
+这些阶段存在嵌套。
 资源上限用于防止默认缓存无限增长，历史元数据、输入数据和调用者持有的快照仍可能随运行增长。
 不同机器和数据应单独测试，测量与实际验收范围见 [P6-02a 验证记录](p6-02a-validation.md)。
 

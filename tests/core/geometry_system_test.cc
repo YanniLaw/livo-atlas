@@ -1,13 +1,14 @@
-#include "livo_atlas/core/livo_system.h"
+#include <gtest/gtest.h>
 
 #include <exception>
 #include <filesystem>
 #include <stdexcept>
 
-#include <gtest/gtest.h>
-
 #include "core/system_observations.h"
+#include "livo_atlas/core/livo_system.h"
 #include "livo_atlas/core/map_view.h"
+#include "loop_closure/loop_dataset_fixtures.h"
+#include "pose_graph/pose_graph_fixtures.h"
 
 namespace livo_atlas {
 namespace {
@@ -89,6 +90,54 @@ TEST(GeometrySystemTest, MapQueryFailureLeavesSystemUsable) {
   std::filesystem::remove_all(options.exporter.directory);
 }
 
+TEST(GeometrySystemTest, CaptureMapViewWithoutGeometry) {
+  auto options = GeometryOptionsForSystem();
+  options.geometry.enabled = false;
+  {
+    LivoSystem system(options);
+    const auto empty = system.CaptureMapView();
+    EXPECT_EQ(empty->poses->version, 0u);
+    EXPECT_EQ(empty->poses->frame_count, 0u);
+    EXPECT_TRUE(empty->submaps.empty());
+
+    for (int i = 0; i < 4; ++i) FeedGeometry(system, i);
+    const auto view = system.CaptureMapView();
+    ASSERT_EQ(view->poses->frame_count, 4u);
+    EXPECT_EQ(view->keyframes.frame_count(), 4u);
+    EXPECT_THROW(system.GetGeometrySubmap(0), std::logic_error);
+    MapReader reader(view, {});
+    const auto submap = reader.ReadSubmap(0);
+    EXPECT_EQ(submap.membership.primary.keyframe_ids,
+              view->submaps.front().primary.keyframe_ids);
+    ASSERT_TRUE(submap.data);
+    EXPECT_GT(submap.data->input_point_count, 0u);
+    system.Finish();
+  }
+  std::filesystem::remove_all(options.exporter.directory);
+}
+
+TEST(GeometrySystemTest, ListsLargeOnlineSubmapWithoutGeometry) {
+  auto options = GeometryOptionsForSystem();
+  options.geometry.enabled = false;
+  options.submaps.max_keyframes = 65;
+  options.online_submaps.translation_threshold = 10;
+  options.online_submaps.rotation_threshold_deg = 90;
+  options.online_submaps.time_threshold = 100;
+  {
+    LivoSystem system(options);
+    const auto cloud = loop_test::DenseCloud();
+    for (int id = 0; id < 65; ++id) {
+      PoseGraphTestPeer::Append(system, loop_test::DenseFrame(id, cloud));
+    }
+    system.Finish();
+    const auto view = system.CaptureMapView();
+    ASSERT_EQ(view->submaps.size(), 1u);
+    EXPECT_EQ(view->submaps.front().primary.keyframe_ids.size(), 65u);
+    EXPECT_THROW((MapReader(view, {})), std::invalid_argument);
+  }
+  std::filesystem::remove_all(options.exporter.directory);
+}
+
 TEST(GeometrySystemTest, CaptureReportsInputFailure) {
   const auto options = GeometryOptionsForSystem();
   {
@@ -101,33 +150,38 @@ TEST(GeometrySystemTest, CaptureReportsInputFailure) {
   std::filesystem::remove_all(options.exporter.directory);
 }
 
-TEST(GeometrySystemTest, GeometryFailureStopsCommittedWriter) {
+TEST(GeometrySystemTest, GeometryQueryFailureLeavesSessionUsable) {
   auto options = GeometryOptionsForSystem();
   options.geometry.max_voxels_per_submap = 1;
   {
     LivoSystem system(options);
-    int notifications = 0;
-    system.SetOnlineSubmapDeltaCallback([&](const auto&) { ++notifications; });
-    bool failed = false;
-    for (int i = 0; i < 4 && !failed; ++i) {
-      try {
-        FeedGeometry(system, i);
-      } catch (const std::exception&) {
-        failed = true;
-      }
-    }
-    EXPECT_TRUE(failed);
-    EXPECT_EQ(notifications, 0);
-    const auto poses = system.GetPoseSnapshot();
-    PoseUpdate update{poses->version, poses->frame_count, poses->poses};
-    EXPECT_THROW(system.ProcessAvailable({}), std::exception);
-    EXPECT_THROW(system.CaptureMapView(), std::exception);
-    EXPECT_THROW(system.GetGeometrySubmap(0), std::exception);
-    EXPECT_THROW(system.ApplyPoseUpdate(update), std::exception);
-    EXPECT_THROW(system.SetOnlineSubmapDeltaCallback([](const auto&) {}),
-                 std::exception);
-    EXPECT_NO_THROW(system.GetPoseSnapshot());
-    EXPECT_THROW(system.Finish(), std::exception);
+    FeedGeometry(system, 0);
+    const auto stats = system.GetGeometryStats();
+    EXPECT_EQ(stats.cloud_reads, 0u);
+    EXPECT_EQ(stats.full_builds, 0u);
+    EXPECT_THROW(system.GetGeometrySubmap(0), std::invalid_argument);
+    FeedGeometry(system, 1);
+    system.Finish();
+    EXPECT_TRUE(system.IsFinished());
+    EXPECT_EQ(system.CaptureMapView()->poses->frame_count, 2u);
+  }
+  std::filesystem::remove_all(options.exporter.directory);
+}
+
+TEST(GeometrySystemTest, GeometryQuerySeesSealAtSamePoseFrontier) {
+  const auto options = GeometryOptionsForSystem();
+  {
+    LivoSystem system(options);
+    for (int i = 0; i < 3; ++i) FeedGeometry(system, i);
+    const auto active = system.GetGeometrySubmap(1);
+    ASSERT_EQ(active.membership.state, OnlineSubmapState::kActive);
+    system.Finish();
+    const auto sealed = system.GetGeometrySubmap(1);
+    EXPECT_EQ(sealed.frame_count, active.frame_count);
+    EXPECT_EQ(sealed.pose_version, active.pose_version);
+    EXPECT_EQ(sealed.membership.state, OnlineSubmapState::kSealed);
+    EXPECT_GT(sealed.membership.membership_revision,
+              active.membership.membership_revision);
   }
   std::filesystem::remove_all(options.exporter.directory);
 }
