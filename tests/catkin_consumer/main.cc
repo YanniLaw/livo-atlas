@@ -3,6 +3,7 @@
 #include "livo_atlas/camera/camera_config.h"
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/common/timing.h"
+#include "livo_atlas/ros1/submap_publisher.h"
 #include "map_view_scenario.h"
 #include "scenario.h"
 

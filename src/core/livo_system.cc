@@ -910,7 +910,7 @@ PoseFrontier LivoSystem::GetPoseFrontier() const {
 SlamStatus LivoSystem::GetSlamStatus() const {
   SlamStatus status;
   status.wait_reason = synchronizer_.wait_reason();
-  status.failed = static_cast<bool>(session_error_);
+  status.failed = session_error_ || dispatcher_.failed();
   if (frozen_poses_) status.pose_frontier = committed_frontier_;
   if (pose_graph_) {
     const auto queue = pose_graph_->GetQueueStatus();

@@ -19,7 +19,8 @@
 namespace livo_atlas::ros_detail {
 namespace {
 
-using namespace std::chrono_literals;
+using std::chrono_literals::operator""ms;
+using std::chrono_literals::operator""s;
 using SubmapQueriesTest = test::SubmapFixture;
 using Status = SubmapQueryStatus;
 

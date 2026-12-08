@@ -50,6 +50,7 @@ class SensorDispatcher {
   bool Add(Measurement measurement);
   void Fail(std::exception_ptr error);
   void RethrowFailure() const;
+  bool failed() const;
 
   // Only the owner dispatches. Both callbacks run outside the queue lock and
   // must not reenter DispatchOne(). A deferred head stays in the queue.

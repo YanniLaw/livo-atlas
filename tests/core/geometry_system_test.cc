@@ -145,6 +145,9 @@ TEST(GeometrySystemTest, CaptureReportsInputFailure) {
     FeedGeometry(system, 0);
     system.FailInput(
         std::make_exception_ptr(std::runtime_error("Input failed")));
+    const auto status = system.GetSlamStatus();
+    EXPECT_TRUE(status.failed);
+    EXPECT_EQ(status.loop_state, LoopState::kFailed);
     EXPECT_THROW(system.CaptureMapView(), std::runtime_error);
   }
   std::filesystem::remove_all(options.exporter.directory);

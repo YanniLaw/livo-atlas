@@ -93,6 +93,11 @@ void SensorDispatcher::RethrowFailure() const {
   if (failure_) std::rethrow_exception(failure_);
 }
 
+bool SensorDispatcher::failed() const {
+  const std::lock_guard<std::mutex> lock(mutex_);
+  return static_cast<bool>(failure_);
+}
+
 bool SensorDispatcher::HasPending() const {
   const std::lock_guard<std::mutex> lock(mutex_);
   if (failure_) std::rethrow_exception(failure_);

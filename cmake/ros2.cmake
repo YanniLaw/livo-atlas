@@ -50,6 +50,8 @@ install(TARGETS livo_atlas_ros2_conversions livo_atlas_ros2_node
   ARCHIVE DESTINATION lib LIBRARY DESTINATION lib)
 install(DIRECTORY include/livo_atlas/ros2
   DESTINATION include/livo_atlas)
+install(FILES include/livo_atlas/ros_common/submap_queries.h
+  DESTINATION include/livo_atlas/ros_common)
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})
 
 set(LIVO_ATLAS_CONFIG_OPENMP FALSE)

@@ -297,19 +297,19 @@ void LivoNode::ObserveSubmapDelta(const OnlineSubmapDelta& update) {
 }
 
 void LivoNode::PollOutputs() {
+  using Clock = std::chrono::steady_clock;
   if (trajectory_worker_) trajectory_worker_->SchedulePendingBuild();
   if (geometry_map_worker_) geometry_map_worker_->SchedulePendingBuild();
   gaussian_.Poll();
-  if (!submap_publisher_ && !config_.publish_status) return;
-  const auto now = std::chrono::steady_clock::now();
-  if (submap_publisher_ && submap_list_dirty_ && now >= next_submap_list_) {
+  if (submap_publisher_ && submap_list_dirty_ &&
+      Clock::now() >= next_submap_list_) {
     submap_publisher_->Publish(system_.CaptureMapView());
-    next_submap_list_ = now + kSubmapListInterval;
+    next_submap_list_ = Clock::now() + kSubmapListInterval;
     submap_list_dirty_ = false;
   }
-  if (config_.publish_status && now >= next_status_publish_) {
+  if (config_.publish_status && Clock::now() >= next_status_publish_) {
     PublishSlamStatus(system_.GetSlamStatus());
-    next_status_publish_ = now + kSlamStatusInterval;
+    next_status_publish_ = Clock::now() + kSlamStatusInterval;
   }
 }
 

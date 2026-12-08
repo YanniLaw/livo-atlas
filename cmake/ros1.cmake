@@ -55,5 +55,7 @@ install(TARGETS livo_atlas_ros1_node livo_atlas_ros1_conversions
 install(DIRECTORY config launch DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION})
 install(DIRECTORY include/livo_atlas/ros1
   DESTINATION ${CATKIN_GLOBAL_INCLUDE_DESTINATION}/livo_atlas)
+install(FILES include/livo_atlas/ros_common/submap_queries.h
+  DESTINATION ${CATKIN_GLOBAL_INCLUDE_DESTINATION}/livo_atlas/ros_common)
 install(DIRECTORY include/livox_ros_driver
   DESTINATION ${CATKIN_GLOBAL_INCLUDE_DESTINATION})

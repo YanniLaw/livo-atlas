@@ -12,6 +12,10 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/common/timing.h"
 
+#ifdef LIVO_TEST_ROS2_SUBMAP_HEADER
+#include "livo_atlas/ros2/submap_publisher.h"
+#endif
+
 int main(int argc, char** argv) {
   livo_atlas::InitializeLogging(argv[0]);
   if (argc > 1 && std::string_view(argv[1]) == "--read-map") {
