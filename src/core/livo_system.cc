@@ -227,14 +227,40 @@ void LivoSystem::SampleSensorQueuePeaks() {
       {counts.lidar, counts.imu + counts.propagation_imu, counts.image});
 }
 
+bool LivoSystem::DispatchAfterSyncWait(
+    const SensorDispatcher::CapacityCheck& would_exceed) {
+  using DispatchStatus = SensorDispatcher::DispatchStatus;
+  std::optional<Sensor> needed;
+  switch (synchronizer_.wait_reason()) {
+    case SyncWaitReason::kLidar:
+    case SyncWaitReason::kLidarCoverage:
+      needed = Sensor::kLidar;
+      break;
+    case SyncWaitReason::kImu:
+    case SyncWaitReason::kImuCoverage:
+      needed = Sensor::kImu;
+      break;
+    case SyncWaitReason::kImage:
+      needed = Sensor::kImage;
+      break;
+    case SyncWaitReason::kNone:
+      break;
+  }
+  // Driver correction uses the latest admitted LiDAR to anchor each IMU.
+  if (needed && (!options_.driver_fix || *needed == Sensor::kImage) &&
+      dispatcher_.DispatchOne(*needed, would_exceed) ==
+          DispatchStatus::kDispatched) {
+    return true;
+  }
+  return dispatcher_.DispatchOne() == DispatchStatus::kDispatched;
+}
+
 SensorStep LivoSystem::ProcessSensors(const ResultCallback& callback) {
   if (session_error_) std::rethrow_exception(session_error_);
   using DispatchStatus = SensorDispatcher::DispatchStatus;
   const SensorDispatcher::CapacityCheck would_exceed =
       [this](const auto& measurement) {
-        return std::visit(
-            [this](const auto& sample) { return WouldExceedInputLimit(sample); },
-            measurement);
+        return WouldExceedInputLimit(measurement);
       };
   auto dispatch = DispatchStatus::kEmpty;
   std::size_t dispatched = 0;
@@ -248,10 +274,7 @@ SensorStep LivoSystem::ProcessSensors(const ResultCallback& callback) {
   bool dispatched_after_wait = false;
   if (dispatch == DispatchStatus::kDeferred &&
       sync_status == SyncStatus::kWaiting) {
-    // Synchronization could not free capacity. Apply the ordinary admission
-    // rules to the same head before considering any later input.
-    dispatched_after_wait =
-        dispatcher_.DispatchOne() == DispatchStatus::kDispatched;
+    dispatched_after_wait = DispatchAfterSyncWait(would_exceed);
     SampleSensorQueuePeaks();
   }
   return {sync_status, sync_status != SyncStatus::kWaiting ||
@@ -261,13 +284,23 @@ SensorStep LivoSystem::ProcessSensors(const ResultCallback& callback) {
 void LivoSystem::DrainSensors(const ResultCallback& callback) {
   if (session_error_) std::rethrow_exception(session_error_);
   dispatcher_.Close();
+  using DispatchStatus = SensorDispatcher::DispatchStatus;
+  const SensorDispatcher::CapacityCheck would_exceed =
+      [this](const auto& measurement) {
+        return WouldExceedInputLimit(measurement);
+      };
   try {
     RethrowInputFailure();
     // The fixed tail can synchronize as it is admitted, even with tight
     // sensor-count and timestamp-span limits.
-    while (Update(callback) != SyncStatus::kWaiting ||
-           dispatcher_.DispatchOne() ==
-               SensorDispatcher::DispatchStatus::kDispatched) {
+    while (true) {
+      if (Update(callback) == SyncStatus::kWaiting) {
+        const auto dispatch = dispatcher_.DispatchOne(would_exceed);
+        if (dispatch == DispatchStatus::kEmpty) break;
+        if (dispatch == DispatchStatus::kDeferred) {
+          DispatchAfterSyncWait(would_exceed);
+        }
+      }
       SampleSensorQueuePeaks();
     }
   } catch (...) {
@@ -553,6 +586,13 @@ SensorBufferCounts LivoSystem::GetSensorBufferCounts() const noexcept {
   return {buffers_.point_clouds.size(),
           buffers_.imu.size() + startup_imu_.size(), buffers_.images.size(),
           propagation_buffer_.size()};
+}
+
+bool LivoSystem::WouldExceedInputLimit(
+    const SensorDispatcher::Measurement& measurement) const {
+  return std::visit(
+      [this](const auto& sample) { return WouldExceedInputLimit(sample); },
+      measurement);
 }
 
 bool LivoSystem::WouldExceedInputLimit(const LidarScan& scan) const {

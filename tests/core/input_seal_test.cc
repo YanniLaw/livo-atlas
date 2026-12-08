@@ -66,6 +66,31 @@ class InputSealTest : public testing::Test {
   SystemOptions options_;
 };
 
+TEST_F(InputSealTest, DrainAdmitsImageBehindBlockedLidar) {
+  options_.frontend.imu.enabled = options_.image_enabled = true;
+  options_.driver_fix = true;
+  const cv::Mat image(512, 512, CV_8UC3, cv::Scalar(1, 2, 3));
+  LivoSystem system(options_);
+  ASSERT_TRUE(system.Enqueue(test::Scan(100)));
+  ASSERT_TRUE(
+      system.Enqueue(Imu{100.1875, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+  ASSERT_EQ(system.ProcessSensors({}).sync_status, SyncStatus::kWaiting);
+  for (int i = 1; i <= 30; ++i) {
+    ASSERT_TRUE(system.Enqueue(test::Scan(100 + 0.1 * i)));
+    ASSERT_EQ(system.ProcessSensors({}).sync_status, SyncStatus::kWaiting);
+  }
+  EXPECT_EQ(system.GetSlamStatus().wait_reason, SyncWaitReason::kImage);
+  ASSERT_TRUE(system.Enqueue(test::Scan(103.1)));
+  ASSERT_TRUE(system.Enqueue(TimedImage{100.125, image}));
+
+  ASSERT_NO_THROW(system.DrainSensors());
+  EXPECT_FALSE(system.HasPendingInput());
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 30u);
+  EXPECT_EQ(system.GetSensorBufferCounts().image, 0u);
+  system.Finish();
+  EXPECT_TRUE(system.IsFinished());
+}
+
 TEST_F(InputSealTest, SealAllowsCommitBeforeFinish) {
   LivoSystem system(options_);
   EXPECT_FALSE(system.IsFinished());

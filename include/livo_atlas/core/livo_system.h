@@ -182,6 +182,10 @@ class LivoSystem {
   friend class PoseGraphTestPeer;
 
   bool AdmitMeasurement(SensorDispatcher::Measurement&& measurement);
+  bool DispatchAfterSyncWait(
+      const SensorDispatcher::CapacityCheck& would_exceed);
+  bool WouldExceedInputLimit(
+      const SensorDispatcher::Measurement& measurement) const;
   void SampleSensorQueuePeaks();
   void CloseSensorInput();
   void CheckInputOpen();
