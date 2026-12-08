@@ -433,21 +433,22 @@ TEST(SystemTest, StalledImuBufferChecksLimitsAfterDriverCorrection) {
                std::overflow_error);
 }
 
-TEST(SystemTest, LidarRollbackResetsCapacityWithoutCountingEmptyScans) {
+TEST(SystemTest, LidarRollbackLeavesCapacityAndValidScansIntact) {
   auto options = test::Options(FrontendMode::kLidarInertial);
   options.sensor_buffer.max_lidar_scans = 2;
   options.sensor_buffer.max_span_s = .5;
   LivoSystem system(options);
   ASSERT_TRUE(system.AddLidar(test::Scan(100)));
   ASSERT_TRUE(system.AddLidar(test::Scan(100.5)));
-  EXPECT_FALSE(system.AddLidar({102, {}}));
+  EXPECT_FALSE(system.AddLidar({98, {}}));
   LivoxPoint point;
   point.z = 4;
-  EXPECT_FALSE(system.AddLidar({102, std::vector<LivoxPoint>{point}}));
+  EXPECT_FALSE(system.AddLidar({98, std::vector<LivoxPoint>{point}}));
   EXPECT_EQ(system.Update({}), SyncStatus::kWaiting);
-  ASSERT_TRUE(system.AddLidar(test::Scan(99)));
-  ASSERT_TRUE(system.AddLidar(test::Scan(99.25)));
-  EXPECT_THROW(system.AddLidar(test::Scan(99.5)), std::overflow_error);
+  EXPECT_FALSE(system.AddLidar(test::Scan(99)));
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 2u);
+  EXPECT_EQ(system.GetSlamStatus().lidar_rollback_rejections, 1u);
+  EXPECT_THROW(system.AddLidar(test::Scan(100.75)), std::overflow_error);
 }
 
 void CheckNonfiniteTimestamps(bool image, bool hilti) {
@@ -572,7 +573,7 @@ TEST(SystemStepTest, TransportRangeAllowsUnsignedSecondsAndRejectsCarry) {
   bounded.Finish();
 }
 
-TEST(SystemStepTest, EmptyCloudCannotErasePendingScanBeforeRollback) {
+TEST(SystemStepTest, RejectedLidarLeavesPendingScansIntact) {
   LivoSystem session(test::Options(FrontendMode::kLidarOnly));
   ASSERT_TRUE(session.AddLidar(test::Scan(100)));
   EXPECT_FALSE(session.AddLidar({99, {}}));
@@ -584,11 +585,32 @@ TEST(SystemStepTest, EmptyCloudCannotErasePendingScanBeforeRollback) {
   ASSERT_EQ(timestamps.size(), 1u);
   EXPECT_DOUBLE_EQ(timestamps.back(), 100.125);
   ASSERT_TRUE(session.AddLidar(test::Scan(200)));
-  ASSERT_TRUE(session.AddLidar(test::Scan(199)));
+  EXPECT_FALSE(session.AddLidar(test::Scan(199)));
   session.ProcessAvailable(collect);
   ASSERT_EQ(timestamps.size(), 2u);
-  EXPECT_DOUBLE_EQ(timestamps.back(), 199.125);
+  EXPECT_DOUBLE_EQ(timestamps.back(), 200.125);
   session.Finish();
+}
+
+TEST(SystemStepTest, QueuedLidarRollbackDoesNotReplaceValidScan) {
+  auto options = test::Options(FrontendMode::kLidarInertial);
+  options.sensor_buffer.max_lidar_scans = 1;
+  LivoSystem system(options);
+  ASSERT_TRUE(system.AddLidar(test::Scan(100)));
+  ASSERT_TRUE(system.Enqueue(test::Scan(99)));
+
+  const auto step = system.ProcessSensors({});
+  EXPECT_EQ(step.sync_status, SyncStatus::kWaiting);
+  EXPECT_FALSE(step.needs_sensor_step);
+  EXPECT_EQ(system.GetSlamStatus().lidar_rollback_rejections, 1u);
+  EXPECT_EQ(system.GetSensorQueueStats()[0].system_rejected, 1u);
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 1u);
+  ASSERT_TRUE(
+      system.AddImu({100.0625, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+  ASSERT_TRUE(system.AddImu({100.125, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+  EXPECT_EQ(system.Update({}), SyncStatus::kReady);
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 0u);
+  system.Finish();
 }
 
 TEST(SystemStepTest, InitialImuWindowDoesNotPublishAnEstimate) {
@@ -687,6 +709,7 @@ TEST(SystemTest, DrainSensorsDeliversPendingVisual) {
     }
     ASSERT_EQ(updates, std::vector<UpdateKind>{UpdateKind::kLidarInertial});
 
+    EXPECT_FALSE(system.AddLidar(test::Scan(99)));
     system.DrainSensors(collect);
     system.DrainSensors(collect);
     EXPECT_EQ(updates, (std::vector<UpdateKind>{UpdateKind::kLidarInertial,
@@ -886,8 +909,9 @@ TEST(SystemTest, NegativeLidarTimeDoesNotReleaseStartupData) {
   system.Finish();
 }
 
-TEST(SystemTest, NegativeLidarRollbackWaitsForTheNextDriverAnchor) {
+TEST(SystemTest, LidarRollbackKeepsImuAnchor) {
   for (bool startup_buffer : {true, false}) {
+    SCOPED_TRACE(startup_buffer);
     auto options = test::Options(FrontendMode::kLidarInertial);
     options.driver_fix = true;
     options.imu_time_range.minimum = 0;
@@ -895,16 +919,27 @@ TEST(SystemTest, NegativeLidarRollbackWaitsForTheNextDriverAnchor) {
     LivoSystem system(options);
     ASSERT_TRUE(system.AddLidar(test::Scan(100)));
     ASSERT_TRUE(system.AddImu({100.0, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
-    ASSERT_TRUE(system.AddLidar(test::Scan(-.25)));
-    EXPECT_EQ(system.AddImu({100.875, Eigen::Vector3d::Zero(), {0, 0, -9.81}}),
-              startup_buffer);
-    EXPECT_EQ(system.GetStartupBufferStats().pending_imu, startup_buffer ? 1u : 0u);
+    EXPECT_FALSE(system.AddLidar(test::Scan(-0.25)));
+    ASSERT_TRUE(
+        system.AddImu({100.125, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+    EXPECT_EQ(system.Update({}), SyncStatus::kReady);
     ASSERT_TRUE(system.AddLidar(test::Scan(100.75)));
+    ASSERT_TRUE(
+        system.AddImu({100.875, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
     EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 0u);
-    EXPECT_EQ(system.Update({}), startup_buffer ? SyncStatus::kReady
-                                                    : SyncStatus::kWaiting);
+    EXPECT_EQ(system.Update({}), SyncStatus::kReady);
     system.Finish();
   }
+}
+
+TEST(SystemTest, RejectsRollbackAfterNegativeOne) {
+  LivoSystem system(test::Options(FrontendMode::kLidarOnly));
+  ASSERT_TRUE(system.AddLidar(test::Scan(-1.0)));
+  EXPECT_FALSE(system.AddLidar(test::Scan(-1.25)));
+  ASSERT_TRUE(system.AddLidar(test::Scan(-0.75)));
+  EXPECT_EQ(system.GetSensorBufferCounts().lidar, 2u);
+  EXPECT_EQ(system.GetSlamStatus().lidar_rollback_rejections, 1u);
+  system.Finish();
 }
 
 TEST(SystemTest, StartupBufferCanPreserveLegacyInputBehavior) {
@@ -1096,21 +1131,29 @@ TEST(SystemTest, PropagationRetainsImuForBackToBackLidarEstimates) {
     ASSERT_TRUE(system.AddImu({time, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
   }
   ASSERT_EQ(system.Update({}), SyncStatus::kReady);
-  ASSERT_TRUE(system.AddLidar(test::Scan(101)));
-  const std::array<Imu, 3> imu = {{{100.75, {0, 0, 1}, {0, 0, -9.81}},
-                                   {101.125, {0, 0, 0}, {0, 0, -9.81}},
-                                   {101.25, {0, 0, 0}, {0, 0, -9.81}}}};
+  // Overlapping scans can finish out of order even with ordered start times.
+  auto long_scan = test::Scan(100.25);
+  for (auto& point : std::get<std::vector<LivoxPoint>>(long_scan.points)) {
+    point.offset_time *= 2;
+  }
+  ASSERT_TRUE(system.AddLidar(long_scan));
+  const std::array<Imu, 3> imu = {{{100.46875, {0, 0, 1}, {0, 0, -9.81}},
+                                   {100.5, {0, 0, 0}, {0, 0, -9.81}},
+                                   {100.625, {0, 0, 0}, {0, 0, -9.81}}}};
   for (const auto& sample : imu) ASSERT_TRUE(system.AddImu(sample));
-  ASSERT_EQ(system.Update({}), SyncStatus::kReady);
-  ASSERT_TRUE(system.AddLidar(test::Scan(100.5)));
+  ASSERT_EQ(system.Update([](const auto& result, const auto&, double) {
+    EXPECT_DOUBLE_EQ(result.timestamp, 100.5);
+  }),
+            SyncStatus::kReady);
+  ASSERT_TRUE(system.AddLidar(test::Scan(100.3125)));
   std::optional<FilterState> estimate;
   ASSERT_EQ(system.Update([&](const auto& result, const auto&, double) {
-              EXPECT_DOUBLE_EQ(result.timestamp, 100.625);
-              estimate = result.estimate;
-            }),
+    EXPECT_DOUBLE_EQ(result.timestamp, 100.4375);
+    estimate = result.estimate;
+  }),
             SyncStatus::kReady);
   ASSERT_TRUE(estimate);
-  double previous_time = 100.625;
+  double previous_time = 100.4375;
   for (const auto& sample : imu) {
     PropagateImu(&*estimate, sample.timestamp - previous_time,
                  sample.linear_acceleration, sample.angular_velocity, 9.81);

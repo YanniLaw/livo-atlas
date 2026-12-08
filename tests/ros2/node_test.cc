@@ -34,6 +34,7 @@ TEST(Ros2NodeTest, ReportsLoopBudgetAsWarning) {
   status.loop_state = LoopState::kBudgetReached;
   status.wait_reason = SyncWaitReason::kImuCoverage;
   status.oldest_backend_wait = std::chrono::milliseconds(5);
+  status.lidar_rollback_rejections = 2;
   const rclcpp::Time stamp(10, 0, RCL_ROS_TIME);
   const auto message =
       ros_detail::MakeSlamStatusMessage<diagnostic_msgs::msg::DiagnosticArray>(
@@ -42,10 +43,12 @@ TEST(Ros2NodeTest, ReportsLoopBudgetAsWarning) {
   EXPECT_EQ(rclcpp::Time(message.header.stamp), stamp);
   const auto& item = message.status.front();
   EXPECT_EQ(item.level, diagnostic_msgs::msg::DiagnosticStatus::WARN);
-  ASSERT_EQ(item.values.size(), 6u);
+  ASSERT_EQ(item.values.size(), 7u);
   EXPECT_EQ(item.values[0].value, "imu_coverage");
   EXPECT_EQ(item.values[1].value, "budget_reached");
   EXPECT_DOUBLE_EQ(std::stod(item.values[3].value), 5);
+  EXPECT_EQ(item.values.back().key, "lidar_rollback_rejections");
+  EXPECT_EQ(item.values.back().value, "2");
 }
 
 TEST(Ros2NodeTest, ReportsStartupBufferOverflow) {

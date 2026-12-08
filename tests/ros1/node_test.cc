@@ -32,6 +32,7 @@ TEST(Ros1NodeTest, ReportsLoopBudgetAsWarning) {
   status.loop_state = LoopState::kBudgetReached;
   status.wait_reason = SyncWaitReason::kImuCoverage;
   status.oldest_backend_wait = std::chrono::milliseconds(5);
+  status.lidar_rollback_rejections = 2;
   const ros::Time stamp(10, 0);
   const auto message =
       ros_detail::MakeSlamStatusMessage<diagnostic_msgs::DiagnosticArray>(
@@ -40,10 +41,12 @@ TEST(Ros1NodeTest, ReportsLoopBudgetAsWarning) {
   EXPECT_EQ(message.header.stamp, stamp);
   const auto& item = message.status.front();
   EXPECT_EQ(item.level, diagnostic_msgs::DiagnosticStatus::WARN);
-  ASSERT_EQ(item.values.size(), 6u);
+  ASSERT_EQ(item.values.size(), 7u);
   EXPECT_EQ(item.values[0].value, "imu_coverage");
   EXPECT_EQ(item.values[1].value, "budget_reached");
   EXPECT_DOUBLE_EQ(std::stod(item.values[3].value), 5);
+  EXPECT_EQ(item.values.back().key, "lidar_rollback_rejections");
+  EXPECT_EQ(item.values.back().value, "2");
 }
 
 bool WaitFor(const std::function<bool()>& condition) {
@@ -165,7 +168,9 @@ void VerifyRollbackPipeline(int lidar_type) {
   ASSERT_EQ(session.ProcessSensors(result).sync_status,
             SyncStatus::kReady);
   ASSERT_TRUE(WaitFor([&] { return poses.size() == 2 && clouds.size() == 2; }));
-  for (const auto& p : clouds.back()) EXPECT_FLOAT_EQ(p.intensity, 77);
+  ASSERT_FALSE(clouds.back().empty());
+  for (const auto& p : clouds.back()) EXPECT_FLOAT_EQ(p.intensity, 55);
+  EXPECT_EQ(session.GetSlamStatus().lidar_rollback_rejections, 1u);
   for (const auto& p : poses)
     EXPECT_TRUE(std::isfinite(p.pose.pose.position.x));
   EXPECT_EQ(session.ProcessSensors(result).sync_status,

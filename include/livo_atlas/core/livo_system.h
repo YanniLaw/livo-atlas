@@ -85,6 +85,7 @@ struct SlamStatus {
   std::size_t pending_keyframes = 0;
   std::chrono::steady_clock::duration oldest_backend_wait{};
   bool failed = false;
+  std::uint64_t lidar_rollback_rejections = 0;
 };
 
 // The owner serializes processing and consumes callback views before the
@@ -139,6 +140,7 @@ class LivoSystem {
 
   // The caller applies LiDAR/image time offsets. Nonfinite timestamps are
   // rejected before queues, cursors or sampling counters change.
+  // Valid LiDAR scans must have nondecreasing timestamps within a session.
   bool AddLidar(const LidarScan& scan);
   // IMU timestamps precede the configured IMU offset and driver correction.
   bool AddImu(Imu measurement);
@@ -200,8 +202,7 @@ class LivoSystem {
   std::optional<double> CorrectImuTimestamp(double lidar_time,
                                             double previous_imu_time,
                                             Imu* measurement) const;
-  void BufferImu(const Imu& measurement, bool propagate, std::deque<Imu>* imu,
-                 std::deque<Imu>* propagation);
+  void BufferImu(const Imu& measurement, bool propagate);
   void AppendKeyframe(std::shared_ptr<const Keyframe> keyframe);
   void CheckOnlineMapping() const;
   void CheckCallbackRegistration();
@@ -234,9 +235,10 @@ class LivoSystem {
   bool have_first_lidar_ = false;
   bool input_sealed_ = false;
   bool finished_ = false;
-  double last_lidar_time_ = -1;
+  std::optional<double> last_lidar_time_;
   double last_imu_time_ = -1;
   double last_image_time_ = -1;
+  std::uint64_t lidar_rollback_rejections_ = 0;
   std::uint64_t image_count_ = 0;
   std::deque<Imu> startup_imu_;
   StartupBufferStats startup_stats_;

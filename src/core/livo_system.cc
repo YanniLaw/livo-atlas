@@ -398,16 +398,16 @@ bool LivoSystem::AddLidar(const LidarScan& scan) {
        options_.frontend_mode() == FrontendMode::kLidarInertial)) {
     return false;
   }
-  if (last_lidar_time_ < 0 && scan.timestamp >= 0) {
+  if (last_lidar_time_ && scan.timestamp < *last_lidar_time_) {
+    ++lidar_rollback_rejections_;
+    return false;
+  }
+  if (!have_first_lidar_ && scan.timestamp >= 0) {
     AcceptLidarAnchor(std::move(measurement));
     have_first_lidar_ = true;
   } else {
-    if (scan.timestamp < last_lidar_time_) {
-      buffers_.point_clouds.clear();
-    } else {
-      CheckBufferLimit("LiDAR", buffers_.point_clouds,
-                       options_.sensor_buffer.max_lidar_scans, scan.timestamp);
-    }
+    CheckBufferLimit("LiDAR", buffers_.point_clouds,
+                     options_.sensor_buffer.max_lidar_scans, scan.timestamp);
     buffers_.point_clouds.push_back(std::move(measurement));
   }
   last_lidar_time_ = scan.timestamp;
@@ -418,7 +418,7 @@ bool LivoSystem::AddLidar(const LidarScan& scan) {
 bool LivoSystem::AddImu(Imu measurement) {
   CheckInputOpen();
   if (!options_.frontend.imu.enabled ||
-      (last_lidar_time_ < 0 && !options_.buffer_before_first_lidar))
+      (!have_first_lidar_ && !options_.buffer_before_first_lidar))
     return false;
   if (!measurement.linear_acceleration.allFinite() ||
       !measurement.angular_velocity.allFinite()) {
@@ -428,7 +428,7 @@ bool LivoSystem::AddImu(Imu measurement) {
       NanosecondTime(measurement.timestamp - options_.imu_time_offset,
                      options_.imu_time_range);
   const auto& limits = options_.sensor_buffer;
-  if (last_lidar_time_ < 0) {
+  if (!have_first_lidar_) {
     startup_imu_.push_back(std::move(measurement));
     ++startup_stats_.buffered_imu;
     const auto capacity = std::min(kStartupImuLimit, limits.max_imu_samples);
@@ -440,11 +440,11 @@ bool LivoSystem::AddImu(Imu measurement) {
     return true;
   }
   const auto corrected =
-      CorrectImuTimestamp(last_lidar_time_, last_imu_time_, &measurement);
+      CorrectImuTimestamp(*last_lidar_time_, last_imu_time_, &measurement);
   if (!corrected) return false;
   const bool propagate = options_.propagate_imu &&
                          !frontend_.imu_needs_initialization();
-  BufferImu(measurement, propagate, &buffers_.imu, &propagation_buffer_);
+  BufferImu(measurement, propagate);
   RecordBufferPeak(buffers_.imu, &imu_peak_);
   if (propagate) RecordBufferPeak(propagation_buffer_, &propagation_peak_);
   last_imu_time_ = buffers_.latest_imu_time = *corrected;
@@ -455,24 +455,25 @@ bool LivoSystem::AddImu(Imu measurement) {
   return true;
 }
 
-void LivoSystem::BufferImu(const Imu& measurement, bool propagate,
-                           std::deque<Imu>* imu, std::deque<Imu>* propagation) {
+void LivoSystem::BufferImu(const Imu& measurement, bool propagate) {
   const int capacity = options_.sensor_buffer.max_imu_samples;
-  CheckBufferLimit("IMU", *imu, capacity, measurement.timestamp);
+  CheckBufferLimit("IMU", buffers_.imu, capacity, measurement.timestamp);
   const bool retain_for_propagation =
       propagate &&
       (!has_estimate_ || measurement.timestamp >= latest_estimate_time_);
   if (retain_for_propagation) {
-    if (has_estimate_) DiscardCoveredImu(latest_estimate_time_, propagation);
-    CheckBufferLimit("IMU propagation", *propagation, capacity,
+    if (has_estimate_) {
+      DiscardCoveredImu(latest_estimate_time_, &propagation_buffer_);
+    }
+    CheckBufferLimit("IMU propagation", propagation_buffer_, capacity,
                      measurement.timestamp);
   }
-  imu->push_back(measurement);
+  buffers_.imu.push_back(measurement);
   if (retain_for_propagation) {
     try {
-      propagation->push_back(measurement);
+      propagation_buffer_.push_back(measurement);
     } catch (...) {
-      imu->pop_back();
+      buffers_.imu.pop_back();
       throw;
     }
   }
@@ -490,12 +491,8 @@ std::optional<double> LivoSystem::CorrectImuTimestamp(
 }
 
 void LivoSystem::AcceptLidarAnchor(TimedPointCloud measurement) {
-  // Use the new LiDAR anchor for correction. After a clock rollback, include
-  // queued measurements when checking the batch about to join the active IMU.
-  auto imu_buffer = buffers_.imu;
-  auto propagation = propagation_buffer_;
-  const bool propagate = options_.propagate_imu &&
-                         !frontend_.imu_needs_initialization();
+  // Correct the staged IMU samples with the first nonnegative LiDAR time.
+  std::deque<Imu> imu_buffer;
   double imu_time = last_imu_time_;
   std::size_t rejected = 0;
   for (auto imu : startup_imu_) {
@@ -506,11 +503,7 @@ void LivoSystem::AcceptLidarAnchor(TimedPointCloud measurement) {
         ++rejected;
         continue;
       }
-      if (have_first_lidar_) {
-        BufferImu(imu, propagate, &imu_buffer, &propagation);
-      } else {
-        imu_buffer.push_back(imu);
-      }
+      imu_buffer.push_back(imu);
       imu_time = *corrected;
     } catch (const std::invalid_argument&) {
       ++rejected;
@@ -524,24 +517,15 @@ void LivoSystem::AcceptLidarAnchor(TimedPointCloud measurement) {
       static_cast<std::size_t>(limits.max_lidar_scans)) {
     buffers_.point_clouds.pop_front();
   }
-  if (!have_first_lidar_) {
-    startup_stats_.evicted_imu +=
-        TrimStartupSpan(&imu_buffer, limits.max_span_s);
-    startup_stats_.evicted_images +=
-        TrimStartupSpan(&buffers_.images, limits.max_span_s);
-  }
-  if (propagate && imu_buffer.size() > buffers_.imu.size()) {
-    newest_imu_ = imu_buffer.back();
-    has_new_imu_ = true;
-  }
+  startup_stats_.evicted_imu += TrimStartupSpan(&imu_buffer, limits.max_span_s);
+  startup_stats_.evicted_images +=
+      TrimStartupSpan(&buffers_.images, limits.max_span_s);
   startup_stats_.rejected_imu += rejected;
   startup_imu_.clear();
   buffers_.imu.swap(imu_buffer);
-  propagation_buffer_.swap(propagation);
   last_imu_time_ = buffers_.latest_imu_time = imu_time;
   RecordBufferPeak(buffers_.imu, &imu_peak_);
   RecordBufferPeak(buffers_.images, &image_peak_);
-  RecordBufferPeak(propagation_buffer_, &propagation_peak_);
 }
 
 bool LivoSystem::AddImage(TimedImage measurement) {
@@ -551,7 +535,7 @@ bool LivoSystem::AddImage(TimedImage measurement) {
   if (options_.hilti && ++image_count_ % 4 != 0) return false;
   const double timestamp = measurement.timestamp;
   if (std::abs(timestamp - last_image_time_) < 0.001 ||
-      (last_lidar_time_ < 0 && !options_.buffer_before_first_lidar) ||
+      (!have_first_lidar_ && !options_.buffer_before_first_lidar) ||
       timestamp < last_image_time_ || timestamp - last_image_time_ < 0.02) {
     return false;
   }
@@ -597,14 +581,14 @@ bool LivoSystem::WouldExceedInputLimit(
 
 bool LivoSystem::WouldExceedInputLimit(const LidarScan& scan) const {
   const auto& limits = options_.sensor_buffer;
-  return scan.timestamp >= last_lidar_time_ &&
-         (last_lidar_time_ >= 0 || scan.timestamp < 0) &&
+  return (!last_lidar_time_ || scan.timestamp >= *last_lidar_time_) &&
+         (have_first_lidar_ || scan.timestamp < 0) &&
          ExceedsBufferLimit(buffers_.point_clouds, limits.max_lidar_scans,
                             scan.timestamp, limits.max_span_s);
 }
 
 bool LivoSystem::WouldExceedInputLimit(const Imu& imu) const {
-  if (last_lidar_time_ < 0 ||
+  if (!have_first_lidar_ ||
       (buffers_.imu.empty() && propagation_buffer_.empty())) {
     return false;
   }
@@ -612,7 +596,7 @@ bool LivoSystem::WouldExceedInputLimit(const Imu& imu) const {
   try {
     corrected.timestamp = NanosecondTime(
         imu.timestamp - options_.imu_time_offset, options_.imu_time_range);
-    if (!CorrectImuTimestamp(last_lidar_time_, last_imu_time_, &corrected)) {
+    if (!CorrectImuTimestamp(*last_lidar_time_, last_imu_time_, &corrected)) {
       return false;
     }
   } catch (const std::invalid_argument&) {
@@ -731,7 +715,7 @@ void LivoSystem::SealInput() {
     HandleBackendReady();
     if (input_sealed_) return;
     if (pose_graph_) WaitForControl(*pose_graph_->SealInput());
-    if (last_lidar_time_ < 0) {
+    if (!have_first_lidar_) {
       startup_imu_.clear();
       buffers_.images.clear();
     }
@@ -951,6 +935,7 @@ SlamStatus LivoSystem::GetSlamStatus() const {
   SlamStatus status;
   status.wait_reason = synchronizer_.wait_reason();
   status.failed = session_error_ || dispatcher_.failed();
+  status.lidar_rollback_rejections = lidar_rollback_rejections_;
   if (frozen_poses_) status.pose_frontier = committed_frontier_;
   if (pose_graph_) {
     const auto queue = pose_graph_->GetQueueStatus();

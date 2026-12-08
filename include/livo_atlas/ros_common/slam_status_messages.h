@@ -75,6 +75,8 @@ Array MakeSlamStatusMessage(const SlamStatus& state, const Stamp& stamp) {
   add("oldest_backend_wait_ms", std::to_string(wait.count()));
   add("pose_version", std::to_string(frontier.version));
   add("frame_count", std::to_string(frontier.frame_count));
+  add("lidar_rollback_rejections",
+      std::to_string(state.lidar_rollback_rejections));
   return message;
 }
 
