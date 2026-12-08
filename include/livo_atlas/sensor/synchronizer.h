@@ -19,6 +19,15 @@ struct SensorBuffers {
 
 enum class SyncStatus { kWaiting, kReady, kImageDropped, kInvalidCloud };
 
+enum class SyncWaitReason {
+  kNone,
+  kLidar,
+  kImu,
+  kImage,
+  kLidarCoverage,
+  kImuCoverage,
+};
+
 class SensorSynchronizer {
  public:
   explicit SensorSynchronizer(
@@ -31,11 +40,14 @@ class SensorSynchronizer {
   SyncStatus TrySynchronize(SensorBuffers* buffers, double estimate_time,
                             SynchronizedUpdate* update);
 
+  SyncWaitReason wait_reason() const { return wait_reason_; }
+
  private:
   FrontendMode mode_;
   double exposure_time_;
   double first_lidar_time_ = -1.0;
   UpdateKind last_update_ = UpdateKind::kWaiting;
+  SyncWaitReason wait_reason_ = SyncWaitReason::kLidar;
   PointCloud remaining_cloud_;
 };
 

@@ -98,6 +98,20 @@ TEST(Ros2ParametersTest, StartupBufferParameterCanRestoreLegacyBehavior) {
       legacy.describe_parameter("common.buffer_before_first_lidar").read_only);
 }
 
+TEST(Ros2ParametersTest, PublishesStatusWithoutEnablingStageTimingOrGraph) {
+  auto params = test::Parameters("/tmp/status-only-config");
+  rclcpp::Node defaults("status_default",
+                        rclcpp::NodeOptions().parameter_overrides(params));
+  EXPECT_FALSE(ReadLivoConfig(defaults).publish_status);
+  params.emplace_back("diagnostics.publish_status", true);
+  rclcpp::Node node("status_only",
+                    rclcpp::NodeOptions().parameter_overrides(params));
+  const auto config = ReadLivoConfig(node);
+  EXPECT_TRUE(config.publish_status);
+  EXPECT_FALSE(config.system.stage_timing);
+  EXPECT_FALSE(config.system.loop_closure);
+}
+
 TEST(Ros2ParametersTest, RejectsUnsupportedSensorModes) {
   const auto directory = std::filesystem::temp_directory_path() /
                          "livo_atlas_tests/unsupported-sensor-mode";

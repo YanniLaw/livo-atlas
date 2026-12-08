@@ -41,6 +41,13 @@ struct ArchiveProgress {
   std::exception_ptr failure;
 };
 
+struct QueueStatus {
+  std::size_t pending_keyframes = 0;
+  std::chrono::steady_clock::duration oldest_wait{};
+  bool budget_reached = false;
+  bool failed = false;
+};
+
 class ControlReceipt {
  private:
   friend class PoseGraph;
@@ -67,6 +74,7 @@ class PoseGraph {
   std::optional<std::exception_ptr> CheckControl(
       const ControlReceipt& receipt) const;
   LoopSessionStats GetStats() const;
+  QueueStatus GetQueueStatus() const;
   bool Drained() const;
   void Wait(const ControlReceipt* receipt = nullptr);
   void RethrowFailure() const;
@@ -129,7 +137,6 @@ class PoseGraph {
   std::optional<std::uint64_t> resource_limit_submap_id_;
   std::uint64_t latest_sealed_submap_id_ = 0;
   double last_keyframe_time_ = 0;
-  bool budget_stopped_ = false;
   std::chrono::steady_clock::time_point dispatch_time_;
 
   mutable std::mutex mutex_;
@@ -140,6 +147,8 @@ class PoseGraph {
   LoopSessionStats published_stats_;
   std::size_t queued_keyframes_ = 0;
   std::size_t peak_queued_keyframes_ = 0;
+  // The serial worker is the only writer and updates this under mutex_.
+  bool budget_stopped_ = false;
   std::chrono::steady_clock::time_point publication_time_;
   // Only an accepted loop publication carries a dispatch time to the owner.
   std::chrono::steady_clock::time_point published_loop_dispatch_time_;

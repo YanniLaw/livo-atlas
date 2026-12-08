@@ -39,6 +39,8 @@ RigidTransform ReadTransform(ParameterReader& reader,
 void ReadExecutionOptions(ParameterReader& reader, LivoConfig& config) {
   config.system.stage_timing =
       reader.Boolean("diagnostics.stage_timing", config.system.stage_timing);
+  config.publish_status =
+      reader.Boolean("diagnostics.publish_status", config.publish_status);
   config.executor_threads =
       reader.Integer("ros.executor_threads", config.executor_threads);
   if (config.executor_threads < 2) {

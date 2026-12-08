@@ -3,6 +3,7 @@ ros:
 
 diagnostics:
   stage_timing: false
+  publish_status: false
 
 output:
   # Export images, PCD and COLMAP on a dedicated writer.

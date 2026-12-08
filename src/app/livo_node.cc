@@ -27,6 +27,7 @@ using ros_detail::RunProcessing;
 
 constexpr auto kStopCheckInterval = std::chrono::milliseconds(5);
 constexpr auto kSubmapListInterval = std::chrono::seconds(1);
+constexpr auto kSlamStatusInterval = std::chrono::seconds(1);
 constexpr bool kUseSteadyImuClock = LIVO_ATLAS_ROS_VERSION == 2;
 
 LivoConfig ValidateConfig(LivoConfig config) {
@@ -220,7 +221,7 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
     };
   }
   if (trajectory_worker_ || geometry_map_worker_ || submap_publisher_ ||
-      config_.gaussian.enabled) {
+      config_.gaussian.enabled || config_.publish_status) {
     // Outputs may have work while sensor synchronization is waiting.
     callbacks.poll_outputs = [this] { PollOutputs(); };
   }
@@ -299,13 +300,16 @@ void LivoNode::PollOutputs() {
   if (trajectory_worker_) trajectory_worker_->SchedulePendingBuild();
   if (geometry_map_worker_) geometry_map_worker_->SchedulePendingBuild();
   gaussian_.Poll();
-  if (submap_publisher_ && submap_list_dirty_) {
-    const auto now = std::chrono::steady_clock::now();
-    if (now >= next_submap_list_) {
-      submap_publisher_->Publish(system_.CaptureMapView());
-      next_submap_list_ = now + kSubmapListInterval;
-      submap_list_dirty_ = false;
-    }
+  if (!submap_publisher_ && !config_.publish_status) return;
+  const auto now = std::chrono::steady_clock::now();
+  if (submap_publisher_ && submap_list_dirty_ && now >= next_submap_list_) {
+    submap_publisher_->Publish(system_.CaptureMapView());
+    next_submap_list_ = now + kSubmapListInterval;
+    submap_list_dirty_ = false;
+  }
+  if (config_.publish_status && now >= next_status_publish_) {
+    PublishSlamStatus(system_.GetSlamStatus());
+    next_status_publish_ = now + kSlamStatusInterval;
   }
 }
 

@@ -130,6 +130,7 @@ def main():
     else:
         output = Path(tempfile.mkdtemp(prefix='livo-shutdown-test-'))
     samples = []
+    status_samples = []
     master = process = peer = shutdown_ros = None
     logs = []
     params = {}
@@ -140,7 +141,8 @@ def main():
         params.update({'common.img_en': 0, 'imu.imu_en': False,
                        'uav.imu_rate_odom': False, 'keyframes.enabled': False,
                        'submaps.enabled': False, 'loop_closure.enabled': False,
-                       'global_output.enabled': False, 'gaussian.enabled': False})
+                       'global_output.enabled': False, 'gaussian.enabled': False,
+                       'diagnostics.stage_timing': False, 'diagnostics.publish_status': True})
     else:
         params.update({'keyframes.enabled': True, 'submaps.enabled': True,
                        'submaps.mode': 'online', 'gaussian.enabled': True,
@@ -205,7 +207,11 @@ def main():
                     camera = key.startswith('cam_') or key == 'scale'
                     name = ('/laserMapping/' if camera else '/') + key.replace('.', '/')
                     rospy.set_param(name, value)
-                if not args.idle:
+                if args.idle:
+                    from diagnostic_msgs.msg import DiagnosticArray
+                    reader = rospy.Subscriber('/slam_status', DiagnosticArray,
+                                              status_samples.append, queue_size=1)
+                else:
                     from livo_atlas.msg import GaussianRenderFrame
                     reader = rospy.Subscriber('/gaussian_render', GaussianRenderFrame,
                                               receive, queue_size=10)
@@ -221,7 +227,11 @@ def main():
                 def shutdown_ros():
                     observer.destroy_node()
                     rclpy.shutdown()
-                if not args.idle:
+                if args.idle:
+                    from diagnostic_msgs.msg import DiagnosticArray
+                    reader = observer.create_subscription(
+                        DiagnosticArray, '/slam_status', status_samples.append, 1)
+                else:
                     from livo_atlas.msg import GaussianRenderFrame
                     qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
                                      durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -241,18 +251,24 @@ def main():
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError(f'Node did not become ready. See {node_log}')
                 if args.idle:
-                    if 'livo_atlas frontend ready' in node_log.read_text():
+                    if status_samples:
                         break
                 elif samples:
                     break
             if args.idle:
-                # Give the processing thread time to enter its idle wait.
-                time.sleep(.1)
+                assert len(status_samples[0].status) == 1
+                status = status_samples[0].status[0]
+                values = {entry.key: entry.value for entry in status.values}
+                assert status.name == 'livo_atlas/slam' and status.level == status.OK
+                assert values['sync_wait'] == 'lidar' and values['loop_state'] == 'disabled'
+                assert values['pose_version'] == values['frame_count'] == values['pending_keyframes'] == '0'
+                assert float(values['oldest_backend_wait_ms']) == 0
                 began = time.monotonic()
                 process.send_signal(getattr(signal, args.signal))
                 returncode = process.wait(timeout=8)
                 report = dict(directory=str(output), returncode=returncode,
-                              elapsed_seconds=time.monotonic() - began, signal=args.signal)
+                              elapsed_seconds=time.monotonic() - began, signal=args.signal,
+                              slam_status=values)
                 (output / 'result.json').write_text(json.dumps(report, indent=2) + '\n')
                 assert report['returncode'] == 0, report
                 assert report['elapsed_seconds'] < 5, report

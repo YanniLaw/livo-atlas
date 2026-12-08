@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <filesystem>
 #include <future>
 #include <memory>
@@ -21,11 +22,31 @@
 #include "livo_atlas/ros2/livo_config.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
 #include "livo_atlas/ros_common/input_diagnostics.h"
+#include "livo_atlas/ros_common/slam_status_messages.h"
 #include "ros2/fixtures.h"
 #include "ros2/global_output_test_support.h"
 #include "ros_common/processing_test_support.h"
 
 namespace livo_atlas::ros2 {
+
+TEST(Ros2NodeTest, ReportsLoopBudgetAsWarning) {
+  SlamStatus status;
+  status.loop_state = LoopState::kBudgetReached;
+  status.wait_reason = SyncWaitReason::kImuCoverage;
+  status.oldest_backend_wait = std::chrono::milliseconds(5);
+  const rclcpp::Time stamp(10, 0, RCL_ROS_TIME);
+  const auto message =
+      ros_detail::MakeSlamStatusMessage<diagnostic_msgs::msg::DiagnosticArray>(
+          status, stamp);
+  ASSERT_EQ(message.status.size(), 1u);
+  EXPECT_EQ(rclcpp::Time(message.header.stamp), stamp);
+  const auto& item = message.status.front();
+  EXPECT_EQ(item.level, diagnostic_msgs::msg::DiagnosticStatus::WARN);
+  ASSERT_EQ(item.values.size(), 6u);
+  EXPECT_EQ(item.values[0].value, "imu_coverage");
+  EXPECT_EQ(item.values[1].value, "budget_reached");
+  EXPECT_DOUBLE_EQ(std::stod(item.values[3].value), 5);
+}
 
 TEST(Ros2NodeTest, ReportsStartupBufferOverflow) {
   auto params = test::Parameters(

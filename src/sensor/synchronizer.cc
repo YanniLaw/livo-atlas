@@ -8,6 +8,11 @@
 namespace livo_atlas {
 namespace {
 
+struct SyncResult {
+  SyncStatus status;
+  SyncWaitReason wait_reason = SyncWaitReason::kNone;
+};
+
 bool IsEmpty(const TimedPointCloud& measurement) {
   return !measurement.cloud || measurement.cloud->empty();
 }
@@ -28,13 +33,13 @@ void TakeImu(double through_time, std::optional<double> after_time,
   }
 }
 
-SyncStatus SynchronizeScan(FrontendMode mode, SensorBuffers& buffers,
+SyncResult SynchronizeScan(FrontendMode mode, SensorBuffers& buffers,
                            SynchronizedUpdate& update) {
   const bool use_imu = mode == FrontendMode::kLidarInertial;
   const auto& scan = buffers.point_clouds.front();
   if (use_imu && scan.cloud->size() <= 1) {
     buffers.point_clouds.pop_front();
-    return SyncStatus::kInvalidCloud;
+    return {SyncStatus::kInvalidCloud};
   }
   if (use_imu && update.reference_time < 0.0) {
     update.reference_time = scan.timestamp;
@@ -44,13 +49,13 @@ SyncStatus SynchronizeScan(FrontendMode mode, SensorBuffers& buffers,
   update.timestamp = ScanEndTime(scan);
   if (use_imu) {
     if (buffers.latest_imu_time < update.timestamp) {
-      return SyncStatus::kWaiting;
+      return {SyncStatus::kWaiting, SyncWaitReason::kImuCoverage};
     }
     TakeImu(update.timestamp, std::nullopt, buffers, update);
   }
   buffers.point_clouds.pop_front();
   update.kind = use_imu ? UpdateKind::kLidarInertial : UpdateKind::kLidarOnly;
-  return SyncStatus::kReady;
+  return {SyncStatus::kReady};
 }
 
 void SplitScans(double reference_time, double image_time,
@@ -87,7 +92,7 @@ void SplitScans(double reference_time, double image_time,
   }
 }
 
-SyncStatus SynchronizeLivo(double exposure_time, UpdateKind last_update,
+SyncResult SynchronizeLivo(double exposure_time, UpdateKind last_update,
                            SensorBuffers& buffers, PointCloud& remainder,
                            SynchronizedUpdate& update) {
   const double image_time = buffers.images.front().timestamp + exposure_time;
@@ -96,22 +101,24 @@ SyncStatus SynchronizeLivo(double exposure_time, UpdateKind last_update,
     update.timestamp = image_time;
     update.image = std::move(buffers.images.front().bgr);
     buffers.images.pop_front();
-    return SyncStatus::kReady;
+    return {SyncStatus::kReady};
   }
   if (last_update != UpdateKind::kWaiting &&
       last_update != UpdateKind::kVisual) {
-    return SyncStatus::kWaiting;
+    return {SyncStatus::kWaiting};
   }
   if (update.reference_time < 0.0) {
     update.reference_time = buffers.point_clouds.front().timestamp;
   }
   if (image_time < update.reference_time + 0.00001) {
     buffers.images.pop_front();
-    return SyncStatus::kImageDropped;
+    return {SyncStatus::kImageDropped};
   }
-  if (image_time > ScanEndTime(buffers.point_clouds.back()) ||
-      image_time > buffers.imu.back().timestamp) {
-    return SyncStatus::kWaiting;
+  if (image_time > ScanEndTime(buffers.point_clouds.back())) {
+    return {SyncStatus::kWaiting, SyncWaitReason::kLidarCoverage};
+  }
+  if (image_time > buffers.imu.back().timestamp) {
+    return {SyncStatus::kWaiting, SyncWaitReason::kImuCoverage};
   }
 
   TakeImu(image_time, update.reference_time, buffers, update);
@@ -120,40 +127,43 @@ SyncStatus SynchronizeLivo(double exposure_time, UpdateKind last_update,
   update.cloud = std::move(cloud);
   update.timestamp = image_time;
   update.kind = UpdateKind::kLidarInertial;
-  return SyncStatus::kReady;
+  return {SyncStatus::kReady};
 }
 
-SyncStatus Synchronize(FrontendMode mode, double exposure_time,
+SyncResult Synchronize(FrontendMode mode, double exposure_time,
                        UpdateKind last_update, SensorBuffers& buffers,
                        PointCloud& remainder, SynchronizedUpdate& update) {
   if (mode == FrontendMode::kLidarInertialVisual &&
       last_update == UpdateKind::kLidarInertial) {
-    if (buffers.images.empty()) return SyncStatus::kWaiting;
+    if (buffers.images.empty())
+      return {SyncStatus::kWaiting, SyncWaitReason::kImage};
     return SynchronizeLivo(exposure_time, last_update, buffers, remainder,
                            update);
   }
-  if (buffers.point_clouds.empty()) return SyncStatus::kWaiting;
+  if (buffers.point_clouds.empty())
+    return {SyncStatus::kWaiting, SyncWaitReason::kLidar};
   if (IsEmpty(buffers.point_clouds.front())) {
     buffers.point_clouds.pop_front();
-    return SyncStatus::kInvalidCloud;
+    return {SyncStatus::kInvalidCloud};
   }
   if (IsEmpty(buffers.point_clouds.back())) {
     buffers.point_clouds.pop_back();
-    return SyncStatus::kInvalidCloud;
+    return {SyncStatus::kInvalidCloud};
   }
   if (mode != FrontendMode::kLidarOnly && buffers.imu.empty()) {
-    return SyncStatus::kWaiting;
+    return {SyncStatus::kWaiting, SyncWaitReason::kImu};
   }
   switch (mode) {
     case FrontendMode::kLidarOnly:
     case FrontendMode::kLidarInertial:
       return SynchronizeScan(mode, buffers, update);
     case FrontendMode::kLidarInertialVisual:
-      if (buffers.images.empty()) return SyncStatus::kWaiting;
+      if (buffers.images.empty())
+        return {SyncStatus::kWaiting, SyncWaitReason::kImage};
       return SynchronizeLivo(exposure_time, last_update, buffers, remainder,
                              update);
   }
-  return SyncStatus::kWaiting;
+  return {SyncStatus::kWaiting};
 }
 
 }  // namespace
@@ -170,14 +180,15 @@ SyncStatus SensorSynchronizer::TrySynchronize(SensorBuffers* buffers,
   const bool use_first_lidar_time =
       last_update_ == UpdateKind::kWaiting && estimate_time < 0.0;
   next.reference_time = use_first_lidar_time ? first_lidar_time_ : estimate_time;
-  const auto status = Synchronize(mode_, exposure_time_, last_update_, *buffers,
+  const auto result = Synchronize(mode_, exposure_time_, last_update_, *buffers,
                                   remaining_cloud_, next);
+  wait_reason_ = result.wait_reason;
   if (use_first_lidar_time) first_lidar_time_ = next.reference_time;
-  if (status == SyncStatus::kReady) {
+  if (result.status == SyncStatus::kReady) {
     last_update_ = next.kind;
     *update = std::move(next);
   }
-  return status;
+  return result.status;
 }
 
 }  // namespace livo_atlas

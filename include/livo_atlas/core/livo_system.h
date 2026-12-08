@@ -1,6 +1,7 @@
 #ifndef LIVO_ATLAS_CORE_LIVO_SYSTEM_H_
 #define LIVO_ATLAS_CORE_LIVO_SYSTEM_H_
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -69,6 +70,23 @@ struct SensorStep {
   bool needs_sensor_step;
 };
 
+enum class LoopState {
+  kDisabled,
+  kDetecting,
+  kOptimizing,
+  kBudgetReached,
+  kFailed
+};
+
+struct SlamStatus {
+  SyncWaitReason wait_reason = SyncWaitReason::kLidar;
+  LoopState loop_state = LoopState::kDisabled;
+  std::optional<PoseFrontier> pose_frontier;
+  std::size_t pending_keyframes = 0;
+  std::chrono::steady_clock::duration oldest_backend_wait{};
+  bool failed = false;
+};
+
 // The owner serializes processing and consumes callback views before the
 // next update. Enqueue and FailInput may also be called by producers.
 class LivoSystem {
@@ -93,6 +111,7 @@ class LivoSystem {
   MapCorrection GetMapCorrection() const;
   KeyframeReadView GetKeyframeReadView() const;
   std::optional<LoopSessionStats> GetLoopStats() const;
+  SlamStatus GetSlamStatus() const;
   void ApplyPoseUpdate(const PoseUpdate& update);
   // A read may build geometry on this thread. Read errors are local to it.
   GeometrySubmap GetGeometrySubmap(std::uint64_t id);

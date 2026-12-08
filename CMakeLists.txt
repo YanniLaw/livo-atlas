@@ -29,7 +29,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 include(GNUInstallDirs)
 
 if(LIVO_ATLAS_ROS_VERSION STREQUAL "1")
-  find_package(catkin REQUIRED COMPONENTS geometry_msgs nav_msgs sensor_msgs
+  find_package(catkin REQUIRED COMPONENTS diagnostic_msgs geometry_msgs nav_msgs sensor_msgs
     roscpp rospy std_msgs pcl_ros tf message_generation eigen_conversions
     cv_bridge image_transport visualization_msgs)
 endif()

@@ -10,6 +10,7 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros2/measurement_conversions.h"
 #include "livo_atlas/ros_common/input_diagnostics.h"
+#include "livo_atlas/ros_common/slam_status_messages.h"
 #include "livo_atlas/ros_common/topic_limits.h"
 
 namespace livo_atlas::app {
@@ -73,6 +74,10 @@ void LivoNode::SubscribeSensors() {
   auto& node = *ros_node_;
   const auto& options = config_.system;
   context_ = node.get_node_base_interface()->get_context();
+  if (config_.publish_status) {
+    slam_status_ = node.create_publisher<diagnostic_msgs::msg::DiagnosticArray>(
+        "slam_status", 1);
+  }
   publisher_.emplace(node, options.frontend_mode(), config_.image_queue_size,
                      config_.map_publisher, options.stage_timing);
   // Preserve ordering within each subscription while conversions run in parallel.
@@ -132,6 +137,13 @@ void LivoNode::PublishImu(const PropagationResult& result) {
   if (diagnostics_.stage_timing()) {
     ros_detail::LogPropagationInterval(&last_propagation_);
   }
+}
+
+void LivoNode::PublishSlamStatus(const SlamStatus& status) {
+  if (!context_->is_valid()) return;
+  slam_status_->publish(
+      ros_detail::MakeSlamStatusMessage<diagnostic_msgs::msg::DiagnosticArray>(
+          status, ros_node_->now()));
 }
 
 void LivoNode::Fail(std::exception_ptr error) {

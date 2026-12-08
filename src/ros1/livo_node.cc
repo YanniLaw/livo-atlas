@@ -11,6 +11,7 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
 #include "livo_atlas/ros_common/input_diagnostics.h"
+#include "livo_atlas/ros_common/slam_status_messages.h"
 #include "livo_atlas/ros_common/topic_limits.h"
 
 namespace livo_atlas::app {
@@ -63,6 +64,10 @@ void LivoNode::SubscribeSensors() {
   publisher_.emplace(options.frontend_mode(), config_.image_queue_size,
                      config_.map_publisher, options.stage_timing);
   publisher_->Initialize(node, *transport_);
+  if (config_.publish_status) {
+    slam_status_ =
+        node.advertise<diagnostic_msgs::DiagnosticArray>("slam_status", 1);
+  }
   if (options.lidar_enabled) {
     if (options.preprocess.lidar_type == kLivox) {
       lidar_ = SubscribeSensor<livox_ros_driver::CustomMsg, LidarScan>(
@@ -121,6 +126,13 @@ void LivoNode::PublishImu(const PropagationResult& result) {
 
 void LivoNode::Fail(std::exception_ptr error) {
   system_.FailInput(std::move(error));
+}
+
+void LivoNode::PublishSlamStatus(const SlamStatus& status) {
+  if (!ros::ok()) return;
+  slam_status_.publish(
+      ros_detail::MakeSlamStatusMessage<diagnostic_msgs::DiagnosticArray>(
+          status, ros::Time::now()));
 }
 
 }  // namespace livo_atlas::app

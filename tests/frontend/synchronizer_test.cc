@@ -80,6 +80,39 @@ TEST_F(SynchronizerTest, WaitsForRequiredInputsWithoutConsuming) {
   EXPECT_EQ(buffers_.imu.size(), 1);
 }
 
+TEST_F(SynchronizerTest, ReportsWaitReason) {
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kLidar);
+  EXPECT_EQ(Run(), SyncStatus::kWaiting);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kLidar);
+  buffers_.point_clouds.push_back(MakeCloud(100.0, {0, 125}));
+  EXPECT_EQ(Run(), SyncStatus::kWaiting);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kImu);
+  AddImu(100.1875);
+  EXPECT_EQ(Run(), SyncStatus::kWaiting);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kImage);
+  AddImage(100.25);
+  EXPECT_EQ(Run(), SyncStatus::kWaiting);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kLidarCoverage);
+
+  buffers_.point_clouds.back() = MakeCloud(100.0, {0, 125, 250});
+  buffers_.latest_imu_time = 100.25;
+  EXPECT_EQ(Run(), SyncStatus::kWaiting);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kImuCoverage);
+  AddImu(100.25);
+  ASSERT_EQ(Run(), SyncStatus::kReady);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kNone);
+  estimate_time_ = output_.timestamp;
+  ASSERT_EQ(Run(), SyncStatus::kReady);
+  EXPECT_EQ(output_.kind, UpdateKind::kVisual);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kNone);
+
+  buffers_.point_clouds.push_back(MakeCloud(100.25, {0, 125}));
+  AddImu(100.375);
+  AddImage(100.25);
+  EXPECT_EQ(Run(), SyncStatus::kImageDropped);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kNone);
+}
+
 TEST_F(SynchronizerTest, LidarOnlyUsesLastPointWithoutImuOrImage) {
   synchronizer_ = SensorSynchronizer(FrontendMode::kLidarOnly);
   buffers_.point_clouds.push_back(MakeCloud(100.0, {0, 250, 125}));
@@ -98,6 +131,7 @@ TEST_F(SynchronizerTest, LioWaitsForUnroundedCoverageAndIncludesEndImu) {
   AddImu(100.25);
   buffers_.latest_imu_time = std::nextafter(100.125, 0.0);
   EXPECT_EQ(Run(), SyncStatus::kWaiting);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kImuCoverage);
   ASSERT_EQ(buffers_.imu.size(), 3);
   buffers_.latest_imu_time = 100.125;
   ASSERT_EQ(Run(), SyncStatus::kReady);
@@ -263,6 +297,7 @@ TEST_F(SynchronizerTest, PendingVisualUsesPairedImageWithoutNewCloud) {
   ASSERT_TRUE(buffers_.point_clouds.empty());
   ASSERT_EQ(Run(), SyncStatus::kReady);
   EXPECT_EQ(output_.kind, UpdateKind::kVisual);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kNone);
   EXPECT_DOUBLE_EQ(output_.timestamp, 100.125);
   EXPECT_TRUE(buffers_.images.empty());
   AddImage(100.375);
@@ -280,6 +315,7 @@ TEST_F(SynchronizerTest, PendingVisualUsesPairedImageWithoutNewImu) {
   ASSERT_TRUE(buffers_.imu.empty());
   ASSERT_EQ(Run(), SyncStatus::kReady);
   EXPECT_EQ(output_.kind, UpdateKind::kVisual);
+  EXPECT_EQ(synchronizer_.wait_reason(), SyncWaitReason::kNone);
   EXPECT_DOUBLE_EQ(output_.timestamp, 100.125);
   EXPECT_TRUE(buffers_.images.empty());
   AddImage(100.375);

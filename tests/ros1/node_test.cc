@@ -1,3 +1,4 @@
+#include <diagnostic_msgs/DiagnosticArray.h>
 #include <gtest/gtest.h>
 #include <nav_msgs/Odometry.h>
 #include <pcl_conversions/pcl_conversions.h>
@@ -19,11 +20,31 @@
 #include "livo_atlas/common/logging.h"
 #include "livo_atlas/core/livo_config.h"
 #include "livo_atlas/ros1/measurement_conversions.h"
+#include "livo_atlas/ros_common/slam_status_messages.h"
 #include "ros1/global_output_test_support.h"
 #include "ros_common/processing_test_support.h"
 
 namespace livo_atlas::ros1 {
 namespace {
+
+TEST(Ros1NodeTest, ReportsLoopBudgetAsWarning) {
+  SlamStatus status;
+  status.loop_state = LoopState::kBudgetReached;
+  status.wait_reason = SyncWaitReason::kImuCoverage;
+  status.oldest_backend_wait = std::chrono::milliseconds(5);
+  const ros::Time stamp(10, 0);
+  const auto message =
+      ros_detail::MakeSlamStatusMessage<diagnostic_msgs::DiagnosticArray>(
+          status, stamp);
+  ASSERT_EQ(message.status.size(), 1u);
+  EXPECT_EQ(message.header.stamp, stamp);
+  const auto& item = message.status.front();
+  EXPECT_EQ(item.level, diagnostic_msgs::DiagnosticStatus::WARN);
+  ASSERT_EQ(item.values.size(), 6u);
+  EXPECT_EQ(item.values[0].value, "imu_coverage");
+  EXPECT_EQ(item.values[1].value, "budget_reached");
+  EXPECT_DOUBLE_EQ(std::stod(item.values[3].value), 5);
+}
 
 bool WaitFor(const std::function<bool()>& condition) {
   const auto until = ros::WallTime::now() + ros::WallDuration(3);

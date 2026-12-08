@@ -68,6 +68,7 @@ void PoseGraph::Enqueue(WorkItem item, bool keyframe) {
   if (stopping_) throw std::logic_error("Pose graph has stopped");
   if (keyframe && queued_keyframes_ >= loop_options_.max_pending_keyframes)
     throw std::overflow_error("pose_graph.max_pending_keyframes exceeded");
+  item.queued_at = std::chrono::steady_clock::now();
   queue_.push_back(std::move(item));
   if (keyframe) {
     ++queued_keyframes_;
@@ -258,6 +259,19 @@ LoopSessionStats PoseGraph::GetStats() const {
   return stats;
 }
 
+QueueStatus PoseGraph::GetQueueStatus() const {
+  const std::lock_guard<std::mutex> lock(mutex_);
+  QueueStatus status;
+  status.pending_keyframes = queued_keyframes_;
+  if (!queue_.empty()) {
+    status.oldest_wait =
+        std::chrono::steady_clock::now() - queue_.front().queued_at;
+  }
+  status.budget_reached = budget_stopped_;
+  status.failed = static_cast<bool>(failure_);
+  return status;
+}
+
 bool PoseGraph::Drained() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return idle_ && !failure_;
@@ -301,7 +315,11 @@ void PoseGraph::Stop() {
   condition_.notify_all();
   pool.reset();
   // Finish can still take a durable publication after a terminal error.
-  queue_.clear();
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    queue_.clear();
+    queued_keyframes_ = 0;
+  }
   query_report_.reset();
   if (loop_store_ && failure_ && !failure_written_) {
     loop_store_->WriteFailure(failure_);
@@ -375,8 +393,11 @@ void PoseGraph::QueueLoopQuery(std::uint64_t submap_id) {
 }
 
 void PoseGraph::StopLoopQueries() {
-  if (budget_stopped_) return;
-  budget_stopped_ = true;
+  {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (budget_stopped_) return;
+    budget_stopped_ = true;
+  }
   pending_submap_id_.reset();
   ++stats_.resource_limited;
   resource_limit_submap_id_ = latest_sealed_submap_id_;
@@ -489,7 +510,8 @@ void PoseGraph::EnqueueLoopResult(
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_ || failure_) return;
     // Append behind earlier keyframes, even when the input queue is full.
-    queue_.push_back({{}, std::move(complete)});
+    queue_.push_back(
+        {{}, std::move(complete), std::chrono::steady_clock::now()});
     ScheduleDrainLocked();
   } catch (...) {
     Cancel(std::current_exception());

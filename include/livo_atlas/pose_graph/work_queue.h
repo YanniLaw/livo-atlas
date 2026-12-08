@@ -27,6 +27,7 @@ namespace livo_atlas {
 struct WorkItem {
   std::chrono::steady_clock::time_point time;
   std::function<void()> task;
+  std::chrono::steady_clock::time_point queued_at{};
 };
 
 using WorkQueue = std::deque<WorkItem>;

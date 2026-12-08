@@ -15,7 +15,9 @@
 #include "livo_atlas/ros_common/processing.h"
 
 #if LIVO_ATLAS_ROS_VERSION == 1
+#include <diagnostic_msgs/DiagnosticArray.h>
 #include <image_transport/image_transport.h>
+#include <ros/publisher.h>
 #include <ros/subscriber.h>
 
 #include "livo_atlas/ros1/geometry_map_publisher.h"
@@ -23,6 +25,7 @@
 #include "livo_atlas/ros1/livo_publisher.h"
 #include "livo_atlas/ros1/submap_publisher.h"
 #elif LIVO_ATLAS_ROS_VERSION == 2
+#include <diagnostic_msgs/msg/diagnostic_array.hpp>
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
@@ -72,6 +75,7 @@ class LivoNode {
                      double frontend_seconds,
                      const std::optional<MapCorrection>& correction);
   void PublishImu(const PropagationResult& result);
+  void PublishSlamStatus(const SlamStatus& status);
   void Fail(std::exception_ptr error);
   void RunThreads(const ShutdownSignal& shutdown_signal);
   void ObserveSubmapDelta(const OnlineSubmapDelta& update);
@@ -93,11 +97,16 @@ class LivoNode {
   std::unique_ptr<ros_integration::SubmapPublisher> submap_publisher_;
   std::chrono::steady_clock::time_point next_submap_list_ =
       std::chrono::steady_clock::time_point::min();
+  std::chrono::steady_clock::time_point next_status_publish_ =
+      std::chrono::steady_clock::time_point::min();
   bool submap_list_dirty_ = true;
   std::chrono::steady_clock::time_point last_propagation_;
 #if LIVO_ATLAS_ROS_VERSION == 1
+  ros::Publisher slam_status_;
   std::optional<image_transport::ImageTransport> transport_;
 #else
+  rclcpp::Publisher<diagnostic_msgs::msg::DiagnosticArray>::SharedPtr
+      slam_status_;
   rclcpp::Context::SharedPtr context_;
 #endif
   std::optional<ros_integration::LivoPublisher> publisher_;

@@ -2,6 +2,7 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(diagnostic_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(cv_bridge REQUIRED)
@@ -41,7 +42,7 @@ target_link_libraries(livo_atlas_ros2_node livo_atlas_core
   livo_atlas_ros2_conversions "${livo_atlas_typesupport}")
 # The middleware loads its generated type support at runtime.
 add_dependencies(livo_atlas_ros2_node ${PROJECT_NAME})
-ament_target_dependencies(livo_atlas_ros2_node rclcpp nav_msgs geometry_msgs
+ament_target_dependencies(livo_atlas_ros2_node rclcpp nav_msgs geometry_msgs diagnostic_msgs
   visualization_msgs tf2_ros cv_bridge)
 set_target_properties(livo_atlas_ros2_conversions
   livo_atlas_ros2_node PROPERTIES INSTALL_RPATH "$ORIGIN" INSTALL_RPATH_USE_LINK_PATH TRUE)

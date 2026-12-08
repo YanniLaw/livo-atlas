@@ -23,6 +23,7 @@ struct LivoConfig {
   OnlineGaussianOptions gaussian;
   GaussianRenderOptions gaussian_render;
   int executor_threads = 4;
+  bool publish_status = false;
 };
 
 // Reads the shared schema and validates it without opening output files.

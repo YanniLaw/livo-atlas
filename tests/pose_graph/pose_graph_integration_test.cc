@@ -188,6 +188,18 @@ TEST_F(PoseGraphIntegrationTest, BackendNotifiesUntilEachCommitIsAcknowledged) {
   for (int count = 1; count <= 2; ++count) {
     ASSERT_TRUE(wake->WaitFor(count));
     EXPECT_NO_THROW(system_->RethrowFailure());
+    const auto status = system_->GetSlamStatus();
+    EXPECT_EQ(status.loop_state, LoopState::kDisabled);
+    ASSERT_TRUE(status.pose_frontier);
+    EXPECT_EQ(status.pose_frontier->frame_count, count - 1);
+    EXPECT_EQ(status.pending_keyframes, 2 - count);
+    if (count == 1) {
+      EXPECT_GT(status.oldest_backend_wait,
+                std::chrono::steady_clock::duration::zero());
+    } else {
+      EXPECT_EQ(status.oldest_backend_wait,
+                std::chrono::steady_clock::duration::zero());
+    }
     EXPECT_EQ(system_->GetKeyframeReadView().frame_count(),
               static_cast<std::uint64_t>(count - 1));
     EXPECT_NO_THROW(system_->HandleBackendReady());
@@ -210,6 +222,8 @@ TEST_F(PoseGraphIntegrationTest, BackendFailureNotifiesWithoutSensorInput) {
   Enqueue(0, 1);
 
   ASSERT_TRUE(wake->WaitFor(1));
+  EXPECT_TRUE(system_->GetSlamStatus().failed);
+  EXPECT_EQ(system_->GetSlamStatus().loop_state, LoopState::kFailed);
   EXPECT_THROW(system_->CaptureMapView(), std::runtime_error);
   EXPECT_THROW(system_->HandleBackendReady(), std::runtime_error);
   EXPECT_THROW(system_->RethrowFailure(), std::runtime_error);
@@ -750,12 +764,14 @@ TEST_F(PoseGraphIntegrationTest,
   options.max_loops = 1;
   auto wake = std::make_shared<BackendWake>();
   Start(options, [wake] { wake->Notify(); });
+  EXPECT_EQ(system_->GetSlamStatus().loop_state, LoopState::kOptimizing);
   Enqueue(0, 4);
   for (int event = 1; system_->GetPoseFrontier().version == 0; ++event) {
     ASSERT_TRUE(wake->WaitFor(event));
     system_->Update({});
   }
   Append(4, 7);
+  EXPECT_EQ(system_->GetSlamStatus().loop_state, LoopState::kBudgetReached);
   system_->Finish();
   EXPECT_EQ(system_->GetLoopStats()->accepted, 1u);
   EXPECT_EQ(system_->GetLoopStats()->submitted, 1u);

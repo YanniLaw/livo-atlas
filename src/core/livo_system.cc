@@ -907,6 +907,28 @@ PoseFrontier LivoSystem::GetPoseFrontier() const {
   return committed_frontier_;
 }
 
+SlamStatus LivoSystem::GetSlamStatus() const {
+  SlamStatus status;
+  status.wait_reason = synchronizer_.wait_reason();
+  status.failed = static_cast<bool>(session_error_);
+  if (frozen_poses_) status.pose_frontier = committed_frontier_;
+  if (pose_graph_) {
+    const auto queue = pose_graph_->GetQueueStatus();
+    status.pending_keyframes = queue.pending_keyframes;
+    status.oldest_backend_wait = queue.oldest_wait;
+    status.failed = status.failed || queue.failed;
+    if (queue.budget_reached) {
+      status.loop_state = LoopState::kBudgetReached;
+    } else if (options_.loop_closure) {
+      status.loop_state = options_.loop_closure->pose_graph_enabled
+                              ? LoopState::kOptimizing
+                              : LoopState::kDetecting;
+    }
+  }
+  if (status.failed) status.loop_state = LoopState::kFailed;
+  return status;
+}
+
 std::shared_ptr<const PoseSnapshot> LivoSystem::GetPoseSnapshot() const {
   CheckOnlineMapping();
   if (appended_poses_.empty()) return frozen_poses_;

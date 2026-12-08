@@ -24,7 +24,7 @@ endif()
 catkin_package(
   INCLUDE_DIRS include
   LIBRARIES ${livo_atlas_libraries} ${livo_atlas_runtime_libraries}
-  CATKIN_DEPENDS geometry_msgs nav_msgs sensor_msgs roscpp rospy std_msgs
+  CATKIN_DEPENDS diagnostic_msgs geometry_msgs nav_msgs sensor_msgs roscpp rospy std_msgs
     pcl_ros tf message_runtime cv_bridge image_transport visualization_msgs
   DEPENDS PCL OpenCV Sophus
   CFG_EXTRAS catkin_logging.cmake catkin_loop_closure.cmake catkin_optimization.cmake)

@@ -296,6 +296,15 @@ TEST_F(Ros1ParametersTest, ReadsFrontendOpenmpBudget) {
   }
 }
 
+TEST_F(Ros1ParametersTest, PublishesStatusWithoutEnablingStageTimingOrGraph) {
+  EXPECT_FALSE(ReadLivoConfig(*node_).publish_status);
+  node_->setParam("diagnostics/publish_status", true);
+  const auto config = ReadLivoConfig(*node_);
+  EXPECT_TRUE(config.publish_status);
+  EXPECT_FALSE(config.system.stage_timing);
+  EXPECT_FALSE(config.system.loop_closure);
+}
+
 TEST_F(Ros1ParametersTest, SubmapQueriesReadIndependentGeometryOptions) {
   node_->setParam("global_output/submaps/enabled", true);
   EXPECT_THROW(ReadLivoConfig(*node_), std::invalid_argument);
