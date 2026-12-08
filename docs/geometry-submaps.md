@@ -31,7 +31,7 @@ submaps:
 ROS1 在节点所在命名空间读取斜杠形式的参数名，如 `submaps/geometry/enabled`；默认 launch
 没有额外命名空间时为 `/submaps/geometry/enabled`。ROS2 使用点分形式，如
 `submaps.geometry.enabled`。两端读取相同的普通配置。`max_keyframes` 在启用几何时不超过 64，
-驻留子地图数量至少为 2；非法配置在创建输出前拒绝。几何关闭时不会读取其余几何选项。
+驻留子地图数量至少为 2。非法配置在创建输出前拒绝。SDK 几何、整图发布或分块查询至少启用一项时读取几何选项。
 上表数值是初始配置，不代表对所有数据和平台都已调优。
 仓库中的 ROS1 和 ROS2 回放工具也可使用 `--geometry-submaps`，自动启用所需的关键帧、在线子地图
 和几何参数；实际启动配置仍需按上面的 YAML 设置。
