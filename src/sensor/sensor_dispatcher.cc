@@ -106,40 +106,61 @@ bool SensorDispatcher::HasPending() const {
 
 SensorDispatcher::DispatchStatus SensorDispatcher::DispatchOne(
     const CapacityCheck& would_exceed) {
-  bool deferred = false;
-  if (would_exceed) {
-    const Measurement* head;
-    {
-      const std::lock_guard<std::mutex> lock(mutex_);
-      if (failure_) std::rethrow_exception(failure_);
-      if (queue_.empty()) return DispatchStatus::kEmpty;
-      head = &queue_.front().measurement;
-    }
-    // Producers only append. The sole consumer keeps the head alive.
-    deferred = would_exceed(*head);
+  return Dispatch(std::nullopt, would_exceed);
+}
+
+SensorDispatcher::DispatchStatus SensorDispatcher::DispatchOne(
+    Sensor sensor, const CapacityCheck& would_exceed) {
+  return Dispatch(sensor, would_exceed);
+}
+
+SensorDispatcher::DispatchStatus SensorDispatcher::Dispatch(
+    std::optional<Sensor> sensor, const CapacityCheck& would_exceed) {
+  std::unique_lock<std::mutex> lock(mutex_);
+  if (failure_) std::rethrow_exception(failure_);
+  if (queue_.empty()) return DispatchStatus::kEmpty;
+
+  std::deque<Entry>::difference_type offset = 0;
+  if (sensor) {
+    const auto sensor_index = static_cast<std::size_t>(*sensor);
+    const auto selected = std::find_if(
+        queue_.begin(), queue_.end(), [sensor_index](const Entry& entry) {
+          return entry.measurement.index() == sensor_index;
+        });
+    if (selected == queue_.end()) return DispatchStatus::kEmpty;
+    offset = selected - queue_.begin();
   }
 
-  std::optional<Entry> entry;
-  {
-    const std::lock_guard<std::mutex> lock(mutex_);
+  if (would_exceed) {
+    const Measurement& measurement = queue_[offset].measurement;
+    // Appending preserves references and positions. Only the owner removes.
+    lock.unlock();
+    const bool deferred = would_exceed(measurement);
+    lock.lock();
     if (failure_) std::rethrow_exception(failure_);
     if (deferred) return DispatchStatus::kDeferred;
-    if (queue_.empty()) return DispatchStatus::kEmpty;
-    entry.emplace(std::move(queue_.front()));
-    --counters_[entry->measurement.index()].pending;
-    queue_.pop_front();
   }
-  const auto sensor_index = entry->measurement.index();
-  LogStageTiming(kResidenceStages[sensor_index], entry->enqueue_time);
+
+  Entry entry = std::move(queue_[offset]);
+  const auto sensor_index = entry.measurement.index();
+  --counters_[sensor_index].pending;
+  if (offset == 0) {
+    queue_.pop_front();
+  } else {
+    queue_.erase(queue_.begin() + offset);
+  }
+  lock.unlock();
+
+  LogStageTiming(kResidenceStages[sensor_index], entry.enqueue_time);
   const auto admission_start = StartTiming(stage_timing_);
-  const bool accepted = on_measurement_(std::move(entry->measurement));
+  const bool accepted = on_measurement_(std::move(entry.measurement));
   const auto admission_end = StartTiming(stage_timing_);
   if (stage_timing_) {
     LogStageTiming(kAdmissionStages[sensor_index],
                    admission_end - admission_start, admission_end);
   }
   if (!accepted) {
-    const std::lock_guard<std::mutex> lock(mutex_);
+    lock.lock();
     ++counters_[sensor_index].system_rejected;
   }
   return DispatchStatus::kDispatched;

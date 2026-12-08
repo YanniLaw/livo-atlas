@@ -9,6 +9,7 @@
 #include <exception>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <variant>
 
 #include "livo_atlas/sensor/lidar_scan.h"
@@ -21,8 +22,7 @@ struct SensorBufferOptions;
 // Enumerator values correspond to SensorDispatcher::Measurement alternatives.
 enum class Sensor { kLidar, kImu, kImage };
 
-// Producers enqueue owned measurements. One system owner
-// dispatches them in enqueue order, including the LiDAR anchors for driver_fix.
+// Producers enqueue owned measurements. One system owner dispatches them.
 class SensorDispatcher {
  public:
   using Measurement = std::variant<LidarScan, Imu, TimedImage>;
@@ -55,6 +55,11 @@ class SensorDispatcher {
   // Only the owner dispatches. Both callbacks run outside the queue lock and
   // must not reenter DispatchOne(). A deferred head stays in the queue.
   DispatchStatus DispatchOne(const CapacityCheck& would_exceed = {});
+
+  // Checks the earliest queued measurement from this sensor, leaving every
+  // other measurement in place.
+  DispatchStatus DispatchOne(Sensor sensor, const CapacityCheck& would_exceed);
+
   bool HasPending() const;
   bool Close();
 
@@ -69,6 +74,9 @@ class SensorDispatcher {
     Measurement measurement;
     Clock::time_point enqueue_time;
   };
+
+  DispatchStatus Dispatch(std::optional<Sensor> sensor,
+                          const CapacityCheck& would_exceed);
 
   const bool stage_timing_;
   const MeasurementCallback on_measurement_;

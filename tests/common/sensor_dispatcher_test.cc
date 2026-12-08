@@ -307,6 +307,42 @@ TEST(SensorDispatchTest, DispatchesMeasurementsInEnqueueOrder) {
   EXPECT_EQ(received, expected);
 }
 
+TEST(SensorDispatchTest, DispatchesOldestRequestedSensor) {
+  const auto options = test::Options(FrontendMode::kLidarOnly);
+  std::vector<double> received;
+  SensorDispatcher dispatcher(
+      options.sensor_buffer, false, [&](auto measurement) {
+        received.push_back(std::visit(
+            [](const auto& sample) { return sample.timestamp; }, measurement));
+        return true;
+      });
+  ASSERT_TRUE(dispatcher.Add(test::Scan(100)));
+  EXPECT_EQ(dispatcher.DispatchOne(Sensor::kImu, {}), DispatchStatus::kEmpty);
+  ASSERT_TRUE(dispatcher.Add(Imu{100.0625}));
+  ASSERT_TRUE(dispatcher.Add(TimedImage{100.125, {}}));
+  ASSERT_TRUE(dispatcher.Add(Imu{100.1875}));
+
+  EXPECT_EQ(dispatcher.DispatchOne(Sensor::kImu,
+                                   [](const auto& measurement) {
+                                     EXPECT_DOUBLE_EQ(
+                                         std::get<Imu>(measurement).timestamp,
+                                         100.0625);
+                                     return true;
+                                   }),
+            DispatchStatus::kDeferred);
+  EXPECT_EQ(dispatcher.GetStats()[1].pending, 2u);
+  EXPECT_TRUE(received.empty());
+
+  EXPECT_EQ(dispatcher.DispatchOne(Sensor::kImu, {}),
+            DispatchStatus::kDispatched);
+  EXPECT_EQ(dispatcher.GetStats()[1].pending, 1u);
+  for (int i = 0; i < 3; ++i) {
+    ASSERT_EQ(dispatcher.DispatchOne(), DispatchStatus::kDispatched);
+  }
+  EXPECT_EQ(dispatcher.DispatchOne(), DispatchStatus::kEmpty);
+  EXPECT_EQ(received, (std::vector<double>{100.0625, 100, 100.125, 100.1875}));
+}
+
 TEST(SensorDispatchTest, DeferredHeadCanBeDispatchedOnce) {
   const auto options = test::Options(FrontendMode::kLidarOnly);
   int deliveries = 0;
@@ -330,35 +366,43 @@ TEST(SensorDispatchTest, DeferredHeadCanBeDispatchedOnce) {
 TEST(SensorDispatchTest, ProducerCanEnqueueDuringCapacityCheckAndDelivery) {
   auto options = test::Options(FrontendMode::kLidarOnly);
   options.sensor_buffer.max_lidar_scans = 1;
-  for (const bool during_check : {false, true}) {
-    SCOPED_TRACE(during_check);
-    DispatchGate gate;
-    SensorDispatcher input(options.sensor_buffer, false, [&](auto) {
-      if (!during_check) gate.Pause();
-      return true;
-    });
-    ASSERT_TRUE(input.Add(test::Scan(100)));
-    auto consumer = std::async(std::launch::async, [&] {
-      return input.DispatchOne([&](const auto&) {
-        if (during_check) gate.Pause();
-        return false;
+  for (const bool select_lidar : {false, true}) {
+    SCOPED_TRACE(select_lidar);
+    for (const bool during_check : {false, true}) {
+      SCOPED_TRACE(during_check);
+      DispatchGate gate;
+      SensorDispatcher dispatcher(
+          options.sensor_buffer, false, [&](auto measurement) {
+            EXPECT_DOUBLE_EQ(std::get<LidarScan>(measurement).timestamp, 100);
+            if (!during_check) gate.Pause();
+            return true;
+          });
+      if (select_lidar) ASSERT_TRUE(dispatcher.Add(TimedImage{99.875, {}}));
+      ASSERT_TRUE(dispatcher.Add(test::Scan(100)));
+      ASSERT_TRUE(dispatcher.Add(TimedImage{100.0625, {}}));
+      auto consumer = std::async(std::launch::async, [&] {
+        const auto check = [&](const auto&) {
+          if (during_check) gate.Pause();
+          return false;
+        };
+        return select_lidar ? dispatcher.DispatchOne(Sensor::kLidar, check)
+                            : dispatcher.DispatchOne(check);
       });
-    });
-    const bool entered = gate.Wait();
-    auto producer = std::async(std::launch::async, [&] {
-      // During delivery, the scan has already freed its slot. During the
-      // preflight check, append to the available IMU queue instead.
-      return during_check ? input.Add(Imu{100.125})
-                          : input.Add(test::Scan(101));
-    });
-    const auto enqueued = producer.wait_for(kTimeout / 2);
-    gate.Release();
+      const bool entered = gate.Wait();
+      auto producer = std::async(std::launch::async, [&] {
+        // During delivery, the scan has already freed its slot.
+        return during_check ? dispatcher.Add(Imu{100.125})
+                            : dispatcher.Add(test::Scan(101));
+      });
+      const auto enqueued = producer.wait_for(kTimeout / 2);
+      gate.Release();
 
-    EXPECT_TRUE(entered);
-    EXPECT_EQ(enqueued, std::future_status::ready);
-    EXPECT_TRUE(producer.get());
-    EXPECT_EQ(consumer.get(), DispatchStatus::kDispatched);
-    EXPECT_TRUE(input.HasPending());
+      EXPECT_TRUE(entered);
+      EXPECT_EQ(enqueued, std::future_status::ready);
+      EXPECT_TRUE(producer.get());
+      EXPECT_EQ(consumer.get(), DispatchStatus::kDispatched);
+      EXPECT_EQ(dispatcher.GetStats()[0].pending, during_check ? 0u : 1u);
+    }
   }
 }
 
@@ -370,10 +414,12 @@ TEST(SensorDispatchTest, RechecksFailureAfterCapacityCheck) {
     ++deliveries;
     return true;
   });
+  ASSERT_TRUE(input.Add(TimedImage{99.875, {}}));
   ASSERT_TRUE(input.Add(test::Scan(100)));
+  ASSERT_TRUE(input.Add(Imu{100.0625}));
   DispatchGate gate;
   auto consumer = std::async(std::launch::async, [&] {
-    return input.DispatchOne([&](const auto&) {
+    return input.DispatchOne(Sensor::kLidar, [&](const auto&) {
       gate.Pause();
       return false;
     });
