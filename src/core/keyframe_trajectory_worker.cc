@@ -3,28 +3,15 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <random>
 #include <stdexcept>
 #include <utility>
 
 #include "livo_atlas/common/logging.h"
+#include "livo_atlas/common/producer_id.h"
 #include "livo_atlas/core/livo_system.h"
 
 namespace livo_atlas {
 namespace {
-
-std::string ProducerId() {
-  std::random_device random;
-  std::string id;
-  id.reserve(32);
-  constexpr char kHex[] = "0123456789abcdef";
-  for (int i = 0; i < 4; ++i) {
-    const std::uint32_t value = random();
-    for (int shift = 28; shift >= 0; shift -= 4)
-      id.push_back(kHex[(value >> shift) & 15]);
-  }
-  return id;
-}
 
 std::string ErrorText(std::exception_ptr error) {
   try {
