@@ -10,6 +10,8 @@
 
 **规格**　[SLAM 输入可靠性与长时运行设计](../specs/2026-12-09-slam-runtime-design.md)
 
+**验收**　[独立 CMake、双 ROS 与原速回放记录](../../regression-tools.md#2026-12-09-输入接纳与设备重启)
+
 ## 公共约束
 
 - 以 `6c83e59` 为代码与回放基线。范围为 `livo_atlas` 包。使用现有依赖、包级头文件布局及 YAML，遵循仓库 Google C++ 格式，函数定义之间空一行。
@@ -40,20 +42,20 @@
 普通入口 `DispatchOne(const CapacityCheck& would_exceed = {})` 仍用于 FIFO。指定入口的 `kEmpty`
 表示队列内没有该流，`kDeferred` 表示该流的第一条样本需等待容量。
 
-- [ ] 新增 `SensorDispatchTest.DispatchesOldestRequestedSensor`。按 LiDAR `100`、IMU
+- [x] 新增 `SensorDispatchTest.DispatchesOldestRequestedSensor`。按 LiDAR `100`、IMU
   `100.0625`、图像 `100.125`、IMU `100.1875 s` 入队。对 IMU 使用总是受限的容量检查，
   断言 `kDeferred`、零交付和两个待处理 IMU。允许接纳后只取 `100.0625 s` 的 IMU，
   剩余普通出队顺序为 LiDAR、图像、IMU。另断言指定流缺失时返回 `kEmpty`。
-- [ ] 将现有 `ProducerCanEnqueueDuringCapacityCheckAndDelivery` 和
+- [x] 将现有 `ProducerCanEnqueueDuringCapacityCheckAndDelivery` 和
   `RechecksFailureAfterCapacityCheck` 扩展到指定流选中的样本位于队列中间的情形。沿用
   闩锁，在锁外容量检查时追加数据或注入首个异常，核对计数和错误。用
   `cmake --build "$sdk_build" --target sensor_dispatcher_test --parallel 2` 确认 RED。
-- [ ] 在 `SensorDispatcher` 增加共用私有实现 `Dispatch(std::optional<Sensor>, const CapacityCheck&)`。
+- [x] 在 `SensorDispatcher` 增加共用私有实现 `Dispatch(std::optional<Sensor>, const CapacityCheck&)`。
   普通选择为下标 0，指定流选择为匹配该类型的最小下标。持锁定位，锁外检查容量，
   持锁重新检查失败并移出选中项。生产者只追加，因此两个临界区之间保留数字下标和选中
   测量的引用。使用 `pop_front()` 处理队首，移除中间项时更新所属流的计数。锁外调用既有
   接纳回调与计时路径。空容量检查的普通路径一次持锁完成出队。
-- [ ] 在独立 SDK 和 Noetic 构建 `sensor_dispatcher_test` 并执行
+- [x] 在独立 SDK 和 Noetic 构建 `sensor_dispatcher_test` 并执行
   `ctest --output-on-failure -R '(^|_)sensor_dispatcher_test$'`。提交
   `feat: dispatch the oldest sample from a requested sensor`。
 
@@ -64,29 +66,29 @@
 处理受阻时的接纳，返回值表示是否消费了一条输入。增加
 `WouldExceedInputLimit(const SensorDispatcher::Measurement&) const -> bool` 复用现有三个类型重载。
 
-- [ ] 在 `sensor_dispatcher_test.cc` 增加 `ImuBehindBlockedLidarCompletesLio`。
+- [x] 在 `sensor_dispatcher_test.cc` 增加 `ImuBehindBlockedLidarCompletesLio`。
   将 `max_lidar_scans` 设为 1。先处理 `100.0 s` LiDAR 至等待，然后把 `100.25 s`
   LiDAR 放在 IMU `100.03125`、`100.15625 s` 之前入队。与 IMU 先入队的对照比较
   就绪更新、剩余 LiDAR 和失败状态。已有第一条 IMU 时也重复，覆盖 `kImuCoverage`。
-- [ ] 增加 `ImageBehindBlockedLidarCompletesLivo`。用默认 3 秒时间跨度，输入
+- [x] 增加 `ImageBehindBlockedLidarCompletesLivo`。用默认 3 秒时间跨度，输入
   `100.0` 到 `103.0 s` 的 31 次扫描与 `100.1875 s` IMU。等图像时先入队 `103.1 s`
   LiDAR，再入队 `100.125 s` 图像。与图像先入队的对照比较同步结果。
   在 `input_seal_test.cc` 增加 `DrainAdmitsImageBehindBlockedLidar`，用同组输入验证排空
   能接纳该图像并收尾。沿用 `DrainSensorsDeliversPendingVisual` 校验已初始化 LIVO 的成对尾帧。
-- [ ] 增加 `DriverFixPreservesLidarImuOrderWhenBlocked`，用同一 LIO 序列加
+- [x] 增加 `DriverFixPreservesLidarImuOrderWhenBlocked`，用同一 LIO 序列加
   `driver_fix=true` 核对两条待处理 IMU 保持原次序并进入现有超限路径。再核对缺少可接纳
   所需输入时仍由队首接纳报告首次错误。先运行 `sensor_dispatcher_test` 和
   `input_seal_test`，确认两个可恢复的队头受阻用例在旧逻辑中出现 `overflow_error`。
-- [ ] 让 `DispatchAfterSyncWait()` 使用最近的 `synchronizer_.wait_reason()`。按规格中的
+- [x] 让 `DispatchAfterSyncWait()` 使用最近的 `synchronizer_.wait_reason()`。按规格中的
   对应表调用任务 1 接口。仅在实际消费一条所需数据时返回，否则转交普通队首接纳。
   `ProcessSensors()` 在 `kDeferred` 加 `kWaiting` 时调用此函数。`DrainSensors()`
   封闭接入队列后，继续先完成就绪更新，再按容量接纳下一条输入。遇到 `kDeferred`
   也调用同一函数。成功消费和交付时保留缓冲采样，数目受每批和每次处理约束。
-- [ ] 在独立 SDK 和 Noetic 执行 `sensor_dispatcher_test`、`input_seal_test`、
+- [x] 在独立 SDK 和 Noetic 执行 `sensor_dispatcher_test`、`input_seal_test`、
   `synchronizer_test`、`livo_system_test`、`processing_test`。核对
   `AdmitsImuWhenPropagationCanBeTrimmed` 和 `PreservesDriverFixAnchorOrderAndImageFifo` 通过。
   提交 `fix: admit needed sensor input when the queue head is blocked`。
-- [ ] 处理复核发现的传播队列边界。在满 LiDAR 队首后提供可推进同步的 IMU，同时使现有
+- [x] 处理复核发现的传播队列边界。在满 LiDAR 队首后提供可推进同步的 IMU，同时使现有
   传播队列含有已覆盖的样本。用 `CoveringImuReclaimsPropagationSpace` 复现在线误报，
   修复后验证在线与排空均交付该估计，传播队列保留与估计时间相等的样本。
 
@@ -95,46 +97,46 @@
 **接口**　`last_lidar_time_` 使用 `std::optional<double>`。`SlamStatus` 追加
 `std::uint64_t lidar_rollback_rejections = 0`，两端 `slam_status` 用同名 KeyValue。
 
-- [ ] 替换 `LidarRollbackResetsCapacityWithoutCountingEmptyScans` 的回拨预期。
+- [x] 替换 `LidarRollbackResetsCapacityWithoutCountingEmptyScans` 的回拨预期。
   对已入队 `100` 和 `100.5 s` 的两帧拒绝 `99 s`，保留两帧及容量，并核对回拨计数 1。
   空扫描和无效扫描继续按已有验证处理。更新 `EmptyCloudCannotErasePendingScanBeforeRollback`，
   在 `200 s` 排队后拒绝 `199 s`，最终交付 `200.125 s`。
-- [ ] 用 `LidarRollbackKeepsImuAnchor` 替代 `NegativeLidarRollbackWaitsForTheNextDriverAnchor`。
+- [x] 用 `LidarRollbackKeepsImuAnchor` 替代 `NegativeLidarRollbackWaitsForTheNextDriverAnchor`。
   分别开启和关闭启动缓存，接纳 `100 s` 的 LiDAR 后拒绝 `-0.25 s`，
   再用 `100.125 s` 的 IMU 补齐原扫描。继续接纳时间增加的观测。用
   `RejectsRollbackAfterNegativeOne` 验证已接纳 `-1.0 s` 也能拒绝 `-1.25 s`。
   复用 `NegativeLidarTimeDoesNotReleaseStartupData` 覆盖有序负时间前缀和首个非负锚点。
-- [ ] 增加 `QueuedLidarRollbackDoesNotReplaceValidScan`，核对经 `Enqueue()` 的回拨同时累加
+- [x] 增加 `QueuedLidarRollbackDoesNotReplaceValidScan`，核对经 `Enqueue()` 的回拨同时累加
   `lidar_rollback_rejections` 和 LiDAR 的 `system_rejected`。先在独立构建
   `livo_system_test` 验证旧回拨行为失败。涉及新字段的断言随字段声明一起编译。
-- [ ] 在 `AddLidar()` 预处理确认有效后执行严格小于上一接受时间的检查。
+- [x] 在 `AddLidar()` 预处理确认有效后执行严格小于上一接受时间的检查。
   回拨直接返回 false，记录计数。首次非负锚点由 `have_first_lidar_` 驱动，
   最近接纳时间在成功后更新。检查 `WouldExceedInputLimit()` 会把待拒绝的回拨帧交给接纳，
   避免把它误报为容量受限。IMU/图像启动条件根据首个非负锚点判断，IMU 整秒修正取已接纳
   的时间。整理 `AcceptLidarAnchor()` 中此前服务于会话内二次锚定的分支，保留启动批次的校正、
   截断、计数和接纳顺序。
-- [ ] 从所有者读入 `SlamStatus`，在共用消息转换末尾追加计数。两端节点的状态转换用例读取
+- [x] 从所有者读入 `SlamStatus`，在共用消息转换末尾追加计数。两端节点的状态转换用例读取
   `lidar_rollback_rejections` 并核对值。运行独立 SDK 和 Noetic 的核心测试，
   再运行两端节点测试。提交 `fix: reject lidar timestamp regressions within a session`。
 
 ## 任务 4　会话重启与实际回放
 
-- [ ] 在 `geometry_system_test.cc` 增加 `DeviceRestartStartsNewArchive`。建立在线子地图后给
+- [x] 在 `geometry_system_test.cc` 增加 `DeviceRestartStartsNewArchive`。建立在线子地图后给
   第一会话接纳较高时基扫描，拒绝回拨，正常 `DrainSensors()` 与 `Finish()`。
   用不同输出目录的新实例接纳低时基输入，封口后各自通过 `OpenMap()` 读回。
   核对两份独立的帧编号、原始时间和位姿覆盖。保留之前的只读视图直到新会话结束。
-- [ ] 更新 `docs/ros-builds.md` 的会话重启与诊断用法。设备确认重启后，用现有停机命令封口，
+- [x] 更新 `docs/ros-builds.md` 的会话重启与诊断用法。设备确认重启后，用现有停机命令封口，
   为下次启动指定新的 `output.directory`。核对 `slam_status` 的回拨计数和新实例的首帧。
-- [ ] 运行独立 CMake、Noetic 与 Humble 相关套件和公开头检查。Noetic 在独立 ROS master
+- [x] 运行独立 CMake、Noetic 与 Humble 相关套件和公开头检查。Noetic 在独立 ROS master
   运行 `lidar_callback_test`。Humble 运行 `ros2_node_test`。两端运行
   `shutdown_process_idle`、`sensor_dispatcher_test`、`geometry_system_test` 和
   `pose_graph_integration_test`。主用例以 CTest 结果和 GTest 断言为准。
-- [ ] 冻结当前 Noetic 源码、节点和实际加载的共享库，作为候选快照。基线可使用
+- [x] 冻结当前 Noetic 源码、节点和实际加载的共享库，作为候选快照。基线可使用
   `6c83e59` 的同配置冻结快照。两份 bag 在独立目录按 1 倍速回放，Retail 136 秒，
   CBD 119 秒。记录并匹配输入计数、前端更新类型与传感器时间、原始轨迹、关键帧哈希、
   回环接纳和封口位姿。归档的异步提交尾部有差异时，对照相同的派发前缀与共同覆盖位姿。
   记录阶段 P95/P99 作为后续慢帧复测基线。[跨机器构建与回放](../../regression-tools.md#在另一台电脑运行) · [主机采样](../../regression-tools.md#原速回放与主机状态)
-- [ ] 在 `docs/regression-tools.md` 保存三种构建、受控试验与两包结果。提交
+- [x] 在 `docs/regression-tools.md` 保存三种构建、受控试验与两包结果。提交
   `test: verify slam input ordering and session restart`。
 
 ## 后续实施顺序
