@@ -17,6 +17,8 @@
 
 namespace livo_atlas::ros_detail {
 
+inline constexpr std::uint32_t kXyziPointStep = 16;
+
 inline void StoreFloat32(double value, std::uint8_t* destination) {
   if (!std::isfinite(value) ||
       std::abs(value) > std::numeric_limits<float>::max())
@@ -29,6 +31,23 @@ inline void StoreFloat32(double value, std::uint8_t* destination) {
   std::memcpy(&bits, &converted, sizeof(bits));
   for (int i = 0; i < 4; ++i)
     destination[i] = static_cast<std::uint8_t>(bits >> (8 * i));
+}
+
+template <typename Cloud>
+void SetXyziLayout(Cloud& cloud) {
+  cloud.height = 1;
+  cloud.is_bigendian = false;
+  cloud.point_step = kXyziPointStep;
+  cloud.is_dense = true;
+  cloud.fields.resize(4);
+  constexpr const char* kNames[] = {"x", "y", "z", "intensity"};
+  for (std::size_t i = 0; i < cloud.fields.size(); ++i) {
+    auto& field = cloud.fields[i];
+    field.name = kNames[i];
+    field.offset = static_cast<std::uint32_t>(4 * i);
+    field.datatype = field.FLOAT32;
+    field.count = 1;
+  }
 }
 
 // ROS1 and ROS2 generated messages use the same schema and little-endian
@@ -82,19 +101,7 @@ std::pair<Message, Cloud> MakeGeometryMessages(
   message.max_cached_points = source.options.max_cached_points;
   message.max_message_bytes = source.options.max_message_bytes;
   message.effective_max_points = source.effective_max_points;
-  cloud.height = 1;
-  cloud.is_bigendian = false;
-  cloud.point_step = 16;
-  cloud.is_dense = true;
-  cloud.fields.resize(4);
-  const char* names[] = {"x", "y", "z", "intensity"};
-  for (std::size_t i = 0; i < cloud.fields.size(); ++i) {
-    auto& field = cloud.fields[i];
-    field.name = names[i];
-    field.offset = static_cast<std::uint32_t>(4 * i);
-    field.datatype = field.FLOAT32;
-    field.count = 1;
-  }
+  SetXyziLayout(cloud);
   try {
     if (source.status == GeometryMapStatus::kReady) {
       ValidateGeometryOptions(geometry);

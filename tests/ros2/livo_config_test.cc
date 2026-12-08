@@ -395,6 +395,45 @@ TEST(Ros2ParametersTest, ReadsOnlineSubmapModeAndValidatesBounds) {
   EXPECT_DOUBLE_EQ(config.system.online_submaps.translation_threshold, 3.0);
 }
 
+TEST(Ros2ParametersTest, SubmapQueriesReadIndependentGeometryOptions) {
+  const auto directory = std::filesystem::temp_directory_path() /
+                         "livo_atlas_tests/submap-query-config";
+  auto params = test::Parameters(directory.string());
+  params.emplace_back("global_output.submaps.enabled", true);
+  {
+    rclcpp::Node node("no_global_output",
+                      rclcpp::NodeOptions().parameter_overrides(params));
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
+  }
+  params.emplace_back("global_output.enabled", true);
+  {
+    rclcpp::Node node("no_online_submaps",
+                      rclcpp::NodeOptions().parameter_overrides(params));
+    EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
+  }
+  params.emplace_back("keyframes.enabled", true);
+  params.emplace_back("submaps.enabled", true);
+  params.emplace_back("submaps.mode", "online");
+  params.emplace_back("submaps.geometry.voxel_size", 0.3);
+  params.emplace_back("submaps.geometry.max_voxels_per_submap", 50000);
+  params.emplace_back("submaps.geometry.max_points_per_keyframe", 200000);
+  {
+    rclcpp::Node node("valid_queries",
+                      rclcpp::NodeOptions().parameter_overrides(params));
+    const auto config = ReadLivoConfig(node);
+    EXPECT_TRUE(config.map_publisher.submaps_enabled);
+    EXPECT_FALSE(config.system.geometry.enabled);
+    EXPECT_DOUBLE_EQ(config.system.geometry.voxel_size, 0.3);
+    EXPECT_EQ(config.system.geometry.max_voxels_per_submap, 50000);
+    EXPECT_EQ(config.system.geometry.max_points_per_keyframe, 200000);
+  }
+  params.emplace_back("submaps.max_keyframes", 65);
+  rclcpp::Node node("too_many_members",
+                    rclcpp::NodeOptions().parameter_overrides(params));
+  EXPECT_THROW(ReadLivoConfig(node), std::invalid_argument);
+  EXPECT_FALSE(std::filesystem::exists(directory));
+}
+
 TEST(Ros2ParametersTest, ReadsGeometryOptionsAndRejectsInvalidBounds) {
   auto params = test::Parameters("/tmp/livo_atlas_geometry_parameters");
   params.emplace_back("keyframes.enabled", true);

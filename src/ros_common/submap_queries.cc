@@ -26,10 +26,10 @@ std::shared_ptr<const SubmapCloud> PackCloud(const PoseFrontier& frontier,
   cloud->parent_from_submap = submap.parent_from_submap;
   cloud->stamp_ns = stamp_ns;
   cloud->point_count = static_cast<std::uint32_t>(voxels.size());
-  cloud->bytes.resize(voxels.size() * 16);
+  cloud->bytes.resize(voxels.size() * kXyziPointStep);
   for (std::size_t i = 0; i < voxels.size(); ++i) {
     const auto& voxel = voxels[i];
-    auto* bytes = cloud->bytes.data() + 16 * i;
+    auto* bytes = cloud->bytes.data() + kXyziPointStep * i;
     StoreFloat32(voxel.centroid.x(), bytes);
     StoreFloat32(voxel.centroid.y(), bytes + 4);
     StoreFloat32(voxel.centroid.z(), bytes + 8);

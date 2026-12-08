@@ -21,6 +21,7 @@
 #include "livo_atlas/ros1/geometry_map_publisher.h"
 #include "livo_atlas/ros1/keyframe_trajectory_publisher.h"
 #include "livo_atlas/ros1/livo_publisher.h"
+#include "livo_atlas/ros1/submap_publisher.h"
 #elif LIVO_ATLAS_ROS_VERSION == 2
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -31,6 +32,7 @@
 #include "livo_atlas/ros2/geometry_map_publisher.h"
 #include "livo_atlas/ros2/keyframe_trajectory_publisher.h"
 #include "livo_atlas/ros2/livo_publisher.h"
+#include "livo_atlas/ros2/submap_publisher.h"
 #else
 #error "The mapping node requires ROS1 or ROS2"
 #endif
@@ -88,6 +90,10 @@ class LivoNode {
   std::unique_ptr<KeyframeTrajectoryWorker> trajectory_worker_;
   std::unique_ptr<ros_integration::GeometryMapPublisher> geometry_publisher_;
   std::unique_ptr<GeometryMapWorker> geometry_map_worker_;
+  std::unique_ptr<ros_integration::SubmapPublisher> submap_publisher_;
+  std::chrono::steady_clock::time_point next_submap_list_ =
+      std::chrono::steady_clock::time_point::min();
+  bool submap_list_dirty_ = true;
   std::chrono::steady_clock::time_point last_propagation_;
 #if LIVO_ATLAS_ROS_VERSION == 1
   std::optional<image_transport::ImageTransport> transport_;

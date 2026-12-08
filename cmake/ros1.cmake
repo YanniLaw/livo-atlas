@@ -1,7 +1,9 @@
 add_message_files(FILES TrajectoryKeyframe.msg KeyframeTrajectory.msg
   GeometryMapSource.msg GeometryMapParameters.msg GeometryMap.msg
+  SubmapEntry.msg SubmapList.msg
   GaussianRenderSource.msg GaussianRenderFrame.msg
   GaussianViewRequest.msg GaussianView.msg GaussianViewExpiry.msg)
+add_service_files(FILES SubmapQuery.srv)
 generate_messages(DEPENDENCIES std_msgs geometry_msgs sensor_msgs)
 
 set(livo_atlas_runtime_libraries ${CMAKE_THREAD_LIBS_INIT})
@@ -32,9 +34,9 @@ target_include_directories(livo_atlas_ros1_conversions PUBLIC ${catkin_INCLUDE_D
 target_link_libraries(livo_atlas_ros1_conversions PUBLIC livo_atlas::core
   ${catkin_LIBRARIES})
 add_library(livo_atlas_ros1_node src/ros1/livo_node.cc src/ros1/livo_config.cc
-  src/ros_common/processing.cc
+  src/ros_common/processing.cc src/ros_common/submap_queries.cc
   src/ros1/livo_publisher.cc src/ros1/keyframe_trajectory_publisher.cc
-  src/ros1/geometry_map_publisher.cc)
+  src/ros1/geometry_map_publisher.cc src/ros1/submap_publisher.cc)
 if(TARGET livo_atlas_online_gaussian)
   target_sources(livo_atlas_ros1_node PRIVATE src/ros1/gaussian_render_publisher.cc)
   target_link_libraries(livo_atlas_ros1_node PUBLIC livo_atlas_online_gaussian)

@@ -26,6 +26,7 @@ using ros_detail::ProcessingEvent;
 using ros_detail::RunProcessing;
 
 constexpr auto kStopCheckInterval = std::chrono::milliseconds(5);
+constexpr auto kSubmapListInterval = std::chrono::seconds(1);
 constexpr bool kUseSteadyImuClock = LIVO_ATLAS_ROS_VERSION == 2;
 
 LivoConfig ValidateConfig(LivoConfig config) {
@@ -135,7 +136,12 @@ LivoNode::LivoNode(std::shared_ptr<RosNode> ros_node, LivoConfig config)
           publisher->Publish(snapshot);
         });
   }
-  if (trajectory_worker_ || geometry_map_worker_ || config_.gaussian.enabled) {
+  if (config_.map_publisher.submaps_enabled) {
+    submap_publisher_ = std::make_unique<ros_integration::SubmapPublisher>(
+        *ros_node_, config_.system.geometry, config_.map_publisher.map_frame);
+  }
+  if (trajectory_worker_ || geometry_map_worker_ || submap_publisher_ ||
+      config_.gaussian.enabled) {
     system_.SetOnlineSubmapDeltaCallback(
         [this](const auto& update) { ObserveSubmapDelta(update); });
   }
@@ -157,6 +163,8 @@ void LivoNode::Spin(const ShutdownSignal& shutdown_signal) {
 }
 
 bool LivoNode::Finish() {
+  // Spin has joined the executor. Release the service before sealing storage.
+  submap_publisher_.reset();
   try {
     // Withdraw preview output before terminal backend work can block.
     gaussian_.StopPreview();
@@ -211,7 +219,8 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
       PublishImu(result);
     };
   }
-  if (trajectory_worker_ || geometry_map_worker_ || config_.gaussian.enabled) {
+  if (trajectory_worker_ || geometry_map_worker_ || submap_publisher_ ||
+      config_.gaussian.enabled) {
     // Outputs may have work while sensor synchronization is waiting.
     callbacks.poll_outputs = [this] { PollOutputs(); };
   }
@@ -280,6 +289,7 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
 }
 
 void LivoNode::ObserveSubmapDelta(const OnlineSubmapDelta& update) {
+  submap_list_dirty_ = true;
   if (trajectory_worker_) trajectory_worker_->ObserveDelta(update);
   if (geometry_map_worker_) geometry_map_worker_->ObserveDelta(update);
   gaussian_.ObserveDelta(update);
@@ -289,6 +299,14 @@ void LivoNode::PollOutputs() {
   if (trajectory_worker_) trajectory_worker_->SchedulePendingBuild();
   if (geometry_map_worker_) geometry_map_worker_->SchedulePendingBuild();
   gaussian_.Poll();
+  if (submap_publisher_ && submap_list_dirty_) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= next_submap_list_) {
+      submap_publisher_->Publish(system_.CaptureMapView());
+      next_submap_list_ = now + kSubmapListInterval;
+      submap_list_dirty_ = false;
+    }
+  }
 }
 
 void LivoNode::LogSensorStats() const {

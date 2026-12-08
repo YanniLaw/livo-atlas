@@ -15,6 +15,7 @@ set(BUILD_SHARED_LIBS ON)
 rosidl_generate_interfaces(${PROJECT_NAME}
   msg/TrajectoryKeyframe.msg msg/KeyframeTrajectory.msg
   msg/GeometryMapSource.msg msg/GeometryMapParameters.msg msg/GeometryMap.msg
+  msg/SubmapEntry.msg msg/SubmapList.msg srv/SubmapQuery.srv
   msg/GaussianRenderSource.msg msg/GaussianRenderFrame.msg
   msg/GaussianViewRequest.msg msg/GaussianView.msg msg/GaussianViewExpiry.msg
   DEPENDENCIES std_msgs geometry_msgs sensor_msgs)
@@ -29,15 +30,17 @@ target_link_libraries(livo_atlas_ros2_conversions livo_atlas::core)
 ament_target_dependencies(livo_atlas_ros2_conversions
   sensor_msgs cv_bridge pcl_conversions livox_ros_driver2)
 add_library(livo_atlas_ros2_node src/ros2/livo_config.cc src/ros2/livo_node.cc
-  src/ros_common/processing.cc
+  src/ros_common/processing.cc src/ros_common/submap_queries.cc
   src/ros2/livo_publisher.cc src/ros2/keyframe_trajectory_publisher.cc
-  src/ros2/geometry_map_publisher.cc)
+  src/ros2/geometry_map_publisher.cc src/ros2/submap_publisher.cc)
 if(TARGET livo_atlas_online_gaussian)
   target_sources(livo_atlas_ros2_node PRIVATE src/ros2/gaussian_render_publisher.cc)
   target_link_libraries(livo_atlas_ros2_node livo_atlas_online_gaussian)
 endif()
 target_link_libraries(livo_atlas_ros2_node livo_atlas_core
   livo_atlas_ros2_conversions "${livo_atlas_typesupport}")
+# The middleware loads its generated type support at runtime.
+add_dependencies(livo_atlas_ros2_node ${PROJECT_NAME})
 ament_target_dependencies(livo_atlas_ros2_node rclcpp nav_msgs geometry_msgs
   visualization_msgs tf2_ros cv_bridge)
 set_target_properties(livo_atlas_ros2_conversions

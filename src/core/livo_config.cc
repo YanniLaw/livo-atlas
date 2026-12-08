@@ -79,6 +79,8 @@ MapPublisherOptions ReadMapPublisherOptions(ParameterReader& reader) {
       reader.Boolean("global_output.publish_tf", options.publish_tf);
   options.map_frame =
       reader.String("global_output.map_frame", options.map_frame);
+  options.submaps_enabled =
+      reader.Boolean("global_output.submaps.enabled", options.submaps_enabled);
   options.trajectory.enabled = reader.Boolean(
       "global_output.trajectory.enabled", options.trajectory.enabled);
   options.trajectory.max_frequency_hz =
@@ -251,11 +253,11 @@ void ReadSubmapOptions(ParameterReader& reader, SystemOptions& options) {
   }
 }
 
-void ReadGeometryOptions(ParameterReader& reader, bool publish_geometry,
+void ReadGeometryOptions(ParameterReader& reader, bool read_geometry,
                          GeometryOptions& geometry) {
   geometry.enabled =
       reader.Boolean("submaps.geometry.enabled", geometry.enabled);
-  if (!geometry.enabled && !publish_geometry) return;
+  if (!geometry.enabled && !read_geometry) return;
   geometry.voxel_size =
       reader.Number("submaps.geometry.voxel_size", geometry.voxel_size);
   geometry.min_points_per_voxel = reader.Integer(
@@ -497,6 +499,10 @@ void ValidateDependencies(const LivoConfig& config) {
       options.submaps.max_keyframes > static_cast<int>(kMaxGeometryKeyframes))
     throw std::invalid_argument(
         "Geometry map output requires at most 64 members per submap");
+  if (config.map_publisher.submaps_enabled &&
+      options.submaps.max_keyframes > static_cast<int>(kMaxGeometryKeyframes))
+    throw std::invalid_argument(
+        "Submap queries require at most 64 members per submap");
 }
 
 }  // namespace
@@ -509,7 +515,9 @@ LivoConfig LoadLivoConfig(ParameterReader& reader) {
   config.gaussian = ReadGaussianOptions(reader);
   config.gaussian_render = ReadGaussianRenderOptions(reader, config.gaussian);
   ReadSubmapOptions(reader, config.system);
-  ReadGeometryOptions(reader, config.map_publisher.geometry.enabled,
+  ReadGeometryOptions(reader,
+                      config.map_publisher.geometry.enabled ||
+                          config.map_publisher.submaps_enabled,
                       config.system.geometry);
   ReadSensorOptions(reader, config);
   ReadFrontendOptions(reader, config.system);

@@ -296,6 +296,28 @@ TEST_F(Ros1ParametersTest, ReadsFrontendOpenmpBudget) {
   }
 }
 
+TEST_F(Ros1ParametersTest, SubmapQueriesReadIndependentGeometryOptions) {
+  node_->setParam("global_output/submaps/enabled", true);
+  EXPECT_THROW(ReadLivoConfig(*node_), std::invalid_argument);
+  node_->setParam("global_output/enabled", true);
+  EXPECT_THROW(ReadLivoConfig(*node_), std::invalid_argument);
+  node_->setParam("keyframes/enabled", true);
+  node_->setParam("submaps/enabled", true);
+  node_->setParam("submaps/mode", "online");
+  node_->setParam("submaps/geometry/voxel_size", 0.3);
+  node_->setParam("submaps/geometry/max_voxels_per_submap", 50000);
+  node_->setParam("submaps/geometry/max_points_per_keyframe", 200000);
+  const auto config = ReadLivoConfig(*node_);
+  EXPECT_TRUE(config.map_publisher.submaps_enabled);
+  EXPECT_FALSE(config.system.geometry.enabled);
+  EXPECT_DOUBLE_EQ(config.system.geometry.voxel_size, 0.3);
+  EXPECT_EQ(config.system.geometry.max_voxels_per_submap, 50000);
+  EXPECT_EQ(config.system.geometry.max_points_per_keyframe, 200000);
+  node_->setParam("submaps/max_keyframes", 65);
+  EXPECT_THROW(ReadLivoConfig(*node_), std::invalid_argument);
+  EXPECT_FALSE(std::filesystem::exists(directory_));
+}
+
 TEST_F(Ros1ParametersTest, ReadsBackgroundThreadBudgetWithoutLoopClosure) {
   EXPECT_EQ(ReadLivoConfig(*node_).system.num_background_threads, 4);
   for (const int threads : {1, 4, 6, 0, -1}) {

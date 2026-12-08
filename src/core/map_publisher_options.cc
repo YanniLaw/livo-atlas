@@ -12,6 +12,8 @@ void ValidateMapPublisherOptions(const MapPublisherOptions& options) {
   if (options.geometry.enabled && !options.enabled)
     throw std::invalid_argument(
         "Geometry map output requires global_output.enabled");
+  if (options.submaps_enabled && !options.enabled)
+    throw std::invalid_argument("Submap queries require global_output.enabled");
   ValidateKeyframeTrajectoryWorkerOptions(options.trajectory);
   ValidateGeometryMapWorkerOptions(options.geometry);
   if (!options.enabled) return;

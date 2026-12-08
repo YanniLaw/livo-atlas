@@ -8,13 +8,14 @@
 
 namespace livo_atlas {
 
-// Pose, TF, keyframe trajectory and geometry published in the map frame.
+// Pose, TF, keyframe trajectory, geometry and submap queries.
 struct MapPublisherOptions {
   bool enabled = false;
   bool publish_tf = true;
   std::string map_frame = "map";
   KeyframeTrajectoryWorkerOptions trajectory;
   GeometryMapWorkerOptions geometry;
+  bool submaps_enabled = false;
 };
 
 // Validates the output's own frame contract when enabled. Storage requirements

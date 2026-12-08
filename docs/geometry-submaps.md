@@ -80,6 +80,43 @@ const auto submap = reader.ReadSubmap(view->submaps.front().primary.id);
 `OpenMap()` 报告封口和归档校验错误。`CaptureMapView()` 重新抛出系统已记录的错误，
 包括尚未交付给处理线程的输入和后端终止错误。
 
+### ROS 子地图目录与分块查询
+
+在 `config/backend.yaml` 启用关键帧、在线子地图以及全局输出下的子地图目录。
+
+```yaml
+keyframes:
+  enabled: true
+submaps:
+  enabled: true
+  mode: online
+  max_keyframes: 20
+global_output:
+  enabled: true
+  submaps:
+    enabled: true
+```
+
+目录最多每秒随新提交发布一次。查询沿用 `submaps.geometry` 的体素尺寸、读云和缓存预算，
+每块最多返回 100,000 个体素中心。C++ 串行入口可单独通过 `submaps.geometry.enabled` 启用。
+以下命令假设节点运行于根命名空间。用目录中的实际 `producer_id`、`view_id` 和块 ID 替换示例值。
+
+```bash
+rostopic echo -n 1 /submap_list
+rosservice call /submap_query "{producer_id: '实际ID', view_id: 1, submap_id: 0}"
+```
+
+```bash
+ros2 topic echo /submap_list --once --qos-durability transient_local
+ros2 service call /submap_query livo_atlas/srv/SubmapQuery \
+  "{producer_id: '实际ID', view_id: 1, submap_id: 0}"
+```
+
+`PENDING` 或 `BUSY` 时稍后重发。服务保留最近两份目录，收到 `EXPIRED` 后用新目录重试。
+`NOT_FOUND` 表示目录有效但没有该块，`ERROR` 表示读取或构建失败。
+`READY` 返回局部 XYZI 点云和 `parent_from_submap`，用该变换将块放到响应中的 `parent_frame`。
+点云时间戳与请求目录一致。
+
 ## 坐标与来源
 
 每个子地图的局部坐标系固定为其第一个主关键帧的 body 系。输出中的 `parent_frame` 为

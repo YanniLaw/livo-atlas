@@ -34,6 +34,11 @@ submaps:
     time_threshold: 20.0
     support_keyframes: 2
 
+global_output:
+  enabled: false
+  submaps:
+    enabled: false
+
 loop_closure:
   enabled: false
   search:
