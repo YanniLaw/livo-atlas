@@ -125,8 +125,13 @@ SyncStatus SynchronizeLivo(double exposure_time, UpdateKind last_update,
 
 SyncStatus Synchronize(FrontendMode mode, double exposure_time,
                        UpdateKind last_update, SensorBuffers& buffers,
-                       PointCloud& remainder,
-                       SynchronizedUpdate& update) {
+                       PointCloud& remainder, SynchronizedUpdate& update) {
+  if (mode == FrontendMode::kLidarInertialVisual &&
+      last_update == UpdateKind::kLidarInertial) {
+    if (buffers.images.empty()) return SyncStatus::kWaiting;
+    return SynchronizeLivo(exposure_time, last_update, buffers, remainder,
+                           update);
+  }
   if (buffers.point_clouds.empty()) return SyncStatus::kWaiting;
   if (IsEmpty(buffers.point_clouds.front())) {
     buffers.point_clouds.pop_front();
@@ -144,7 +149,6 @@ SyncStatus Synchronize(FrontendMode mode, double exposure_time,
     case FrontendMode::kLidarInertial:
       return SynchronizeScan(mode, buffers, update);
     case FrontendMode::kLidarInertialVisual:
-      // A pending VIO still crosses the three-queue readiness check.
       if (buffers.images.empty()) return SyncStatus::kWaiting;
       return SynchronizeLivo(exposure_time, last_update, buffers, remainder,
                              update);

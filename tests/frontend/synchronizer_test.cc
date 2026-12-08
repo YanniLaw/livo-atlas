@@ -254,27 +254,36 @@ TEST_F(SynchronizerTest, VisualOutputRetainsImageAfterQueuePop) {
   EXPECT_EQ(buffers_.imu.size(), 1);
 }
 
-TEST_F(SynchronizerTest, PendingVisualStillNeedsCloudQueue) {
+TEST_F(SynchronizerTest, PendingVisualUsesPairedImageWithoutNewCloud) {
   AddLivoInputs();
   ASSERT_EQ(Run(), SyncStatus::kReady);
+  ASSERT_EQ(output_.kind, UpdateKind::kLidarInertial);
+  EXPECT_DOUBLE_EQ(output_.timestamp, 100.125);
   estimate_time_ = 100.125;
-  EXPECT_EQ(Run(), SyncStatus::kWaiting);
-  EXPECT_EQ(buffers_.images.size(), 1);
-  buffers_.point_clouds.push_back(MakeCloud(100.25, {0, 125}));
+  ASSERT_TRUE(buffers_.point_clouds.empty());
   ASSERT_EQ(Run(), SyncStatus::kReady);
   EXPECT_EQ(output_.kind, UpdateKind::kVisual);
+  EXPECT_DOUBLE_EQ(output_.timestamp, 100.125);
+  EXPECT_TRUE(buffers_.images.empty());
+  AddImage(100.375);
+  EXPECT_EQ(Run(), SyncStatus::kWaiting);
 }
 
-TEST_F(SynchronizerTest, PendingVisualStillNeedsImuQueue) {
+TEST_F(SynchronizerTest, PendingVisualUsesPairedImageWithoutNewImu) {
   AddLivoInputs();
   buffers_.imu.pop_back();
   ASSERT_EQ(Run(), SyncStatus::kReady);
+  ASSERT_EQ(output_.kind, UpdateKind::kLidarInertial);
+  EXPECT_DOUBLE_EQ(output_.timestamp, 100.125);
   estimate_time_ = 100.125;
   buffers_.point_clouds.push_back(MakeCloud(100.25, {0, 125}));
-  EXPECT_EQ(Run(), SyncStatus::kWaiting);
-  AddImu(100.25);
+  ASSERT_TRUE(buffers_.imu.empty());
   ASSERT_EQ(Run(), SyncStatus::kReady);
   EXPECT_EQ(output_.kind, UpdateKind::kVisual);
+  EXPECT_DOUBLE_EQ(output_.timestamp, 100.125);
+  EXPECT_TRUE(buffers_.images.empty());
+  AddImage(100.375);
+  EXPECT_EQ(Run(), SyncStatus::kWaiting);
 }
 
 TEST_F(SynchronizerTest, SinglePointLioIsRemovedBeforeChoosingTimeAnchor) {
@@ -403,10 +412,6 @@ TEST_F(SynchronizerTest, RetainedLivoUpdateSurvivesTheNextCut) {
   EXPECT_DOUBLE_EQ(first.reference_time, 100.0);
   EXPECT_DOUBLE_EQ(first.timestamp, 100.125);
   EXPECT_EQ(buffers_.images.size(), 1u);
-  EXPECT_EQ(synchronizer.TrySynchronize(&buffers_, 100.125, &update),
-            SyncStatus::kWaiting);
-
-  buffers_.point_clouds.push_back(MakeCloud(100.25, {0, 125}));
   ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, 100.125, &update),
             SyncStatus::kReady);
   EXPECT_EQ(update.kind, UpdateKind::kVisual);
@@ -415,6 +420,7 @@ TEST_F(SynchronizerTest, RetainedLivoUpdateSurvivesTheNextCut) {
   EXPECT_TRUE(update.imu.empty());
   const auto visual = update;
 
+  buffers_.point_clouds.push_back(MakeCloud(100.25, {0, 125}));
   AddImage(100.25);
   ASSERT_EQ(synchronizer.TrySynchronize(&buffers_, 100.125, &update),
             SyncStatus::kReady);

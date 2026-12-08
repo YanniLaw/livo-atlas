@@ -650,6 +650,52 @@ TEST(SystemStepTest, RepeatedVisualUpdatesConsumeCloudsWithoutRosPublishers) {
       0u);
 }
 
+TEST(SystemTest, DrainSensorsDeliversPendingVisual) {
+  for (const bool enqueue : {false, true}) {
+    SCOPED_TRACE(enqueue);
+    LivoSystem system(test::Options(FrontendMode::kLidarInertialVisual));
+    for (int frame = 0; frame < 4; ++frame) {
+      const double timestamp = 100 + frame * 0.25;
+      ASSERT_TRUE(system.AddLidar(test::Scan(timestamp)));
+      for (const double offset : {0.0625, 0.125, 0.1875}) {
+        ASSERT_TRUE(system.AddImu(
+            {timestamp + offset, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+      }
+      ASSERT_TRUE(system.AddImage(
+          {timestamp + 0.125, test_data::MakeImage(512, 512, 3)}));
+      system.ProcessAvailable({});
+    }
+
+    constexpr double kScanTime = 101.0;
+    constexpr double kImageTime = kScanTime + 0.125;
+    ASSERT_TRUE(system.AddLidar(test::Scan(kScanTime)));
+    ASSERT_TRUE(
+        system.AddImu({kImageTime, Eigen::Vector3d::Zero(), {0, 0, -9.81}}));
+    system.ProcessAvailable({});
+    TimedImage image{kImageTime, test_data::MakeImage(512, 512, 3)};
+    std::vector<UpdateKind> updates;
+    const auto collect = [&](const auto& result, const auto&, double) {
+      EXPECT_DOUBLE_EQ(result.timestamp, kImageTime);
+      updates.push_back(result.kind);
+    };
+    if (enqueue) {
+      ASSERT_TRUE(system.Enqueue(std::move(image)));
+      ASSERT_EQ(system.ProcessSensors(collect).sync_status, SyncStatus::kReady);
+    } else {
+      ASSERT_TRUE(system.AddImage(std::move(image)));
+      ASSERT_EQ(system.Update(collect), SyncStatus::kReady);
+    }
+    ASSERT_EQ(updates, std::vector<UpdateKind>{UpdateKind::kLidarInertial});
+
+    system.DrainSensors(collect);
+    system.DrainSensors(collect);
+    EXPECT_EQ(updates, (std::vector<UpdateKind>{UpdateKind::kLidarInertial,
+                                                UpdateKind::kVisual}));
+    system.Finish();
+    EXPECT_TRUE(system.IsFinished());
+  }
+}
+
 TEST(SystemTest, RejectsEarlyAndReverseDataWithoutBlockingValidScan) {
   auto options = test::Options(FrontendMode::kLidarInertial);
   options.buffer_before_first_lidar = false;
