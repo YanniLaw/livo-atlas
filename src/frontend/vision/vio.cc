@@ -22,6 +22,7 @@ which is included as part of this source code package.
 #include <memory>
 #include <opencv2/core/mat.hpp>
 #include <opencv2/imgproc.hpp>
+#include <optional>
 #include <ostream>
 #include <stdexcept>
 #include <unordered_map>
@@ -35,29 +36,45 @@ which is included as part of this source code package.
 namespace livo_atlas {
 namespace {
 
-// Validate the complete bilinear footprint, including optional gradients.
-bool PatchFits(const cv::Mat &image, const Vector2d &pixel, int level,
-               int half_size, int gradient_margin = 0) {
+// Validate and return the exact anchor used by bilinear sampling. Keep the
+// pixel in double precision: float rounding can cross the image boundary.
+std::optional<Eigen::Vector2i> PatchOrigin(const cv::Mat &image,
+                                           const Vector2d &pixel, int level,
+                                           int half_size,
+                                           int gradient_margin = 0) {
   if (image.type() != CV_8UC1 || !pixel.allFinite() || level < 0 ||
       level >= 30 || pixel.x() < 0 || pixel.y() < 0 ||
       pixel.x() >= image.cols || pixel.y() >= image.rows) {
-    return false;
+    return std::nullopt;
   }
   const int scale = 1 << level;
   const int column = static_cast<int>(pixel.x() / scale) * scale;
   const int row = static_cast<int>(pixel.y() / scale) * scale;
   const std::int64_t margin =
       (std::int64_t{half_size} + gradient_margin) * scale;
-  return column >= margin && row >= margin && column + margin < image.cols &&
-         row + margin < image.rows;
+  if (column < margin || row < margin || column + margin >= image.cols ||
+      row + margin >= image.rows) {
+    return std::nullopt;
+  }
+  return Eigen::Vector2i(column, row);
+}
+
+bool IsInsideImage(const Vector2d &pixel, int width, int height, int border) {
+  return pixel.allFinite() && pixel.x() >= border && pixel.y() >= border &&
+         pixel.x() < width - border && pixel.y() < height - border;
 }
 
 }  // namespace
 
-VIOManager::VIOManager(int openmp_threads)
-    : visual_submap(nullptr), openmp_threads_(openmp_threads) {
+VIOManager::VIOManager(int openmp_threads, double lidar_voxel_size)
+    : visual_submap(nullptr),
+      openmp_threads_(openmp_threads),
+      lidar_voxel_size_(lidar_voxel_size) {
   if (openmp_threads_ <= 0) {
     throw std::invalid_argument("frontend.openmp_threads must be positive");
+  }
+  if (!std::isfinite(lidar_voxel_size_) || lidar_voxel_size_ <= 0) {
+    throw std::invalid_argument("LiDAR voxel size must be finite and positive");
   }
 }
 
@@ -219,13 +236,14 @@ void VIOManager::ComputeProjectionJacobian(Vector3d p,
 
 bool VIOManager::GetImagePatch(const cv::Mat &img, const Vector2d &pc,
                                float *patch_tmp, int level) {
-  if (!PatchFits(img, pc, level, patch_size_half)) return false;
+  const auto origin = PatchOrigin(img, pc, level, patch_size_half);
+  if (!origin) return false;
   const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
-  const float u_ref = pc[0];
-  const float v_ref = pc[1];
+  const double u_ref = pc[0];
+  const double v_ref = pc[1];
   const int scale = (1 << level);
-  const int u_ref_i = floorf(pc[0] / scale) * scale;
-  const int v_ref_i = floorf(pc[1] / scale) * scale;
+  const int u_ref_i = origin->x();
+  const int v_ref_i = origin->y();
   const float subpix_u_ref = (u_ref - u_ref_i) / scale;
   const float subpix_v_ref = (v_ref - v_ref_i) / scale;
   const float w_ref_tl = (1.0 - subpix_u_ref) * (1.0 - subpix_v_ref);
@@ -424,13 +442,13 @@ void VIOManager::RetrieveFromVisualSparseMap(
 
     Vector3d pt_c(new_frame_->WorldToCamera(pt_w));
 
-    if (pt_c[2] > 0) {
+    if (pt_c.allFinite() && pt_c.z() > 0) {
       Vector2d px;
       // px[0] = fx * pt_c[0]/pt_c[2] + cx;
       // px[1] = fy * pt_c[1]/pt_c[2]+ cy;
       px = new_frame_->cam_->Project(pt_c);
 
-      if (new_frame_->cam_->IsInFrame(px.cast<int>(), border)) {
+      if (IsInsideImage(px, width, height, border)) {
         // cv::circle(img_cp, cv::Point2f(px[0], px[1]), 3, cv::Scalar(0, 0,
         // 255), -1, 8);
         float depth = pt_c[2];
@@ -463,13 +481,13 @@ void VIOManager::RetrieveFromVisualSparseMap(
 
         Vector3d norm_vec(new_frame_->T_f_w_.rotation_matrix() * pt->normal_);
         Vector3d dir(new_frame_->T_f_w_ * pt->pos_);
-        if (dir[2] < 0) continue;
+        if (!dir.allFinite() || dir.z() <= 0) continue;
         // dir.normalize();
         // if (dir.dot(norm_vec) <= 0.17) continue; // 0.34 70 degree  0.17 80
         // degree 0.08 85 degree
 
         Vector2d pc(new_frame_->WorldToPixel(pt->pos_));
-        if (new_frame_->cam_->IsInFrame(pc.cast<int>(), border)) {
+        if (IsInsideImage(pc, width, height, border)) {
           // cv::circle(img_cp, cv::Point2f(pc[0], pc[1]), 3, cv::Scalar(0, 255,
           // 255), -1, 8);
           voxel_in_fov = true;
@@ -535,14 +553,14 @@ void VIOManager::RetrieveFromVisualSparseMap(
             Vector3d norm_vec(new_frame_->T_f_w_.rotation_matrix() *
                               pt->normal_);
             Vector3d dir(new_frame_->T_f_w_ * pt->pos_);
-            if (dir[2] < 0) continue;
+            if (!dir.allFinite() || dir.z() <= 0) continue;
             dir.normalize();
             // if (dir.dot(norm_vec) <= 0.17) continue; // 0.34 70 degree 0.17
             // 80 degree 0.08 85 degree
 
             Vector2d pc(new_frame_->WorldToPixel(pt->pos_));
 
-            if (new_frame_->cam_->IsInFrame(pc.cast<int>(), border)) {
+            if (IsInsideImage(pc, width, height, border)) {
               // cv::circle(img_cp, cv::Point2f(pc[0], pc[1]), 3,
               // cv::Scalar(255, 255, 0), -1, 8); sub_map_ray_fov.push_back(pt);
 
@@ -564,7 +582,9 @@ void VIOManager::RetrieveFromVisualSparseMap(
           if (voxel_in_fov) sub_feat_map[sample_pos] = 0;
           break;
         } else {
-          auto iter = plane_map.find(sample_pos);
+          const auto lidar_position =
+              VoxelKey(sample_point_w, lidar_voxel_size_);
+          auto iter = plane_map.find(lidar_position);
           if (iter != plane_map.end()) {
             VoxelOctreeNode *current_octo;
             current_octo = iter->second->FindCorrespondence(sample_point_w);
@@ -783,9 +803,7 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
     Vector2d pc(new_frame_->cam_->Project(camera_point));
     if (!pc.allFinite()) continue;
 
-    if (new_frame_->cam_->IsInFrame(
-            pc.cast<int>(), border))  // 20px is the patch size in the matcher
-    {
+    if (IsInsideImage(pc, width, height, border)) {
       int index = static_cast<int>(pc[1] / grid_size) * grid_n_width +
                   static_cast<int>(pc[0] / grid_size);
 
@@ -808,9 +826,7 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
     Vector2d pc(new_frame_->cam_->Project(camera_point));
     if (!pc.allFinite()) continue;
 
-    if (new_frame_->cam_->IsInFrame(
-            pc.cast<int>(), border))  // 20px is the patch size in the matcher
-    {
+    if (IsInsideImage(pc, width, height, border)) {
       int index = static_cast<int>(pc[1] / grid_size) * grid_n_width +
                   static_cast<int>(pc[0] / grid_size);
 
@@ -884,7 +900,9 @@ void VIOManager::UpdateVisualMapPoints(cv::Mat img) {
       continue;
     }
 
-    Vector2d pc(new_frame_->WorldToPixel(pt->pos_));
+    const Vector3d camera_point = new_frame_->WorldToCamera(pt->pos_);
+    if (!camera_point.allFinite() || camera_point.z() <= 0) continue;
+    const Vector2d pc = cam->Project(camera_point);
     bool add_flag = false;
 
     // TODO: condition: distance and view_angle
@@ -907,14 +925,7 @@ void VIOManager::UpdateVisualMapPoints(cv::Mat img) {
     double pixel_dist = (pc - last_px).norm();
     if (pixel_dist > 40) add_flag = true;
 
-    // Maintain the size of 3D point observation features.
-    if (pt->obs_.size() >= 30) {
-      Feature *ref_ftr;
-      pt->FindMinimumScoreFeature(new_frame_->CameraPositionInWorld(), ref_ftr);
-      pt->RemoveFeatureObservation(ref_ftr);
-    }
     if (add_flag) {
-      update_flag[i] = 1;
       auto patch_temp = std::make_unique<float[]>(patch_size_total);
       if (!GetImagePatch(img, pc, patch_temp.get(), 0)) continue;
       Vector3d f = cam->Unproject(pc);
@@ -925,8 +936,16 @@ void VIOManager::UpdateVisualMapPoints(cv::Mat img) {
       ftr_new->img_ = img;
       ftr_new->frame_id = new_frame_->id_;
       ftr_new->inv_expo_time_ = state->inv_expo_time;
+      Feature *replaced = nullptr;
+      if (pt->obs_.size() >= 30) {
+        pt->FindMinimumScoreFeature(new_frame_->CameraPositionInWorld(),
+                                    replaced);
+      }
+      // Publish a complete observation before removing any existing history.
       pt->AddFeatureObservation(ftr_new.get());
       ftr_new.release();
+      if (replaced != nullptr) pt->RemoveFeatureObservation(replaced);
+      update_flag[i] = 1;
     }
   }
 }
@@ -944,7 +963,7 @@ void VIOManager::UpdateReferencePatches(
     if (update_flag[i] == 0) continue;
 
     const Vector3d &p_w = pt->pos_;
-    const auto position = VoxelKey(p_w, 0.5);
+    const auto position = VoxelKey(p_w, lidar_voxel_size_);
     auto iter = plane_map.find(position);
     if (iter != plane_map.end()) {
       VoxelOctreeNode *current_octo;
@@ -1326,10 +1345,9 @@ void VIOManager::PrecomputeReferencePatches(int level) {
     if (pt == nullptr || pt->ref_patch == nullptr) continue;
     const cv::Mat &img = pt->ref_patch->img_;
     const int sampling_level = level + visual_submap->search_levels[i];
-    if (!PatchFits(img, pt->ref_patch->px_, sampling_level, patch_size_half,
-                   1)) {
-      continue;
-    }
+    const auto origin = PatchOrigin(img, pt->ref_patch->px_, sampling_level,
+                                    patch_size_half, 1);
+    if (!origin) continue;
     const int scale = 1 << sampling_level;
     const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
 
@@ -1343,10 +1361,10 @@ void VIOManager::PrecomputeReferencePatches(int level) {
     p_w_hat << 0.0, -pt->pos_[2], pt->pos_[1], pt->pos_[2], 0.0, -pt->pos_[0],
         -pt->pos_[1], pt->pos_[0], 0.0;
 
-    const float u_ref = pc[0];
-    const float v_ref = pc[1];
-    const int u_ref_i = floorf(pc[0] / scale) * scale;
-    const int v_ref_i = floorf(pc[1] / scale) * scale;
+    const double u_ref = pc[0];
+    const double v_ref = pc[1];
+    const int u_ref_i = origin->x();
+    const int v_ref_i = origin->y();
     const float subpix_u_ref = (u_ref - u_ref_i) / scale;
     const float subpix_v_ref = (v_ref - v_ref_i) / scale;
     const float w_ref_tl = (1.0 - subpix_u_ref) * (1.0 - subpix_v_ref);
@@ -1435,19 +1453,20 @@ void VIOManager::UpdateStateInverse(cv::Mat img, int level) {
 
       if (pt == nullptr || pt->ref_patch == nullptr) continue;
       const int sampling_level = level + visual_submap->search_levels[i];
-      if (!PatchFits(pt->ref_patch->img_, pt->ref_patch->px_, sampling_level,
-                     patch_size_half, 1))
+      if (!PatchOrigin(pt->ref_patch->img_, pt->ref_patch->px_, sampling_level,
+                       patch_size_half, 1))
         continue;
       Vector3d pf = Rcw * pt->pos_ + Pcw;
       if (!pf.allFinite() || pf.z() <= 0) continue;
       pc = cam->Project(pf);
-      if (!PatchFits(img, pc, sampling_level, patch_size_half)) continue;
+      const auto origin = PatchOrigin(img, pc, sampling_level, patch_size_half);
+      if (!origin) continue;
       const int scale = 1 << sampling_level;
 
-      const float u_ref = pc[0];
-      const float v_ref = pc[1];
-      const int u_ref_i = floorf(pc[0] / scale) * scale;
-      const int v_ref_i = floorf(pc[1] / scale) * scale;
+      const double u_ref = pc[0];
+      const double v_ref = pc[1];
+      const int u_ref_i = origin->x();
+      const int v_ref_i = origin->y();
       const float subpix_u_ref = (u_ref - u_ref_i) / scale;
       const float subpix_v_ref = (v_ref - v_ref_i) / scale;
       const float w_ref_tl = (1.0 - subpix_u_ref) * (1.0 - subpix_v_ref);
@@ -1562,8 +1581,6 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
       float patch_error = 0.0;
       int search_level = visual_submap->search_levels[i];
       int pyramid_level = level + search_level;
-      int scale = (1 << pyramid_level);
-      float inv_scale = 1.0f / scale;
 
       VisualPoint *pt = visual_submap->voxel_points[i];
 
@@ -1572,17 +1589,21 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
       Vector3d pf = Rcw * pt->pos_ + Pcw;
       if (!pf.allFinite() || pf.z() <= 0) continue;
       Vector2d pc = cam->Project(pf);
-      if (!PatchFits(img, pc, pyramid_level, patch_size_half, 1)) continue;
+      const auto origin =
+          PatchOrigin(img, pc, pyramid_level, patch_size_half, 1);
+      if (!origin) continue;
+      const int scale = 1 << pyramid_level;
+      const float inv_scale = 1.0f / scale;
       const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
 
       ComputeProjectionJacobian(pf, Jdpi);
       Matrix3d p_hat;
       p_hat << 0.0, -pf[2], pf[1], pf[2], 0.0, -pf[0], -pf[1], pf[0], 0.0;
 
-      float u_ref = pc[0];
-      float v_ref = pc[1];
-      int u_ref_i = floorf(pc[0] / scale) * scale;
-      int v_ref_i = floorf(pc[1] / scale) * scale;
+      const double u_ref = pc[0];
+      const double v_ref = pc[1];
+      const int u_ref_i = origin->x();
+      const int v_ref_i = origin->y();
       float subpix_u_ref = (u_ref - u_ref_i) / scale;
       float subpix_v_ref = (v_ref - v_ref_i) / scale;
       float w_ref_tl = (1.0 - subpix_u_ref) * (1.0 - subpix_v_ref);

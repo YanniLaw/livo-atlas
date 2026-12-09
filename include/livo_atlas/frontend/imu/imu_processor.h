@@ -85,7 +85,6 @@ class ImuProcessor {
   Vector3d last_angular_velocity_;
   Vector3d last_world_acceleration_;
   std::optional<double> state_time_;
-  double last_scan_time_;
   int initialization_sample_count_ = 1;
   int initialization_sample_limit_ = 20;
   bool is_first_frame_ = true;

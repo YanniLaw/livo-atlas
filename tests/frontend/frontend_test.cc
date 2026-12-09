@@ -865,7 +865,9 @@ TEST(FrontendTest, LidarOnlyUpdatesStateAndWorldCloud) {
   EXPECT_EQ(result.kind, UpdateKind::kLidarOnly);
   EXPECT_DOUBLE_EQ(result.timestamp, 100.125);
   EXPECT_DOUBLE_EQ(result.relative_time, 101.125);
-  EXPECT_NEAR(result.prediction.cov(3, 7), 0.001, 1e-15);
+  const double duration = input.timestamp - input.scan_start_time;
+  EXPECT_NEAR(result.prediction.cov(3, 7), FilterState().cov(7, 7) * duration,
+              1e-15);
   EXPECT_TRUE(result.estimate.cov.isApprox(frontend.state().cov, 0));
   ASSERT_TRUE(result.world_cloud);
   ASSERT_EQ(result.world_cloud->size(), 2);
@@ -893,10 +895,12 @@ TEST(FrontendTest, ResultStateSnapshotSurvivesNextUpdate) {
   auto input = MakeScan();
   const auto first = frontend.Process(input);
   ASSERT_TRUE(first.updated);
+  const double position_velocity_covariance =
+      FilterState().cov(7, 7) * (input.timestamp - input.scan_start_time);
   input = MakeScan(100.25);
   ASSERT_TRUE(frontend.Process(input).updated);
-  EXPECT_NEAR(first.prediction.cov(3, 7), 0.001, 1e-15);
-  EXPECT_NEAR(first.estimate.cov(3, 7), 0.001, 1e-15);
+  EXPECT_NEAR(first.prediction.cov(3, 7), position_velocity_covariance, 1e-15);
+  EXPECT_NEAR(first.estimate.cov(3, 7), position_velocity_covariance, 1e-15);
   EXPECT_GT(frontend.state().cov(3, 7), first.estimate.cov(3, 7));
 }
 

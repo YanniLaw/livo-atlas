@@ -159,25 +159,20 @@ double ImuProcessor::PredictWithoutImu(const SynchronizedUpdate& update,
                                       FilterState& state_inout,
                                       PointCloud& pcl_out) {
   pcl_out = *update.cloud;
-  /*** sort point clouds by offset time ***/
-  const double pcl_beg_time = update.scan_start_time;
   std::sort(pcl_out.points.begin(), pcl_out.points.end(), TimeLess);
-  const double pcl_end_time =
-      pcl_beg_time + PointTimeOffsetMs(pcl_out.points.back()) / 1000.0;
-  const double &pcl_end_offset_time =
-      PointTimeOffsetMs(pcl_out.points.back()) / 1000.0;
+  const double start_time = state_time_.value_or(update.scan_start_time);
+  const double end_time = update.timestamp;
+  const double dt = end_time - start_time;
+  const auto first_covered =
+      std::find_if(pcl_out.begin(), pcl_out.end(), [&](const Point &point) {
+        return update.scan_start_time + PointTimeOffsetMs(point) / 1000.0 >=
+               start_time;
+      });
+  pcl_out.points.erase(pcl_out.begin(), first_covered);
+  pcl_out.width = pcl_out.size();
+  pcl_out.height = 1;
 
   Eigen::Matrix<double, (kStateDimension), (kStateDimension)> F_x, cov_w;
-  double dt = 0;
-
-  if (is_first_frame_) {
-    dt = 0.1;
-    is_first_frame_ = false;
-  } else {
-    dt = pcl_beg_time - last_scan_time_;
-  }
-
-  last_scan_time_ = pcl_beg_time;
 
   /* covariance propagation */
   // M3D acc_avr_skew;
@@ -212,8 +207,8 @@ double ImuProcessor::PredictWithoutImu(const SynchronizedUpdate& update,
 
   if (lidar_type != kDepthCamera) {
     for (auto &point : pcl_out) {
-      const double dt_j =
-          pcl_end_offset_time - PointTimeOffsetMs(point) / 1000.0;
+      const double dt_j = end_time - (update.scan_start_time +
+                                      PointTimeOffsetMs(point) / 1000.0);
       Matrix3d R_jk(Exp(state_inout.bias_g, -dt_j));
       Vector3d P_j(point.x, point.y, point.z);
       // Using rotation and translation to un-distort points
@@ -228,7 +223,7 @@ double ImuProcessor::PredictWithoutImu(const SynchronizedUpdate& update,
       point.z = P_compensate(2);
     }
   }
-  return pcl_end_time;
+  return end_time;
 }
 
 double ImuProcessor::PropagateAndUndistort(const SynchronizedUpdate& update,
@@ -315,10 +310,7 @@ double ImuProcessor::PropagateAndUndistort(const SynchronizedUpdate& update,
   };
   for (std::size_t i = 1; i < samples.size(); ++i) {
     if (samples[i].timestamp <= start_time) continue;
-    const double end_time =
-        i + 1 == samples.size()
-            ? update.timestamp
-            : std::min(samples[i].timestamp, update.timestamp);
+    const double end_time = std::min(samples[i].timestamp, update.timestamp);
     integrate(samples[i - 1], samples[i], end_time);
     if (reached_time >= update.timestamp) break;
   }
@@ -341,15 +333,18 @@ double ImuProcessor::PropagateAndUndistort(const SynchronizedUpdate& update,
       imu_from_lidar_rotation_.transpose() * state_inout.rot_end.transpose();
   const Vector3d translation =
       imu_from_lidar_rotation_.transpose() * imu_from_lidar_translation_;
-  const double first_offset = start_time - update.reference_time;
   std::size_t pose_index = 0;
   pcl_out.reserve(update.cloud->size());
   for (auto point : *update.cloud) {
     const double offset = PointTimeOffsetMs(point) / 1000.0;
+    const double point_time = update.reference_time + offset;
     // Earlier points have no motion coverage in this update.
-    if (offset < first_offset) continue;
+    // Compare absolute times: subtracting a Unix epoch can move a 2 ms
+    // boundary.
+    if (point_time < start_time) continue;
     while (pose_index + 1 < imu_poses_.size() &&
-           imu_poses_[pose_index + 1].offset_time < offset)
+           update.reference_time + imu_poses_[pose_index + 1].offset_time <
+               point_time)
       ++pose_index;
     const Pose6D &head = imu_poses_[pose_index];
     const Pose6D &tail =
@@ -359,7 +354,7 @@ double ImuProcessor::PropagateAndUndistort(const SynchronizedUpdate& update,
     const Eigen::Map<const Vector3d> position(head.pos), velocity(head.vel);
     const Eigen::Map<const Vector3d> acceleration(tail.acc),
         angular_velocity(tail.gyr);
-    const double dt = offset - head.offset_time;
+    const double dt = point_time - (update.reference_time + head.offset_time);
     const Vector3d point_in_imu =
         imu_from_lidar_rotation_ * Vector3d(point.x, point.y, point.z) +
         imu_from_lidar_translation_;

@@ -326,3 +326,9 @@ VoxelOctreeNode node(0, 0, 3, 50, 0.01f, next_plane_id);
 
 外部只读残差夹具可以显式填充 `voxel_map_`，并由夹具负责节点及其计数的生命周期。
 应用侧建图应使用管理器的建图接口，避免将其他实例的可变节点注入当前实例。
+
+`VIOManager(openmp_threads, lidar_voxel_size)` 接收 LIO 地图的实际体素尺寸，
+用于 raycast 平面查询与参考法向更新。前端自动传入
+`VoxelMapOptions::max_voxel_size_`。视觉地图自身的 0.5 m 网格保持独立；
+直接构造 VIO 时，第二个参数缺省为 0.5 m。
+这些 C++ 接口变化要求重新编译消费者，不提供旧二进制 ABI 兼容。

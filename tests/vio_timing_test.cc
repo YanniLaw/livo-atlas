@@ -16,7 +16,8 @@ namespace livo_atlas {
 namespace {
 
 struct VisualScene {
-  explicit VisualScene(bool inverse_composition = false) : manager(1) {
+  explicit VisualScene(bool inverse_composition = false, int threads = 1)
+      : manager(threads) {
     manager.cam = &camera;
     manager.state = &state;
     manager.state_propagat = &prior;
@@ -126,7 +127,8 @@ void ExpectFrameTiming(const VioTiming& timing) {
 class VioTimingTest : public ::testing::TestWithParam<bool> {};
 
 TEST_P(VioTimingTest, TrackedFramesPreserveStateImagesAndVisualMap) {
-  VisualScene timed(GetParam());
+  // Compare both timing overloads and OpenMP team sizes on identical frames.
+  VisualScene timed(GetParam(), 2);
   VisualScene legacy(GetParam());
   VioTiming timing = UnsetTiming();
   for (int frame = 0; frame < 3; ++frame) {

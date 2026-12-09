@@ -96,6 +96,152 @@ TEST(ImuMeasurementTest, DeskewIsInvariantToEpochShift) {
   }
 }
 
+DeskewResult RunVariableRateDeskew(bool split) {
+  ImuProcessor processor;
+  processor.SetInitializationSampleCount(1);
+  processor.first_lidar_time = 0;
+  FilterState state;
+  SynchronizedUpdate update;
+  update.kind = UpdateKind::kLidarInertial;
+  update.reference_time = 0;
+  PointCloud::Ptr raw(new PointCloud), cloud(new PointCloud);
+  update.cloud = raw;
+  update.imu = {MakeImu(0)};
+  processor.Process(update, state, cloud);
+  EXPECT_FALSE(processor.imu_need_init);
+  for (int i = 0; i <= (split ? 2 : 4); ++i) {
+    Point point{};
+    point.x = 1;
+    point.intensity = i;
+    SetPointTimeOffsetMs(point, i * 50);
+    raw->push_back(point);
+  }
+  update.imu = {MakeImu(.1, 2)};
+  update.timestamp = split ? .1 : .2;
+  processor.Process(update, state, cloud);
+  PointCloud result = *cloud;
+  if (split) {
+    const Matrix3d first_rotation = state.rot_end;
+    raw->clear();
+    for (int i = 3; i <= 4; ++i) {
+      Point point{};
+      point.x = 1;
+      point.intensity = i;
+      SetPointTimeOffsetMs(point, i * 50);
+      raw->push_back(point);
+    }
+    update.imu.clear();
+    update.timestamp = .2;
+    processor.Process(update, state, cloud);
+    for (auto& point : result) {
+      const Vector3d transformed = state.rot_end.transpose() * first_rotation *
+                                   Vector3d(point.x, point.y, point.z);
+      point.x = transformed.x();
+      point.y = transformed.y();
+      point.z = transformed.z();
+    }
+    result += *cloud;
+  }
+  return {state, result};
+}
+
+TEST(ImuMeasurementTest, HoldsLastSampleAfterItsTimestamp) {
+  const auto whole = RunVariableRateDeskew(false);
+  const auto split = RunVariableRateDeskew(true);
+  const Matrix3d expected_rotation = Exp(Vector3d(0, 0, 1), .3);
+  EXPECT_TRUE(whole.state.rot_end.isApprox(expected_rotation, 1e-12));
+  EXPECT_TRUE(whole.state.rot_end.isApprox(split.state.rot_end, 1e-12));
+  ASSERT_EQ(whole.cloud.size(), 5u);
+  ASSERT_EQ(split.cloud.size(), whole.cloud.size());
+  for (std::size_t i = 0; i < whole.cloud.size(); ++i) {
+    const double time = i * .05;
+    const double yaw = time <= .1 ? time : .1 + 2 * (time - .1);
+    const Vector3d expected =
+        Exp(Vector3d(0, 0, 1), yaw - .3) * Vector3d::UnitX();
+    EXPECT_NEAR(whole.cloud[i].x, expected.x(), 1e-6);
+    EXPECT_NEAR(whole.cloud[i].y, expected.y(), 1e-6);
+    EXPECT_NEAR(whole.cloud[i].x, split.cloud[i].x, 1e-6);
+    EXPECT_NEAR(whole.cloud[i].y, split.cloud[i].y, 1e-6);
+  }
+}
+
+TEST(ImuMeasurementTest, PreservesPointsAtNondyadicEpochBoundary) {
+  for (const double epoch : {0., 1700000000.}) {
+    SCOPED_TRACE(epoch);
+    ImuProcessor processor;
+    processor.SetInitializationSampleCount(1);
+    processor.first_lidar_time = epoch;
+    FilterState state;
+    SynchronizedUpdate update;
+    update.kind = UpdateKind::kLidarInertial;
+    update.reference_time = epoch;
+    PointCloud::Ptr raw(new PointCloud), cloud(new PointCloud);
+    update.cloud = raw;
+    update.timestamp = epoch + .002;
+    update.imu = {MakeImu(update.timestamp, 2)};
+    processor.Process(update, state, cloud);
+    ASSERT_FALSE(processor.imu_need_init);
+    for (int i = 1; i <= 4; ++i) {
+      Point point{};
+      point.x = 1;
+      point.intensity = i;
+      SetPointTimeOffsetMs(point, i);
+      raw->push_back(point);
+    }
+    update.timestamp = epoch + .004;
+    update.imu = {MakeImu(update.timestamp, 2)};
+    processor.Process(update, state, cloud);
+    ASSERT_EQ(cloud->size(), 3u);
+    EXPECT_EQ(cloud->front().intensity, 2);
+    // The equality point is exactly the starting pose, with zero extrapolation.
+    const Vector3d first = state.rot_end.transpose() * Vector3d::UnitX();
+    EXPECT_NEAR(cloud->front().x, first.x(), 1e-7);
+    EXPECT_NEAR(cloud->front().y, first.y(), 1e-7);
+  }
+}
+
+TEST(ImuMeasurementTest, LidarOnlyUsesEndTimeAndRejectsCoveredPrefix) {
+  ImuProcessor processor;
+  processor.DisableImu();
+  FilterState state;
+  state.vel_end = Vector3d::UnitX();
+  SynchronizedUpdate update;
+  update.kind = UpdateKind::kLidarOnly;
+  update.reference_time = 0;
+  update.scan_start_time = 0;
+  update.timestamp = .2;
+  PointCloud::Ptr raw(new PointCloud), cloud(new PointCloud);
+  update.cloud = raw;
+  for (int offset : {0, 100, 200}) {
+    Point point{};
+    point.x = 1;
+    SetPointTimeOffsetMs(point, offset);
+    raw->push_back(point);
+  }
+  processor.Process(update, state, cloud);
+  EXPECT_NEAR(state.pos_end.x(), .2, 1e-12);
+  ASSERT_EQ(cloud->size(), 3u);
+  EXPECT_NEAR(cloud->front().x, .8, 1e-6);
+  raw->clear();
+  for (int offset : {0, 50, 100, 125, 150}) {
+    Point point{};
+    point.x = 1;
+    point.intensity = offset;
+    SetPointTimeOffsetMs(point, offset);
+    raw->push_back(point);
+  }
+  update.reference_time = .1;
+  update.scan_start_time = .1;
+  update.timestamp = .25;
+  processor.Process(update, state, cloud);
+  EXPECT_NEAR(state.pos_end.x(), .25, 1e-12);
+  ASSERT_EQ(cloud->size(), 3u);
+  EXPECT_EQ(cloud->front().intensity, 100);
+  EXPECT_NEAR(cloud->front().x, .95, 1e-6);
+  EXPECT_EQ(cloud->back().intensity, 150);
+  EXPECT_FLOAT_EQ(cloud->back().x, 1);
+}
+
 TEST(ImuMeasurementTest, InitializationNormalizesRawAccelerationInAlgorithm) {
   ImuProcessor process;
   process.first_lidar_time = 0;

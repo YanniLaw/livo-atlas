@@ -33,7 +33,8 @@ Frontend::Frontend(const FrontendOptions& options)
     : options_(options),
       imu_(new ImuProcessor),
       camera_(CreateCamera(options.calibration.camera)),
-      visual_(new VIOManager(options.openmp_threads)) {
+      visual_(new VIOManager(options.openmp_threads,
+                             options.voxel_map.max_voxel_size_)) {
   if (!camera_) throw std::invalid_argument("Invalid camera calibration");
   map_.reset(new VoxelMapManager(options_.voxel_map, options_.openmp_threads));
 #ifdef LIVO_ATLAS_HAS_OPENMP

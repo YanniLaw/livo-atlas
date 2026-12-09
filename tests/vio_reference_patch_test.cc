@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <unordered_map>
 
+#include "livo_atlas/camera/pinhole_camera.h"
 #include "livo_atlas/frontend/vision/feature.h"
 #include "livo_atlas/frontend/vision/vio.h"
 
@@ -47,7 +49,7 @@ class VioReferencePatchTest : public ::testing::Test {
   }
 
   VisualPoint point_{Vector3d(0, 0, 1)};
-  VIOManager manager_;
+  VIOManager manager_{2, 1.0};
   const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> plane_map_;
 };
 
@@ -130,6 +132,59 @@ TEST_F(VioReferencePatchTest, ScoresStayEqualAfterMeansAreCached) {
   ExpectCenteredScores();
   manager_.UpdateReferencePatches(plane_map_);
   ExpectCenteredScores();
+}
+
+TEST_F(VioReferencePatchTest, NormalRefinementUsesLidarVoxelResolution) {
+  AddObservations(false);
+  point_.pos_ = Vector3d(1.25, .25, 5.25);
+  point_.previous_normal_ = Vector3d::UnitY();
+  point_.covariance_ = Matrix3d::Identity() * .001;
+  int next_plane_id = 0;
+  VoxelOctreeNode node(0, 0, 3, 100, .01, next_plane_id);
+  node.plane_ptr_->is_plane_ = true;
+  node.plane_ptr_->normal_ = Vector3d::UnitY();
+  node.plane_ptr_->center_ = point_.pos_;
+  node.plane_ptr_->d_ = -.25;
+  node.plane_ptr_->radius_ = 1;
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> planes;
+  planes[VoxelKey(point_.pos_, 1.0)] = &node;
+  manager_.UpdateReferencePatches(planes);
+  EXPECT_TRUE(point_.normal_.isApprox(Vector3d::UnitY(), 0));
+}
+
+TEST(VioVoxelLookupTest, RaycastUsesLidarVoxelResolution) {
+  PinholeCamera camera({"Pinhole", 512, 512, 1, 200, 200, 256, 256, {}});
+  VIOManager manager(2, 1.0);
+  manager.cam = &camera;
+  manager.grid_size = 32;
+  manager.patch_size = 8;
+  manager.patch_pyramid_level = 1;
+  manager.raycast_en = false;
+  manager.normal_en = true;
+  manager.SetImuFromLidarExtrinsic(Vector3d::Zero(), Matrix3d::Identity());
+  manager.SetLidarToCameraExtrinsic(RigidTransform{});
+  manager.InitializeVio();
+  const cv::Mat image(512, 512, CV_8UC1, cv::Scalar(20));
+  manager.new_frame_ = std::make_unique<Frame>(&camera, image);
+  manager.ResetGrid();
+  manager.InsertPointIntoVoxelMap(new VisualPoint(Vector3d(100, 100, 100)));
+  manager.raycast_en = true;
+  manager.border_flag.assign(manager.length, 0);
+  manager.rays_with_sample_points.resize(manager.length);
+  const Vector3d sample(1.25, .25, 5.25);
+  manager.rays_with_sample_points[0] = {sample};
+  int next_plane_id = 0;
+  VoxelOctreeNode node(0, 0, 3, 100, .01, next_plane_id);
+  node.plane_ptr_->is_plane_ = true;
+  node.plane_ptr_->center_ = sample;
+  node.plane_ptr_->normal_ = Vector3d::UnitZ();
+  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> planes;
+  planes[VoxelKey(sample, 1.0)] = &node;
+  std::vector<PointWithCovariance> points;
+  manager.RetrieveFromVisualSparseMap(image, points, planes);
+  ASSERT_EQ(manager.visual_submap->add_from_voxel_map.size(), 1u);
+  EXPECT_TRUE(
+      manager.visual_submap->add_from_voxel_map[0].point_w.isApprox(sample, 0));
 }
 
 }  // namespace

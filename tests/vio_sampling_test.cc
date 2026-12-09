@@ -216,6 +216,132 @@ TEST_F(VioSamplingTest, ImagePatchUsesStrideAndRejectsBeforeWriting) {
                           [](float value) { return value == -1; }));
 }
 
+TEST_F(VioSamplingTest, BilinearAnchorKeepsDoublePrecisionAtImageEdge) {
+  auto storage = std::make_unique<std::uint8_t[]>(64 * 64);
+  cv::Mat image(64, 64, CV_8UC1, storage.get());
+  for (int row = 0; row < 64; ++row)
+    for (int col = 0; col < 64; ++col)
+      image.at<std::uint8_t>(row, col) = row + col;
+  std::array<float, 64> patch;
+  ASSERT_TRUE(manager_.GetImagePatch(image, Vector2d::Constant(59.9999999),
+                                     patch.data(), 0));
+  EXPECT_NEAR(patch.back(), 126, 1e-4);
+}
+
+TEST_F(VioSamplingTest, GradientAnchorKeepsDoublePrecisionAtImageEdge) {
+  auto storage = std::make_unique<std::uint8_t[]>(512 * 512);
+  cv::Mat image(512, 512, CV_8UC1, storage.get());
+  image.setTo(20);
+  manager_.visual_submap->search_levels = {0};
+  const double pixel = 506.9999999;
+  point_.pos_ = Vector3d((pixel - 256) / 200, (pixel - 256) / 200, 1);
+  manager_.UpdateState(image, 0);
+  EXPECT_TRUE(state_.pos_end.allFinite());
+
+  Feature reference(&point_, new float[64]{}, Vector2d::Constant(pixel),
+                    camera_.Unproject(Vector2d::Constant(pixel)), Sophus::SE3(),
+                    0);
+  reference.img_ = image;
+  point_.ref_patch = &reference;
+  manager_.PrecomputeReferencePatches(0);
+  EXPECT_TRUE(manager_.H_sub_inv.allFinite());
+}
+
+TEST_F(VioSamplingTest, InverseAnchorKeepsDoublePrecisionAtImageEdge) {
+  auto storage = std::make_unique<std::uint8_t[]>(512 * 512);
+  cv::Mat image(512, 512, CV_8UC1, storage.get());
+  image.setTo(20);
+  manager_.visual_submap->search_levels = {0};
+  const double pixel = 507.9999999;
+  point_.pos_ = Vector3d((pixel - 256) / 200, (pixel - 256) / 200, 1);
+  Feature reference(&point_, new float[64]{}, Vector2d(256, 256),
+                    Vector3d::UnitZ(), Sophus::SE3(), 0);
+  reference.img_ = image;
+  point_.ref_patch = &reference;
+  manager_.has_ref_patch_cache = false;
+  manager_.UpdateStateInverse(image, 0);
+  EXPECT_TRUE(state_.pos_end.allFinite());
+}
+
+TEST_F(VioSamplingTest, GenerationRejectsUnboundedProjections) {
+  const cv::Mat image(512, 512, CV_8UC1, cv::Scalar(20));
+  manager_.new_frame_ = std::make_unique<Frame>(&camera_, image);
+  manager_.ResetGrid();
+  std::vector<PointWithCovariance> points(12);
+  for (auto& point : points) {
+    point.point_w = Vector3d(10, 0, 1e-9);
+    point.normal = Vector3d::UnitZ();
+  }
+  manager_.visual_submap->add_from_voxel_map = points;
+  manager_.GenerateVisualMapPoints(image, points);
+  EXPECT_TRUE(manager_.feat_map.empty());
+}
+
+TEST_F(VioSamplingTest, RetrievalRejectsZeroDepthAndUnboundedProjections) {
+  const cv::Mat image(512, 512, CV_8UC1, cv::Scalar(20));
+  manager_.new_frame_ = std::make_unique<Frame>(&camera_, image);
+  manager_.normal_en = true;
+  const std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> planes;
+  for (const Vector3d position : {Vector3d(0, 0, 0), Vector3d(10, 0, 1e-9)}) {
+    auto* point = new VisualPoint(position);
+    auto* feature = new Feature(point, new float[64]{}, Vector2d(256, 256),
+                                Vector3d::UnitZ(), Sophus::SE3(), 0);
+    feature->img_ = image;
+    point->AddFeatureObservation(feature);
+    manager_.InsertPointIntoVoxelMap(point);
+    for (const bool raycast : {false, true}) {
+      manager_.ResetGrid();
+      manager_.raycast_en = raycast;
+      manager_.border_flag.assign(manager_.length, 0);
+      manager_.rays_with_sample_points.assign(manager_.length, {});
+      manager_.rays_with_sample_points[0] = {position};
+      std::vector<PointWithCovariance> points;
+      if (!raycast) {
+        points.emplace_back();
+        points.back().point_w = position;
+      }
+      manager_.RetrieveFromVisualSparseMap(image, points, planes);
+      EXPECT_TRUE(manager_.visual_submap->voxel_points.empty());
+    }
+  }
+}
+
+TEST_F(VioSamplingTest, BehindCameraPointPreservesObservationHistory) {
+  const cv::Mat image(512, 512, CV_8UC1, cv::Scalar(20));
+  manager_.new_frame_ = std::make_unique<Frame>(&camera_, image);
+  point_.pos_ = Vector3d(0, 0, -1);
+  auto* feature = new Feature(
+      &point_, new float[64]{}, Vector2d(256, 256), Vector3d::UnitZ(),
+      Sophus::SE3(Matrix3d::Identity(), Vector3d::UnitX()), 0);
+  point_.AddFeatureObservation(feature);
+  point_.ref_patch = feature;
+  point_.has_ref_patch_ = true;
+  manager_.UpdateVisualMapPoints(image);
+  EXPECT_EQ(point_.obs_.size(), 1u);
+  EXPECT_EQ(point_.ref_patch, feature);
+  EXPECT_EQ(manager_.update_flag[0], 0);
+}
+
+TEST_F(VioSamplingTest, InvalidReplacementPreservesFullObservationHistory) {
+  const cv::Mat image(512, 512, CV_8UC1, cv::Scalar(20));
+  manager_.new_frame_ = std::make_unique<Frame>(&camera_, image);
+  point_.pos_ = Vector3d(-1.27, 0, 1);  // Projects to column 2: no full patch.
+  for (int i = 0; i < 30; ++i) {
+    auto* feature = new Feature(
+        &point_, new float[64]{}, Vector2d(256, 256), Vector3d::UnitZ(),
+        Sophus::SE3(Matrix3d::Identity(), Vector3d::UnitX()), 0);
+    feature->score_ = i;
+    point_.AddFeatureObservation(feature);
+  }
+  const auto history = point_.obs_;
+  point_.ref_patch = point_.obs_.back();
+  point_.has_ref_patch_ = true;
+  manager_.UpdateVisualMapPoints(image);
+  EXPECT_EQ(point_.obs_, history);
+  EXPECT_EQ(point_.ref_patch, history.back());
+  EXPECT_EQ(manager_.update_flag[0], 0);
+}
+
 TEST_F(VioSamplingTest, GradientSamplingUsesImageStride) {
   cv::Mat storage(512, 534, CV_8UC1);
   for (int row = 0; row < storage.rows; ++row) {

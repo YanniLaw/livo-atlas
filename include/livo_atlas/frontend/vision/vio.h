@@ -142,7 +142,7 @@ class VIOManager {
 
   enum CellType { TYPE_MAP = 1, TYPE_POINTCLOUD, TYPE_UNKNOWN };
 
-  explicit VIOManager(int openmp_threads = 2);
+  explicit VIOManager(int openmp_threads = 2, double lidar_voxel_size = 0.5);
   ~VIOManager();
   void UpdateStateInverse(cv::Mat img, int level);
   void UpdateState(cv::Mat img, int level);
@@ -209,6 +209,7 @@ class VIOManager {
 
  private:
   const int openmp_threads_;
+  const double lidar_voxel_size_;
 };
 
 }  // namespace livo_atlas
