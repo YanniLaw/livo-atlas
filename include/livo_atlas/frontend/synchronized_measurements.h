@@ -22,8 +22,9 @@ enum class UpdateKind {
   kLidarOnly = 3
 };
 
-// One ready update. Sensor timestamps are in seconds. The reference time is
-// the previous estimate time or the first LiDAR anchor during initialization.
+// One ready update. Times are in seconds. LIO cloud offsets are milliseconds
+// from reference_time (the scan header, or the previous estimate for LIVO
+// cuts).
 struct SynchronizedUpdate {
   UpdateKind kind = UpdateKind::kWaiting;
   double timestamp = 0.0;

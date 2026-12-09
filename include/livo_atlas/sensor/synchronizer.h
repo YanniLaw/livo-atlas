@@ -3,6 +3,7 @@
 
 #include <deque>
 #include <optional>
+#include <vector>
 
 #include "livo_atlas/frontend/synchronized_measurements.h"
 #include "livo_atlas/sensor/measurements.h"
@@ -56,6 +57,10 @@ class SensorSynchronizer {
   UpdateKind last_update_ = UpdateKind::kWaiting;
   SyncWaitReason wait_reason_ = SyncWaitReason::kLidar;
   PointCloud remaining_cloud_;
+  // Preserve acquisition times across repeated float-offset conversions.
+  std::vector<double> remaining_times_;
+  std::optional<double> remainder_time_;
+  std::optional<double> lidar_coverage_time_;
 };
 
 }  // namespace livo_atlas

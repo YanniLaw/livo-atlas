@@ -2,10 +2,12 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
 #include <opencv2/core.hpp>
+#include <vector>
 
 namespace livo_atlas {
 namespace {
@@ -59,6 +61,70 @@ TEST(SynchronizerScanTest, AcceptsFirstNegativeTimeAndRejectsLaterCoveredTime) {
   buffers.point_clouds.push_back(MakeCloud(-1.8, {0, 125}));
   EXPECT_EQ(synchronizer.TrySynchronize(&buffers, -1.875, &update),
             SyncStatus::kReady);
+}
+
+TEST(SynchronizerCutTest, RepartitionsRemainderWithoutNewScans) {
+  for (double epoch : {100.0, -2.0}) {
+    SensorSynchronizer synchronizer;
+    SensorBuffers buffers;
+    buffers.point_clouds.push_back(MakeCloud(epoch, {0, 25, 50, 75, 100, 125}));
+    buffers.imu.push_back(
+        {epoch + .125, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
+    SynchronizedUpdate update;
+    const std::vector<std::vector<float>> expected = {{2, 3}, {4}, {5}};
+    const std::array<double, 3> cuts = {.05, .075, .1};
+    for (int i = 0; i < 3; ++i) {
+      buffers.images.push_back({epoch + cuts[i], cv::Mat(2, 2, CV_8UC3)});
+      ASSERT_EQ(synchronizer.TrySynchronize(&buffers, epoch, &update),
+                SyncStatus::kReady);
+      ASSERT_EQ(update.kind, UpdateKind::kLidarInertial);
+      ASSERT_EQ(update.cloud->size(), expected[i].size());
+      for (std::size_t j = 0; j < update.cloud->size(); ++j) {
+        EXPECT_FLOAT_EQ((*update.cloud)[j].x, expected[i][j]);
+        EXPECT_LT(update.reference_time +
+                      PointTimeOffsetMs((*update.cloud)[j]) / 1000,
+                  update.timestamp);
+      }
+      ASSERT_EQ(synchronizer.TrySynchronize(&buffers, epoch, &update),
+                SyncStatus::kReady);
+      EXPECT_EQ(update.kind, UpdateKind::kVisual);
+    }
+    // Extend coverage, then recover every original pending point once.
+    auto next = MakeCloud(epoch + .125, {0, 125});
+    next.cloud->front().x = 99;
+    buffers.point_clouds.push_back(next);
+    buffers.imu.push_back(
+        {epoch + .25, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
+    buffers.images.push_back({epoch + .15, cv::Mat(2, 2, CV_8UC3)});
+    ASSERT_EQ(synchronizer.TrySynchronize(&buffers, epoch, &update),
+              SyncStatus::kReady);
+    ASSERT_EQ(update.cloud->size(), 3u);
+    EXPECT_FLOAT_EQ((*update.cloud)[0].x, 6);
+    EXPECT_FLOAT_EQ((*update.cloud)[1].x, 7);
+    EXPECT_FLOAT_EQ((*update.cloud)[2].x, 99);
+  }
+}
+
+TEST(SynchronizerCutTest, UsesMaximumCoverageAndStableMergedTimes) {
+  SensorSynchronizer synchronizer;
+  SensorBuffers buffers;
+  buffers.point_clouds.push_back(MakeCloud(100, {0, 100, 300}));
+  auto second_scan = MakeCloud(100.05, {0, 50});
+  second_scan.cloud->back().x = 33;
+  buffers.point_clouds.push_back(second_scan);
+  buffers.imu.push_back(
+      {100.3, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
+  buffers.images.push_back({100.2, cv::Mat(2, 2, CV_8UC3)});
+  SynchronizedUpdate update;
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers, -1, &update),
+            SyncStatus::kReady);
+  ASSERT_EQ(update.cloud->size(), 4u);
+  const std::array<float, 4> expected = {0, 50, 100, 100};
+  for (int i = 0; i < 4; ++i)
+    EXPECT_NEAR(PointTimeOffsetMs((*update.cloud)[i]), expected[i], 1e-4);
+  // The equal-time point from the first scan precedes the second scan's point.
+  EXPECT_FLOAT_EQ((*update.cloud)[2].x, 3);
+  EXPECT_FLOAT_EQ((*update.cloud)[3].x, 33);
 }
 
 class SynchronizerTest : public ::testing::Test {
@@ -210,26 +276,23 @@ TEST_F(SynchronizerTest, LivoCutsPointsStrictlyAndImuInclusively) {
   EXPECT_DOUBLE_EQ(output_.reference_time, 100.0);
   EXPECT_EQ(buffers_.images.size(), 1);
   ASSERT_NO_FATAL_FAILURE(RunLivoRemainder(100.25));
-  ASSERT_EQ(output_.cloud->size(), 2u);
+  ASSERT_EQ(output_.cloud->size(), 1u);
   EXPECT_FLOAT_EQ(output_.cloud->front().curvature, 0);
-  EXPECT_FLOAT_EQ(output_.cloud->back().curvature, 125);
 }
 
-TEST_F(SynchronizerTest, RoundsPointTimeAfterShiftingTheTimeOrigin) {
-  constexpr double kScanTime = 100.0;
+TEST_F(SynchronizerTest, ComparesPointTimesBeforeRoundingToFloatOffsets) {
+  constexpr double kScanTime = 100;
   constexpr double kImageTime = kScanTime + 0.100000001;
-  buffers_.point_clouds.push_back(MakeCloud(kScanTime, {100.0f, 200.0f}));
+  buffers_.point_clouds.push_back(MakeCloud(kScanTime, {100, 200}));
   AddImu(kImageTime);
   AddImage(kImageTime);
-
   ASSERT_EQ(Run(), SyncStatus::kReady);
+  ASSERT_EQ(output_.cloud->size(), 1u);
+  EXPECT_FLOAT_EQ(output_.cloud->front().x, 2);
   ASSERT_NO_FATAL_FAILURE(RunLivoRemainder(100.25));
-  ASSERT_EQ(output_.cloud->size(), 2u);
-  const float expected_ms = 100.0 + (kScanTime - kImageTime) * 1000.0;
-  ASSERT_LT(expected_ms, 0.0f);
-  // The rounded cutoff includes this point in the next cloud. Shifting its
-  // time origin before the final float conversion retains the small residual.
-  EXPECT_EQ(PointTimeOffsetMs(output_.cloud->front()), expected_ms);
+  ASSERT_EQ(output_.cloud->size(), 1u);
+  EXPECT_FLOAT_EQ(output_.cloud->front().x, 3);
+  EXPECT_FLOAT_EQ(PointTimeOffsetMs(output_.cloud->front()), 100);
 }
 
 TEST_F(SynchronizerTest, ExposureShiftsImageWindowOnly) {
@@ -291,12 +354,14 @@ TEST_F(SynchronizerTest, MultipleScansKeepOrderAndWindowOffsets) {
   EXPECT_FLOAT_EQ(output_.cloud->back().curvature, 125);
   EXPECT_TRUE(buffers_.point_clouds.empty());
   ASSERT_NO_FATAL_FAILURE(RunLivoRemainder(100.25));
+  EXPECT_TRUE(output_.cloud->empty());
+  ASSERT_NO_FATAL_FAILURE(RunLivoRemainder(100.375));
   ASSERT_EQ(output_.cloud->size(), 2u);
-  EXPECT_FLOAT_EQ(output_.cloud->front().curvature, 62.5);
-  EXPECT_FLOAT_EQ(output_.cloud->back().curvature, 62.5);
+  EXPECT_FLOAT_EQ(output_.cloud->front().curvature, 0);
+  EXPECT_FLOAT_EQ(output_.cloud->back().curvature, 0);
 }
 
-TEST_F(SynchronizerTest, RemainderIsCopiedIntoNextLioWithoutRepartition) {
+TEST_F(SynchronizerTest, RemainderRetainsPointsAtTheNextCutoff) {
   AddLivoInputs();
   ASSERT_EQ(Run(), SyncStatus::kReady);
   estimate_time_ = 100.125;
@@ -305,10 +370,9 @@ TEST_F(SynchronizerTest, RemainderIsCopiedIntoNextLioWithoutRepartition) {
   EXPECT_EQ(output_.kind, UpdateKind::kVisual);
   AddImage(100.25);
   ASSERT_EQ(Run(), SyncStatus::kReady);
-  ASSERT_EQ(output_.cloud->size(), 2);
+  ASSERT_EQ(output_.cloud->size(), 1u);
   EXPECT_FLOAT_EQ(output_.cloud->front().x, 3);
-  EXPECT_FLOAT_EQ(output_.cloud->back().x, 4);
-  EXPECT_FLOAT_EQ(output_.cloud->back().curvature, 125);
+  EXPECT_FLOAT_EQ(output_.cloud->front().curvature, 0);
   ASSERT_NO_FATAL_FAILURE(RunLivoRemainder(100.375));
   EXPECT_EQ(output_.cloud->size(), 2u);
 }
@@ -403,6 +467,8 @@ TEST_F(SynchronizerTest, InvalidInteriorCloudIsSkippedDuringCut) {
   EXPECT_EQ(output_.cloud->size(), 3);
   EXPECT_TRUE(buffers_.point_clouds.empty());
   ASSERT_NO_FATAL_FAILURE(RunLivoRemainder(100.25));
+  EXPECT_TRUE(output_.cloud->empty());
+  ASSERT_NO_FATAL_FAILURE(RunLivoRemainder(100.375));
   EXPECT_EQ(output_.cloud->size(), 1u);
 }
 
@@ -501,9 +567,9 @@ TEST_F(SynchronizerTest, RetainedLivoUpdateSurvivesTheNextCut) {
   EXPECT_EQ(update.kind, UpdateKind::kLidarInertial);
   EXPECT_DOUBLE_EQ(update.reference_time, 100.125);
   EXPECT_DOUBLE_EQ(update.timestamp, 100.25);
-  ASSERT_EQ(update.cloud->size(), 2u);
+  ASSERT_EQ(update.cloud->size(), 1u);
   EXPECT_FLOAT_EQ(update.cloud->front().x, 3);
-  EXPECT_FLOAT_EQ(PointTimeOffsetMs(update.cloud->back()), 125);
+  EXPECT_FLOAT_EQ(PointTimeOffsetMs(update.cloud->front()), 0);
   ASSERT_EQ(first.cloud->size(), 1u);
   EXPECT_FLOAT_EQ(first.cloud->front().x, 2);
   EXPECT_EQ(visual.image.at<cv::Vec3b>(0, 0), cv::Vec3b(7, 8, 9));
