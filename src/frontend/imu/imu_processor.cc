@@ -211,12 +211,11 @@ double ImuProcessor::PredictWithoutImu(const SynchronizedUpdate& update,
   state_inout.pos_end = state_inout.pos_end + state_inout.vel_end * dt;
 
   if (lidar_type != kDepthCamera) {
-    auto it_pcl = pcl_out.points.end() - 1;
-    double dt_j = 0.0;
-    for (; it_pcl != pcl_out.points.begin(); it_pcl--) {
-      dt_j = pcl_end_offset_time - PointTimeOffsetMs(*it_pcl) / 1000.0;
+    for (auto &point : pcl_out) {
+      const double dt_j =
+          pcl_end_offset_time - PointTimeOffsetMs(point) / 1000.0;
       Matrix3d R_jk(Exp(state_inout.bias_g, -dt_j));
-      Vector3d P_j(it_pcl->x, it_pcl->y, it_pcl->z);
+      Vector3d P_j(point.x, point.y, point.z);
       // Using rotation and translation to un-distort points
       Vector3d p_jk;
       p_jk = -state_inout.rot_end.transpose() * state_inout.vel_end * dt_j;
@@ -224,9 +223,9 @@ double ImuProcessor::PredictWithoutImu(const SynchronizedUpdate& update,
       Vector3d P_compensate = R_jk * P_j + p_jk;
 
       /// save Undistorted points and their rotation
-      it_pcl->x = P_compensate(0);
-      it_pcl->y = P_compensate(1);
-      it_pcl->z = P_compensate(2);
+      point.x = P_compensate(0);
+      point.y = P_compensate(1);
+      point.z = P_compensate(2);
     }
   }
   return pcl_end_time;
@@ -384,7 +383,12 @@ double ImuProcessor::Process(const SynchronizedUpdate& update,
                              PointCloud::Ptr undistorted_cloud) {
   diagnostics_.clear();
   if (!imu_enabled_) {
-    return PredictWithoutImu(update, state, *undistorted_cloud);
+    if (state_time_ && update.timestamp <= *state_time_) {
+      undistorted_cloud->clear();
+      return *state_time_;
+    }
+    state_time_ = PredictWithoutImu(update, state, *undistorted_cloud);
+    return *state_time_;
   }
   if (imu_need_init) {
     if (!update.imu.empty()) {

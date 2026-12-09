@@ -169,6 +169,40 @@ TEST(ImuMeasurementTest, FirstPropagationDoesNotDependOnPreviousStorageBytes) {
   EXPECT_NEAR(std::atan2(state.rot_end(1, 0), state.rot_end(0, 0)), 0.2, 1e-12);
 }
 
+TEST(ImuMeasurementTest, LidarOnlyRejectsCoveredTargetsAndResumes) {
+  ImuProcessor processor;
+  processor.DisableImu();
+  FilterState state;
+  state.vel_end = Vector3d::UnitX();
+  state.bias_g = Vector3d::UnitZ();
+  SynchronizedUpdate update;
+  update.kind = UpdateKind::kLidarOnly;
+  update.scan_start_time = 100.375;
+  update.timestamp = 100.5;
+  PointCloud::Ptr raw(new PointCloud);
+  for (int i = 0; i < 3; ++i) {
+    Point point{};
+    point.x = i + 1;
+    SetPointTimeOffsetMs(point, i * 62.5);
+    raw->push_back(point);
+  }
+  update.cloud = raw;
+  PointCloud::Ptr cloud(new PointCloud);
+  EXPECT_DOUBLE_EQ(processor.Process(update, state, cloud), 100.5);
+  const FilterState before = state;
+  update.scan_start_time = 100.3125;
+  update.timestamp = 100.4375;
+  EXPECT_DOUBLE_EQ(processor.Process(update, state, cloud), 100.5);
+  EXPECT_TRUE(cloud->empty());
+  EXPECT_TRUE(state.pos_end.isApprox(before.pos_end, 0));
+  EXPECT_TRUE(state.rot_end.isApprox(before.rot_end, 0));
+  EXPECT_TRUE(state.cov.isApprox(before.cov, 0));
+  update.scan_start_time = 100.5;
+  update.timestamp = 100.625;
+  EXPECT_DOUBLE_EQ(processor.Process(update, state, cloud), 100.625);
+  EXPECT_NEAR(state.pos_end.x(), before.pos_end.x() + .125, 1e-12);
+}
+
 TEST(ImuMeasurementTest, LidarOnlyDeskewDoesNotInheritPreviousSensorModel) {
   std::aligned_storage_t<sizeof(ImuProcessor), alignof(ImuProcessor)> storage;
   auto* previous = new (&storage) ImuProcessor();
@@ -195,6 +229,7 @@ TEST(ImuMeasurementTest, LidarOnlyDeskewDoesNotInheritPreviousSensorModel) {
   PointCloud::Ptr output(new PointCloud);
   process->Process(input, state, output);
   ASSERT_EQ(output->size(), 3);
+  EXPECT_FLOAT_EQ(output->points.front().x, 0.875F);
   // The middle return precedes the scan end by 62.5 ms at 1 m/s.
   EXPECT_FLOAT_EQ(output->points[1].x, 1.9375F);
 }
