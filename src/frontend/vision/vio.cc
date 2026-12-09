@@ -1322,14 +1322,15 @@ void VIOManager::PrecomputeReferencePatches(int level) {
   Matrix3d p_w_hat;
 
   for (int i = 0; i < total_points; i++) {
-    const int scale = (1 << level);
-
     VisualPoint *pt = visual_submap->voxel_points[i];
     if (pt == nullptr || pt->ref_patch == nullptr) continue;
     const cv::Mat &img = pt->ref_patch->img_;
-    if (!PatchFits(img, pt->ref_patch->px_, level, patch_size_half, 1)) {
+    const int sampling_level = level + visual_submap->search_levels[i];
+    if (!PatchFits(img, pt->ref_patch->px_, sampling_level, patch_size_half,
+                   1)) {
       continue;
     }
+    const int scale = 1 << sampling_level;
     const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
 
     double depth((pt->pos_ - pt->ref_patch->CameraPositionInWorld()).norm());
@@ -1430,18 +1431,18 @@ void VIOManager::UpdateStateInverse(cv::Mat img, int level) {
     for (int i = 0; i < total_points; i++) {
       float patch_error = 0.0;
 
-      const int scale = (1 << level);
-
       VisualPoint *pt = visual_submap->voxel_points[i];
 
       if (pt == nullptr || pt->ref_patch == nullptr) continue;
-      if (!PatchFits(pt->ref_patch->img_, pt->ref_patch->px_, level,
+      const int sampling_level = level + visual_submap->search_levels[i];
+      if (!PatchFits(pt->ref_patch->img_, pt->ref_patch->px_, sampling_level,
                      patch_size_half, 1))
         continue;
       Vector3d pf = Rcw * pt->pos_ + Pcw;
       if (!pf.allFinite() || pf.z() <= 0) continue;
       pc = cam->Project(pf);
-      if (!PatchFits(img, pc, level, patch_size_half)) continue;
+      if (!PatchFits(img, pc, sampling_level, patch_size_half)) continue;
+      const int scale = 1 << sampling_level;
 
       const float u_ref = pc[0];
       const float v_ref = pc[1];

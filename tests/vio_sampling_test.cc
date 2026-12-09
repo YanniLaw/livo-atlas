@@ -171,6 +171,32 @@ TEST_F(VioSamplingTest, InverseUnsafePatchIgnoresAdjacentStorage) {
   }
 }
 
+TEST_F(VioSamplingTest, InverseCoarsePatchIncludesSearchLevel) {
+  cv::Mat image(512, 512, CV_8UC1);
+  for (int row = 0; row < image.rows; ++row) {
+    for (int col = 0; col < image.cols; ++col) {
+      image.at<std::uint8_t>(row, col) = (row * 11 + col * 7) % 251;
+    }
+  }
+  point_.pos_ = Vector3d(-0.8, -0.8, 1);
+  Feature reference(&point_, new float[64]{}, Vector2d(256, 256),
+                    Vector3d::UnitZ(),
+                    Sophus::SE3(Matrix3d::Identity(), Vector3d(.8, .8, 0)), 0);
+  reference.img_ = image;
+  point_.ref_patch = &reference;
+  manager_.has_ref_patch_cache = false;
+  manager_.UpdateStateInverse(image, 3);
+  EXPECT_TRUE(state_.rot_end.isIdentity(0));
+  EXPECT_TRUE(state_.pos_end.isZero(0));
+  EXPECT_TRUE(manager_.G.isZero(0));
+  EXPECT_TRUE(state_.cov.isApprox(prior_.cov, 0));
+
+  state_ = prior_;
+  manager_.has_ref_patch_cache = false;
+  manager_.UpdateStateInverse(image, 0);
+  EXPECT_GT(manager_.G.norm(), 0);
+}
+
 TEST_F(VioSamplingTest, ImagePatchUsesStrideAndRejectsBeforeWriting) {
   cv::Mat storage(12, 16, CV_8UC1);
   for (int y = 0; y < storage.rows; ++y) {
