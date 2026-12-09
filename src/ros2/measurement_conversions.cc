@@ -172,7 +172,7 @@ std::string ConvertImage(const sensor_msgs::msg::Image& message,
 }
 
 std::string ConvertLivox(const livox_ros_driver2::msg::CustomMsg& message,
-                         LidarScan* output) {
+                         double time_offset, LidarScan* output) {
   if (output == nullptr) return "Livox: null output";
   if (message.header.stamp.nanosec >= 1000000000u)
     return "Livox: invalid timestamp";
@@ -185,7 +185,8 @@ std::string ConvertLivox(const livox_ros_driver2::msg::CustomMsg& message,
     points.push_back({point.x, point.y, point.z, point.offset_time,
                       point.reflectivity, point.tag, point.line});
   }
-  *output = LidarScan{ToSeconds(message.header.stamp), std::move(points)};
+  *output = LidarScan{ToSeconds(message.header.stamp) + time_offset,
+                      std::move(points)};
   return {};
 }
 

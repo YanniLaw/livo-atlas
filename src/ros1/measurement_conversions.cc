@@ -129,7 +129,7 @@ std::string ConvertImage(const sensor_msgs::Image& message, double time_offset,
 }
 
 std::string ConvertLivox(const livox_ros_driver::CustomMsg& message,
-                         LidarScan* output) {
+                         double time_offset, LidarScan* output) {
   if (output == nullptr) return "Livox: null output";
   if (message.point_num != message.points.size()) {
     return "Livox: point_num does not match points.size()";
@@ -140,7 +140,8 @@ std::string ConvertLivox(const livox_ros_driver::CustomMsg& message,
     points.push_back({point.x, point.y, point.z, point.offset_time,
                       point.reflectivity, point.tag, point.line});
   }
-  *output = LidarScan{message.header.stamp.toSec(), std::move(points)};
+  *output =
+      LidarScan{message.header.stamp.toSec() + time_offset, std::move(points)};
   return {};
 }
 

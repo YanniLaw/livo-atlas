@@ -64,6 +64,12 @@ void LidarPreprocessor::Process(const livo_atlas::LidarScan &scan,
         if (!points.empty()) ProcessPoints(points);
       },
       scan.points);
+  const auto earlier = [](const Point &first, const Point &second) {
+    return PointTimeOffsetMs(first) < PointTimeOffsetMs(second);
+  };
+  if (!std::is_sorted(pl_surf.begin(), pl_surf.end(), earlier)) {
+    std::stable_sort(pl_surf.begin(), pl_surf.end(), earlier);
+  }
   *output = pl_surf;
 }
 
@@ -283,10 +289,6 @@ void LidarPreprocessor::ProcessPoints(
 
       pl_surf.points.push_back(added_pt);
     }
-    std::sort(pl_surf.points.begin(), pl_surf.points.end(),
-              [](const Point &a, const Point &b) {
-                return PointTimeOffsetMs(a) < PointTimeOffsetMs(b);
-              });
   }
 }
 
@@ -474,14 +476,6 @@ void LidarPreprocessor::ProcessPoints(
       }
     }
   }
-
-  // define a lambda function for the comparison
-  auto comparePoints = [](const Point &a, const Point &b) -> bool {
-    return PointTimeOffsetMs(a) < PointTimeOffsetMs(b);
-  };
-
-  // sort the points using the comparison function
-  std::sort(pl_surf.points.begin(), pl_surf.points.end(), comparePoints);
 }
 
 void LidarPreprocessor::ProcessPoints(
@@ -641,10 +635,6 @@ void LidarPreprocessor::ProcessPoints(
     SetPointTimeOffsetMs(added_pt, (pt.timestamp - time_head) * 1000.0);
     pl_surf.points.push_back(added_pt);
   }
-  std::sort(pl_surf.points.begin(), pl_surf.points.end(),
-            [](const Point &a, const Point &b) {
-              return PointTimeOffsetMs(a) < PointTimeOffsetMs(b);
-            });
 }
 
 void LidarPreprocessor::ClassifyFeatures(

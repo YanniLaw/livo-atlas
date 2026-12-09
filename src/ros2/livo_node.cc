@@ -87,7 +87,11 @@ void LivoNode::SubscribeSensors() {
     if (options.preprocess.lidar_type == kLivox) {
       livox_ = SubscribeSensor<livox_ros_driver2::msg::CustomMsg, LidarScan>(
           node, config_.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,
-          system_, diagnostics_, Sensor::kLidar, ConvertLivox);
+          system_, diagnostics_, Sensor::kLidar,
+          [offset = config_.lidar_time_offset](const auto& message,
+                                               LidarScan* scan) {
+            return ConvertLivox(message, offset, scan);
+          });
     } else {
       cloud_ = SubscribeSensor<sensor_msgs::msg::PointCloud2, LidarScan>(
           node, config_.lidar_topic, ros_detail::kLidarQueueDepth, lidar_group_,

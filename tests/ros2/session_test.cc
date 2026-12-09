@@ -73,7 +73,7 @@ void CompareSessions(FrontendMode mode) {
     }
     msg.point_num = msg.points.size();
     LidarScan decoded;
-    ASSERT_TRUE(ConvertLivox(msg, &decoded).empty());
+    ASSERT_TRUE(ConvertLivox(msg, 0, &decoded).empty());
     ASSERT_TRUE(converted.AddLidar(decoded));
     for (double timestamp : {t + .0625, t + .125, t + .1875}) {
       Imu imu{timestamp, Eigen::Vector3d::Zero(), {0, 0, -9.81}};

@@ -20,6 +20,16 @@
 namespace livo_atlas::ros2 {
 namespace {
 
+TEST(MeasurementConversionsTest, AppliesLivoxTimeOffset) {
+  livox_ros_driver2::msg::CustomMsg message;
+  message.header.stamp.sec = 100;
+  LidarScan scan;
+  for (double offset : {0.125, -0.125}) {
+    ASSERT_TRUE(ConvertLivox(message, offset, &scan).empty());
+    EXPECT_DOUBLE_EQ(scan.timestamp, 100 + offset);
+  }
+}
+
 template <typename Point>
 sensor_msgs::msg::PointCloud2 MakeCloudMessage(
     const pcl::PointCloud<Point>& cloud) {
@@ -146,7 +156,7 @@ TEST(MeasurementConversionsTest, LivoxPreservesFieldsAndRejectsCountMismatch) {
   message.points[0].line = 5;
   message.points[1].offset_time = 7654321;
   LidarScan result;
-  ASSERT_TRUE(ConvertLivox(message, &result).empty());
+  ASSERT_TRUE(ConvertLivox(message, 0, &result).empty());
   EXPECT_DOUBLE_EQ(result.timestamp, 17.123456789);
   const auto& points = std::get<std::vector<LivoxPoint>>(result.points);
   ASSERT_EQ(points.size(), 2);
@@ -160,11 +170,11 @@ TEST(MeasurementConversionsTest, LivoxPreservesFieldsAndRejectsCountMismatch) {
   EXPECT_EQ(points[1].offset_time, 7654321u);
   message.points[0].offset_time = 0;
   message.point_num = 3;
-  EXPECT_FALSE(ConvertLivox(message, &result).empty());
+  EXPECT_FALSE(ConvertLivox(message, 0, &result).empty());
   EXPECT_EQ(std::get<std::vector<LivoxPoint>>(result.points)[0].offset_time,
             1234567u);
   message.point_num = 0;
-  EXPECT_FALSE(ConvertLivox(message, &result).empty());
+  EXPECT_FALSE(ConvertLivox(message, 0, &result).empty());
 }
 
 TEST(MeasurementConversionsTest, VelodynePreservesFloatTimeAndRing) {
@@ -469,7 +479,7 @@ TEST(Ros2TimeTest, InvalidStampDoesNotModifyImageOrCloudOutput) {
   livox_ros_driver2::msg::CustomMsg cloud;
   cloud.header.stamp = image.header.stamp;
   LidarScan scan{42, std::vector<LivoxPoint>{}};
-  EXPECT_FALSE(ConvertLivox(cloud, &scan).empty());
+  EXPECT_FALSE(ConvertLivox(cloud, 0, &scan).empty());
   EXPECT_DOUBLE_EQ(scan.timestamp, 42);
 }
 }  // namespace livo_atlas::ros2

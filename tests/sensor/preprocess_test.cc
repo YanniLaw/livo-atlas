@@ -113,6 +113,49 @@ TEST(SensorPreprocessDefaultsTest, FeatureThresholdsIgnorePreviousStorage) {
   preprocess->~LidarPreprocessor();
 }
 
+template <typename Point>
+pcl::PointCloud<Point> UnorderedCloud() {
+  pcl::PointCloud<Point> points(3, 1);
+  for (int i = 0; i < 3; ++i) {
+    points[i] = Point{};
+    points[i].x = i + 2;
+  }
+  return points;
+}
+
+TEST_F(SensorPreprocessTest, OrdersTimesStablyForEveryLayout) {
+  std::vector<LivoxPoint> livox(3);
+  for (int i = 0; i < 3; ++i) livox[i].x = i + 2;
+  livox[0].offset_time = livox[2].offset_time = 500000;
+  auto ouster = UnorderedCloud<OusterPoint>();
+  ouster[0].t = ouster[2].t = 500000;
+  auto velodyne = UnorderedCloud<VelodynePoint>();
+  velodyne[0].time = velodyne[2].time = 500;
+  auto xt32 = UnorderedCloud<Xt32Point>();
+  auto pandar = UnorderedCloud<Pandar128Point>();
+  auto robosense = UnorderedCloud<RobosensePoint>();
+  for (int i = 0; i < 3; ++i) {
+    const double time = i == 1 ? 100 : 100.0005;
+    xt32[i].timestamp = pandar[i].timestamp = robosense[i].timestamp = time;
+  }
+  for (const LidarPoints& points : std::vector<LidarPoints>{
+           livox, ouster, velodyne, xt32, pandar, robosense}) {
+    PointCloud result;
+    preprocess_.Process(LidarScan{100, points}, &result);
+    ASSERT_EQ(result.size(), 3u);
+    EXPECT_FLOAT_EQ(result[0].x, 3);
+    EXPECT_FLOAT_EQ(result[1].x, 2);
+    EXPECT_FLOAT_EQ(result[2].x, 4);
+    EXPECT_LE(PointTimeOffsetMs(result[0]), PointTimeOffsetMs(result[1]));
+    EXPECT_FLOAT_EQ(PointTimeOffsetMs(result[1]), PointTimeOffsetMs(result[2]));
+  }
+  const auto depth = UnorderedCloud<pcl::PointXYZRGB>();
+  PointCloud result;
+  preprocess_.Process(LidarScan{100, depth}, &result);
+  ASSERT_EQ(result.size(), 3u);
+  for (int i = 0; i < 3; ++i) EXPECT_FLOAT_EQ(result[i].x, i + 2);
+}
+
 TEST_F(SensorPreprocessTest, OusterConvertsNanosecondsAndSorts) {
   pcl::PointCloud<OusterPoint> points;
   OusterPoint point{};

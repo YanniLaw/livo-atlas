@@ -242,3 +242,24 @@ GTSAM 批量位姿图的构建和手动交付方式见[位姿图说明](pose-gra
 [C2a 回环准入工具](loop-admission.md)提供离线试算；[C2b 在线协调层](online-loop-backend.md)
 通过同一个 main 接入两个 ROS。`loop_closure.enabled` 和 `pose_graph.enabled` 默认关闭。
 启用回环时创建 worker 和回环记录目录。
+
+## LiDAR 点时间契约（2026-12-10）
+
+两端转换器给扫描头统一加 `time_offset.lidar_time_offset`（秒），包括 Livox。
+点内时间统一保存为毫秒，预处理出口按时间稳定排序，相同时间保持筛选后的顺序。
+扫描结束时间取最后一个保留点，因此不能使用未过滤原始扫描的末点估算覆盖范围。
+
+| 型号／分支 | 字段与原点 | 当前换算到毫秒 | 驱动依据与核验状态 |
+| --- | --- | --- | --- |
+| Livox | `offset_time`，相对消息头 | `/1e6f`，保留既有异常跳变修复 | [官方标定代码](https://github.com/Livox-SDK/livox_calibration/blob/master/src/livox_repub.cpp) 使用纳秒转秒；无效线号不参与连续性判断，盲区与降采样前的有效原始点参与判断。 |
+| Ouster | `t`，相对扫描头 | `/1e6` | [官方说明](https://github.com/ouster-lidar/ouster-ros/discussions/206) 确认为纳秒；需核对部署驱动版本和头时间策略。 |
+| Velodyne（有时间） | `time`，沿用输入相对时间 | `/1000.0` | 历史兼容行为，不能据此宣称支持标准驱动的秒字段。[驱动讨论](https://github.com/ros-drivers/velodyne/issues/350) 给出的数值为秒量级，与本转换不一致；必须以实际驱动版本、字段记录及迁移用例单独修复，禁止在现有数据上隐式改变单位。 |
+| Velodyne（无时间） | 各线 yaw、首个有效方位为原点 | 角差 `/3.61`，含跨周补偿 | 保留上游推算，不视为传感器实测时间；需实机验证转速假设。 |
+| XT32 非特征 | `timestamp`，相对输入首点 | `(timestamp-first.timestamp)*1000.f` | 当前假定秒；未取得本机数据对应驱动版本，待驱动记录验证。排序不改变时间原点。 |
+| XT32 特征 | `timestamp`，继承旧分支 | `/1000.0`，缺失时 yaw 推算 | 与非特征分支契约不同，单位尚未证实；待独立迁移验证。 |
+| Pandar128 | `timestamp`，相对输入首点 | 差值 `*1000.f` | 当前假定秒；待实际驱动版本与采样记录验证。 |
+| Robosense | `timestamp`，相对输入首点 | 差值 `*1000.0` | 当前假定秒；待实际驱动版本与采样记录验证。 |
+| 深度点云 | 无点时间 | `0` | 仅使用消息头时间，相同时间保持输入顺序。 |
+
+本轮验证覆盖各布局乱序、等时间、空云、单点及已有缺时间回退。
+Retail_Street 和 CBD_Building_01 只能验证其 Livox 输入，不能替代其他型号的驱动单位验证。

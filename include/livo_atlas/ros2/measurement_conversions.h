@@ -25,7 +25,7 @@ Imu ConvertImu(const sensor_msgs::msg::Imu& message);
 std::string ConvertImage(const sensor_msgs::msg::Image& message,
                          double time_offset, TimedImage* output);
 std::string ConvertLivox(const livox_ros_driver2::msg::CustomMsg& message,
-                         LidarScan* output);
+                         double time_offset, LidarScan* output);
 std::string ConvertPointCloud(const sensor_msgs::msg::PointCloud2& message,
                               int lidar_type, double time_offset,
                               LidarScan* output);
