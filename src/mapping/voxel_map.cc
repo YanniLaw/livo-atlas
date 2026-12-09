@@ -402,7 +402,8 @@ void VoxelMapManager::EstimateState(FilterState& state_propagat,
           world_lidar->points[i].z;
 
       Matrix3d cov = body_cov_list_[i];
-      cov = state_.rot_end * cov * state_.rot_end.transpose() +
+      const Matrix3d lidar_rotation = state_.rot_end * extR_;
+      cov = lidar_rotation * cov * lidar_rotation.transpose() +
             rotation_covariances[i] + t_var;
       pv.var = cov;
       pv.body_var = body_cov_list_[i];

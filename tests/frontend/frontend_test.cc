@@ -295,6 +295,43 @@ TEST(VoxelMapTest, ResidualsFollowPointsAcrossRootVoxels) {
   }
 }
 
+TEST(VoxelMapTest, ResidualMeasurementCovarianceUsesLidarRotation) {
+  VoxelMapOptions options;
+  options.max_iterations_ = 1;
+  for (double angle : {0.0, 1.5707963267948966}) {
+    for (double yaw : {0.0, 0.4}) {
+      std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels;
+      VoxelMapManager map(options, voxels);
+      map.extR_ =
+          Eigen::AngleAxisd(angle, Eigen::Vector3d::UnitZ()).toRotationMatrix();
+      map.extT_ = Eigen::Vector3d(0.3, -0.1, 0.2);
+      Point point{};
+      point.x = 1;
+      point.y = 0.25;
+      point.z = 0.5;
+      map.feats_down_body_->push_back(point);
+      map.feats_down_size_ = 1;
+      FilterState propagated;
+      propagated.rot_end =
+          Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitY()).toRotationMatrix();
+      propagated.pos_end = Eigen::Vector3d(4, -2, 3);
+      map.state_ = propagated;
+      map.EstimateState(propagated);
+      ASSERT_EQ(map.pv_list_.size(), 1u);
+      const Eigen::Matrix3d rotation = propagated.rot_end * map.extR_;
+      const Eigen::Matrix3d cross = map.cross_mat_list_.front();
+      const Eigen::Matrix3d expected =
+          rotation * map.body_cov_list_.front() * rotation.transpose() +
+          (-cross) * propagated.cov.block<3, 3>(0, 0) * (-cross.transpose()) +
+          propagated.cov.block<3, 3>(3, 3);
+      EXPECT_TRUE(map.pv_list_.front().var.isApprox(expected, 1e-12));
+      EXPECT_TRUE(map.pv_list_.front().var.isApprox(
+          map.pv_list_.front().var.transpose(), 1e-12));
+      EXPECT_TRUE(map.pv_list_.front().var.allFinite());
+    }
+  }
+}
+
 TEST(VoxelMapTest, ResidualCovarianceUsesEachScanState) {
   VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
   InitializeTestPlane(voxel);
@@ -333,8 +370,9 @@ TEST(VoxelMapTest, ResidualCovarianceUsesEachScanState) {
         propagated.cov.block<3, 3>(0, 0);
     const Eigen::Matrix3d translation_covariance =
         propagated.cov.block<3, 3>(3, 3);
+    const Eigen::Matrix3d lidar_rotation = propagated.rot_end * map.extR_;
     const Eigen::Matrix3d expected =
-        propagated.rot_end * body_covariance * propagated.rot_end.transpose() +
+        lidar_rotation * body_covariance * lidar_rotation.transpose() +
         (-cross) * rotation_covariance * (-cross.transpose()) +
         translation_covariance;
     EXPECT_TRUE((map.pv_list_.front().var.array() == expected.array()).all());
