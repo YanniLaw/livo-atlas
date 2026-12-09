@@ -34,7 +34,7 @@ LidarPreprocessor::LidarPreprocessor()
   N_SCANS = 6;
   group_size = 8;
   disA = 0.01;
-  disA = 0.1;  // B?
+  disB = 0.1;
   p2l_ratio = 225;
   limit_maxmid = 6.25;
   limit_midmin = 6.25;
@@ -131,6 +131,8 @@ void LidarPreprocessor::ProcessPoints(
       // pl_surf += pl;
     }
   } else {
+    bool has_previous_time = false;
+    float previous_offset_ms = 0;
     for (uint i = 0; i < plsize; i++) {
       if ((points[i].line < N_SCANS))  // && ((points[i].tag & 0x30) == 0x10))
       {
@@ -141,14 +143,16 @@ void LidarPreprocessor::ProcessPoints(
         pl_full[i].z = points[i].z;
         pl_full[i].intensity = points[i].reflectivity;
         float offset_ms = points[i].offset_time / 1e6f;
-        if (i == 0) {
+        if (!has_previous_time) {
           if (std::fabs(offset_ms) >= 1.0) offset_ms = 0.0f;
         } else {
-          const float previous_offset_ms = PointTimeOffsetMs(pl_full[i - 1]);
           if (std::fabs(offset_ms - previous_offset_ms) >= 1.0) {
             offset_ms = previous_offset_ms + 0.004166667f;
           }
         }
+        // Filtering output points must not change the raw time sequence.
+        previous_offset_ms = offset_ms;
+        has_previous_time = true;
         SetPointTimeOffsetMs(pl_full[i], offset_ms);
 
         if (valid_num % point_filter_num == 0) {

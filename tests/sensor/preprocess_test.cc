@@ -51,6 +51,68 @@ TEST_F(SensorPreprocessTest,
   EXPECT_EQ(first.size(), 3);
 }
 
+TEST_F(SensorPreprocessTest, InvalidLivoxLinesDoNotBreakValidPointTiming) {
+  std::vector<LivoxPoint> points(5);
+  for (auto& point : points) point.x = 2;
+  points[1].offset_time = 500000;
+  points[2].line = preprocess_.N_SCANS;
+  points[2].offset_time = 750000;
+  points[3].offset_time = 1000000;
+  points[4].offset_time = 1500000;
+  for (int filter : {1, 2}) {
+    for (bool blind_point : {false, true}) {
+      preprocess_.point_filter_num = filter;
+      points[1].x = blind_point ? 0.1 : 2;
+      for (int repeat = 0; repeat < 2; ++repeat) {
+        PointCloud result;
+        preprocess_.Process(LidarScan{100.0 + repeat, points}, &result);
+        if (filter == 1) {
+          ASSERT_EQ(result.size(), blind_point ? 3u : 4u);
+          EXPECT_FLOAT_EQ(PointTimeOffsetMs(result[result.size() - 2]), 1);
+        } else {
+          ASSERT_EQ(result.size(), blind_point ? 1u : 2u);
+        }
+        EXPECT_FLOAT_EQ(PointTimeOffsetMs(result.back()), 1.5);
+      }
+    }
+  }
+}
+
+TEST_F(SensorPreprocessTest, InvalidFirstLivoxPointDoesNotSetTimeOrigin) {
+  std::vector<LivoxPoint> points(3);
+  for (auto& point : points) point.x = 2;
+  points[0].line = preprocess_.N_SCANS;
+  points[1].offset_time = 2000000;
+  points[2].offset_time = 500000;
+  PointCloud result;
+  preprocess_.Process(LidarScan{100, points}, &result);
+  ASSERT_EQ(result.size(), 2u);
+  EXPECT_FLOAT_EQ(PointTimeOffsetMs(result[0]), 0);
+  EXPECT_FLOAT_EQ(PointTimeOffsetMs(result[1]), 0.5);
+}
+
+TEST(SensorPreprocessDefaultsTest, FeatureThresholdsIgnorePreviousStorage) {
+  alignas(LidarPreprocessor) std::byte storage[sizeof(LidarPreprocessor)];
+  std::fill(std::begin(storage), std::end(storage), std::byte{0x7f});
+  auto* preprocess = new (storage) LidarPreprocessor;
+  preprocess->Configure(true, kLivox, 1, 1);
+  std::vector<LivoxPoint> points(64);
+  for (int i = 0; i < 64; ++i) {
+    points[i].x = 5;
+    points[i].y = i * 0.01;
+    points[i].tag = 0x10;
+    points[i].offset_time = i * 4000;
+  }
+  PointCloud result;
+  preprocess->Process(LidarScan{100, points}, &result);
+  EXPECT_FALSE(result.empty());
+  for (const auto& point : result) {
+    EXPECT_TRUE(std::isfinite(point.x));
+    EXPECT_TRUE(std::isfinite(PointTimeOffsetMs(point)));
+  }
+  preprocess->~LidarPreprocessor();
+}
+
 TEST_F(SensorPreprocessTest, OusterConvertsNanosecondsAndSorts) {
   pcl::PointCloud<OusterPoint> points;
   OusterPoint point{};
