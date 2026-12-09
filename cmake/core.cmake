@@ -30,6 +30,24 @@ message(STATUS "livo-atlas OpenMP: ${livo_atlas_openmp_mode}, "
 
 add_library(livo_atlas_build_options INTERFACE)
 target_compile_features(livo_atlas_build_options INTERFACE cxx_std_17)
+if(LIVO_ATLAS_SANITIZERS STREQUAL "address,undefined")
+  # ASan changes Eigen's default allocator selection. Match the ordinary
+  # toolchain ABI used by prebuilt PCL, and export it to SDK consumers.
+  include(CheckCXXSourceCompiles)
+  include(CMakePushCheckState)
+  cmake_push_check_state(RESET)
+  set(CMAKE_REQUIRED_LIBRARIES Eigen3::Eigen)
+  check_cxx_source_compiles("
+    #include <Eigen/Core>
+    static_assert(EIGEN_MALLOC_ALREADY_ALIGNED, \"unaligned system malloc\");
+    int main() { return 0; }
+  " LIVO_ATLAS_EIGEN_SYSTEM_MALLOC_ALIGNED)
+  cmake_pop_check_state()
+  if(LIVO_ATLAS_EIGEN_SYSTEM_MALLOC_ALIGNED)
+    target_compile_definitions(livo_atlas_build_options INTERFACE
+      EIGEN_MALLOC_ALREADY_ALIGNED=1)
+  endif()
+endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(livo_atlas_build_options INTERFACE -fexceptions)
   if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|aarch64|ARM|AARCH64)")

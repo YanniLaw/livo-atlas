@@ -933,6 +933,8 @@ int LidarPreprocessor::ClassifyPlane(const PointCloud &pl,
     if (two_dis >= group_dis) {
       break;
     }
+    // i_nex is an inclusive endpoint used by ClassifyFeatures.
+    if (i_nex + 1 == pl.size()) break;
     disarr.push_back(types[i_nex].dista);
     i_nex++;
   }
