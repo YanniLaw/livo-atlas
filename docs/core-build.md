@@ -27,6 +27,12 @@ C++17 库。`cmake/ros1.cmake` 和 `cmake/ros2.cmake` 分别加载 Noetic 与 Hu
 
 ## 普通 CMake 工程
 
+工程源码启用 GCC／Clang 的 `-Wall -Wextra`。开发验证可在独立构建目录设置
+`-DLIVO_ATLAS_SANITIZERS=address,undefined` 或 `thread`，编译和链接整个工程的
+库及程序。默认空值。线程检查使用 `-DLIVO_ATLAS_USE_OPENMP=OFF` 的单独构建。
+构建身份文件包含插桩配置，安装消费者的编译告警设置由消费者自己的工程决定。
+`frontend_lifecycle_check` 也使用当前算法库的插桩设置。
+
 在 livo-atlas 包目录执行：
 
 ```bash

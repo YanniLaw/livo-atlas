@@ -10,3 +10,4 @@ pcl_version=@PCL_VERSION@
 opencv_version=@OpenCV_VERSION@
 gtsam_version=@livo_atlas_build_gtsam_version@
 openmp_available=@LIVO_ATLAS_OPENMP_AVAILABLE@
+sanitizers=@LIVO_ATLAS_SANITIZERS@
