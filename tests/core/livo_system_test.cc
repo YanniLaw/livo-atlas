@@ -1060,6 +1060,64 @@ TEST(SystemTest, StartupImuRejectsOnlyBadCorrectedOrReversedSamples) {
   reversed.Finish();
 }
 
+TEST(SystemTest, BatchPropagationConsumesEveryImuInOrder) {
+  auto options = test::Options(FrontendMode::kLidarInertial);
+  options.propagate_imu = true;
+  LivoSystem batch(options);
+  options.exporter.directory /= "stream";
+  LivoSystem stream(options);
+  for (double scan_time : {100.0, 100.25}) {
+    for (auto* system : {&batch, &stream}) {
+      ASSERT_TRUE(system->AddLidar(test::Scan(scan_time)));
+      for (double offset : {.0625, .125}) {
+        ASSERT_TRUE(system->AddImu(
+            {scan_time + offset, Vector3d::Zero(), {0, 0, -9.81}}));
+      }
+      ASSERT_EQ(system->Update({}), SyncStatus::kReady);
+    }
+  }
+  for (int round = 0; round < 2; ++round) {
+    const double base = round == 0 ? 100.375 : 100.625;
+    for (auto* system : {&batch, &stream}) {
+      ASSERT_TRUE(
+          system->AddImu({base + 1.0 / 64, Vector3d::Zero(), {0, 0, -9.81}}));
+      ASSERT_TRUE(system->PropagateLatest());
+    }
+    const std::array<Imu, 5> samples = {
+        {{base + 2.0 / 64, {2, 0, 0}, {1, 0, -9.81}},
+         {base + 3.0 / 64, {4, 0, 0}, {0, 1, -9.81}},
+         {base + 3.0 / 64, {0, 0, 9}, {0, 0, -9.81}},
+         {base + 4.0 / 64, {0, 3, 0}, {1, 0, -9.81}},
+         {base + 5.0 / 64, {0, 5, 0}, {0, 1, -9.81}}}};
+    std::optional<PropagationResult> expected;
+    for (const auto& imu : samples) {
+      ASSERT_TRUE(batch.AddImu(imu));
+      ASSERT_TRUE(stream.AddImu(imu));
+      expected = stream.PropagateLatest();
+      ASSERT_TRUE(expected);
+      EXPECT_FALSE(stream.PropagateLatest());
+    }
+    const auto actual = batch.PropagateLatest();
+    ASSERT_TRUE(actual);
+    EXPECT_DOUBLE_EQ(actual->timestamp, samples.back().timestamp);
+    EXPECT_TRUE(actual->state.rot_end.isApprox(expected->state.rot_end, 1e-12));
+    EXPECT_TRUE(actual->state.pos_end.isApprox(expected->state.pos_end, 1e-12));
+    EXPECT_TRUE(actual->state.vel_end.isApprox(expected->state.vel_end, 1e-12));
+    EXPECT_FALSE(batch.PropagateLatest());
+    if (round == 0) {
+      for (auto* system : {&batch, &stream}) {
+        ASSERT_TRUE(system->AddLidar(test::Scan(100.5)));
+        ASSERT_TRUE(
+            system->AddImu({100.5625, Vector3d::Zero(), {0, 0, -9.81}}));
+        ASSERT_TRUE(system->AddImu({100.625, Vector3d::Zero(), {0, 0, -9.81}}));
+        ASSERT_EQ(system->Update({}), SyncStatus::kReady);
+      }
+    }
+  }
+  batch.Finish();
+  stream.Finish();
+}
+
 TEST(SystemTest, IndependentPropagationCursors) {
   auto options = test::Options(FrontendMode::kLidarInertial);
   options.propagate_imu = true;

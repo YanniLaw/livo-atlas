@@ -79,8 +79,11 @@ std::deque<Imu>::const_iterator FirstUncoveredImu(const std::deque<Imu>& buffer,
                           });
 }
 
-void DiscardCoveredImu(double estimate_time, std::deque<Imu>* buffer) {
-  buffer->erase(buffer->begin(), FirstUncoveredImu(*buffer, estimate_time));
+std::size_t DiscardCoveredImu(double estimate_time, std::deque<Imu>* buffer) {
+  const auto end = FirstUncoveredImu(*buffer, estimate_time);
+  const auto count = static_cast<std::size_t>(end - buffer->begin());
+  buffer->erase(buffer->begin(), end);
+  return count;
 }
 
 template <typename Iterator>
@@ -462,10 +465,6 @@ bool LivoSystem::AddImu(Imu measurement) {
   RecordBufferPeak(buffers_.imu, &imu_peak_);
   if (propagate) RecordBufferPeak(propagation_buffer_, &propagation_peak_);
   last_imu_time_ = buffers_.latest_imu_time = *corrected;
-  if (propagate) {
-    newest_imu_ = measurement;
-    has_new_imu_ = true;
-  }
   return true;
 }
 
@@ -477,7 +476,8 @@ void LivoSystem::BufferImu(const Imu& measurement, bool propagate) {
       (!has_estimate_ || measurement.timestamp >= latest_estimate_time_);
   if (retain_for_propagation) {
     if (has_estimate_) {
-      DiscardCoveredImu(latest_estimate_time_, &propagation_buffer_);
+      propagation_begin_ +=
+          DiscardCoveredImu(latest_estimate_time_, &propagation_buffer_);
     }
     CheckBufferLimit("IMU propagation", propagation_buffer_, capacity,
                      measurement.timestamp);
@@ -924,19 +924,21 @@ GeometryCacheStats LivoSystem::GetGeometryStats() const {
 
 std::optional<PropagationResult> LivoSystem::PropagateLatest() {
   CheckInputOpen();
-  if (frontend_.imu_needs_initialization() || !has_new_imu_ || !has_estimate_)
-    return {};
-  has_new_imu_ = false;
+  if (frontend_.imu_needs_initialization() || !has_estimate_) return {};
   if (estimate_needs_replay_) {
     propagated_ = latest_estimate_;
-    DiscardCoveredImu(latest_estimate_time_, &propagation_buffer_);
+    propagation_begin_ +=
+        DiscardCoveredImu(latest_estimate_time_, &propagation_buffer_);
+    next_propagation_ = propagation_begin_;
     last_propagation_offset_s_ = 0;
-    for (const auto& imu : propagation_buffer_) Propagate(imu);
     estimate_needs_replay_ = false;
-  } else {
-    Propagate(newest_imu_);
   }
-  return PropagationResult{newest_imu_.timestamp, propagated_};
+  const auto end = propagation_begin_ + propagation_buffer_.size();
+  if (next_propagation_ == end) return {};
+  for (; next_propagation_ < end; ++next_propagation_) {
+    Propagate(propagation_buffer_[next_propagation_ - propagation_begin_]);
+  }
+  return PropagationResult{propagation_buffer_.back().timestamp, propagated_};
 }
 
 void LivoSystem::Propagate(const Imu& measurement) {

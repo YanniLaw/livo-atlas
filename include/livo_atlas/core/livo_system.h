@@ -245,8 +245,9 @@ class LivoSystem {
   BufferPeak lidar_peak_, imu_peak_, image_peak_, propagation_peak_;
   BufferPeak startup_imu_peak_, startup_image_peak_;
   std::deque<Imu> propagation_buffer_;
-  Imu newest_imu_;
-  bool has_new_imu_ = false;
+  // Absolute sequence numbers preserve equal-time samples across replay.
+  std::uint64_t propagation_begin_ = 0;
+  std::uint64_t next_propagation_ = 0;
   bool estimate_needs_replay_ = false;
   bool has_estimate_ = false;
   FilterState latest_estimate_, propagated_;
