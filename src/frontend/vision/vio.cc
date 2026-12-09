@@ -999,11 +999,8 @@ void VIOManager::UpdateReferencePatches(
     for (auto it = pt->obs_.begin(), ite = pt->obs_.end(); it != ite; ++it) {
       Feature *ref_patch_temp = *it;
       float *patch_temp = ref_patch_temp->patch_;
-      float NCC_up = 0.0;
-      float NCC_down1 = 0.0;
-      float NCC_down2 = 0.0;
-      float NCC = 0.0;
-      float score = 0.0;
+      double correlation_sum = 0;
+      ref_patch_temp->score_ = 0;
       int count = 0;
 
       Vector3d pf = ref_patch_temp->T_f_w_ * pt->pos_;
@@ -1034,21 +1031,25 @@ void VIOManager::UpdateReferencePatches(
           (*itm)->mean_ = other_mean;
         }
 
+        // Each observation contributes one independent correlation.
+        double numerator = 0, reference_energy = 0, other_energy = 0;
         for (int ind = 0; ind < patch_size_total; ind++) {
-          NCC_up +=
+          numerator +=
               (patch_temp[ind] - ref_mean) * (patch_cache[ind] - other_mean);
-          NCC_down1 +=
+          reference_energy +=
               (patch_temp[ind] - ref_mean) * (patch_temp[ind] - ref_mean);
-          NCC_down2 +=
+          other_energy +=
               (patch_cache[ind] - other_mean) * (patch_cache[ind] - other_mean);
         }
-        NCC += std::fabs(NCC_up / std::sqrt(NCC_down1 * NCC_down2));
-        count++;
+        // Constant patches contain no photometric evidence.
+        if (reference_energy <= 0 || other_energy <= 0) continue;
+        correlation_sum +=
+            std::abs(numerator / std::sqrt(reference_energy * other_energy));
+        ++count;
       }
 
-      NCC = NCC / count;
-
-      score = NCC + cos_angle;
+      if (count == 0) continue;
+      const float score = correlation_sum / count + cos_angle;
 
       ref_patch_temp->score_ = score;
 
