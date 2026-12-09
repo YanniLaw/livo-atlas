@@ -1,3 +1,8 @@
+if(LIVO_ATLAS_SANITIZERS STREQUAL "thread")
+  set_source_files_properties(tests/test_main.cc PROPERTIES
+    COMPILE_DEFINITIONS LIVO_ATLAS_TEST_TSAN)
+endif()
+
 if(NOT LIVO_ATLAS_ROS_VERSION STREQUAL "1")
   find_package(GTest REQUIRED)
 endif()
