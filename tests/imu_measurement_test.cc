@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -14,6 +15,85 @@ namespace {
 Imu MakeImu(double timestamp, double yaw_rate = 0) {
   return {timestamp, Eigen::Vector3d(0, 0, yaw_rate),
           Eigen::Vector3d(0, 0, -2)};
+}
+
+struct DeskewResult {
+  FilterState state;
+  PointCloud cloud;
+};
+
+DeskewResult RunDeskew(double epoch, int first_point = 0) {
+  ImuProcessor processor;
+  processor.SetInitializationSampleCount(2);
+  processor.first_lidar_time = epoch;
+  FilterState state;
+  SynchronizedUpdate update;
+  update.kind = UpdateKind::kLidarInertial;
+  update.reference_time = epoch;
+  update.timestamp = epoch + 2.0 / 64;
+  PointCloud::Ptr raw(new PointCloud);
+  update.cloud = raw;
+  for (int i = 0; i <= 2; ++i)
+    update.imu.push_back(MakeImu(epoch + i / 64.0, 2));
+  PointCloud::Ptr cloud(new PointCloud);
+  const double initialized_time = processor.Process(update, state, cloud);
+  EXPECT_FALSE(processor.imu_need_init);
+  EXPECT_DOUBLE_EQ(initialized_time, epoch + 2.0 / 64);
+  state.vel_end = Vector3d::UnitX();
+  update.imu.clear();
+  for (int i = 3; i <= 8; ++i)
+    update.imu.push_back(MakeImu(epoch + i / 64.0, 2));
+  update.timestamp = epoch + 8.0 / 64;
+  for (int i = first_point; i <= 8; ++i) {
+    Point point{};
+    point.x = 1;
+    point.intensity = i;
+    SetPointTimeOffsetMs(point, i * 1000.0 / 64);
+    raw->push_back(point);
+  }
+  EXPECT_DOUBLE_EQ(processor.Process(update, state, cloud), update.timestamp);
+  const double duration = 6.0 / 64;
+  EXPECT_TRUE(state.rot_end.isApprox(Exp(Vector3d(0, 0, 2), duration), 1e-12));
+  EXPECT_NEAR(state.pos_end.x(), duration, 1e-12);
+  EXPECT_NEAR(state.vel_end.x(), 1, 1e-12);
+  EXPECT_EQ(cloud->size(),
+            static_cast<std::size_t>(9 - std::max(first_point, 2)));
+  for (const auto& point : *cloud) {
+    const double time = (point.intensity - 2) / 64.0;
+    const Vector3d expected =
+        state.rot_end.transpose() *
+        (Exp(Vector3d(0, 0, 2), time) * Vector3d::UnitX() +
+         Vector3d(time - duration, 0, 0));
+    EXPECT_TRUE(Vector3d(point.x, point.y, point.z).isApprox(expected, 1e-6));
+  }
+  const FilterState before = state;
+  const PointCloud result = *cloud;
+  update.timestamp = epoch + 7.0 / 64;
+  EXPECT_DOUBLE_EQ(processor.Process(update, state, cloud), epoch + 8.0 / 64);
+  EXPECT_TRUE(cloud->empty());
+  EXPECT_TRUE(state.rot_end.isApprox(before.rot_end, 0));
+  EXPECT_TRUE(state.cov.isApprox(before.cov, 0));
+  update.imu = {MakeImu(epoch + 9.0 / 64, 2), MakeImu(epoch + 10.0 / 64, 2)};
+  raw->clear();
+  update.timestamp = epoch + 10.0 / 64;
+  EXPECT_DOUBLE_EQ(processor.Process(update, state, cloud), update.timestamp);
+  EXPECT_TRUE(state.rot_end.isApprox(Exp(Vector3d(0, 0, 2), 8.0 / 64), 1e-12));
+  return {before, result};
+}
+
+TEST(ImuMeasurementTest, DeskewIsInvariantToEpochShift) {
+  for (int first_point : {0, 3}) {
+    const auto small = RunDeskew(100, first_point);
+    const auto unix_time = RunDeskew(1700000100, first_point);
+    EXPECT_TRUE(small.state.rot_end.isApprox(unix_time.state.rot_end, 1e-8));
+    EXPECT_TRUE(small.state.pos_end.isApprox(unix_time.state.pos_end, 1e-8));
+    ASSERT_EQ(small.cloud.size(), unix_time.cloud.size());
+    for (std::size_t i = 0; i < small.cloud.size(); ++i) {
+      EXPECT_EQ(small.cloud[i].intensity, unix_time.cloud[i].intensity);
+      EXPECT_NEAR(small.cloud[i].x, unix_time.cloud[i].x, 1e-8);
+      EXPECT_NEAR(small.cloud[i].y, unix_time.cloud[i].y, 1e-8);
+    }
+  }
 }
 
 TEST(ImuMeasurementTest, InitializationNormalizesRawAccelerationInAlgorithm) {

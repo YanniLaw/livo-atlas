@@ -14,6 +14,7 @@ which is included as part of this source code package.
 #define LIVO_ATLAS_FRONTEND_IMU_IMU_PROCESSOR_H_
 
 #include <Eigen/Eigen>
+#include <optional>
 #include <vector>
 
 #include "livo_atlas/common/filter_state.h"
@@ -74,10 +75,8 @@ class ImuProcessor {
   double PredictWithoutImu(const SynchronizedUpdate& update, FilterState& state,
                            PointCloud& cloud);
   double PropagateAndUndistort(const SynchronizedUpdate& update,
-                              FilterState& state, PointCloud& cloud);
-  PointCloud cloud_to_undistort_;
+                               FilterState& state, PointCloud& cloud);
   livo_atlas::Imu last_imu_;
-  PointCloud::Ptr undistorted_cloud_;
   std::vector<Pose6D> imu_poses_;
   Matrix3d imu_from_lidar_rotation_;
   Vector3d imu_from_lidar_translation_;
@@ -85,7 +84,7 @@ class ImuProcessor {
   Vector3d mean_angular_velocity_;
   Vector3d last_angular_velocity_;
   Vector3d last_world_acceleration_;
-  double last_propagation_end_time_ = 0.0;
+  std::optional<double> state_time_;
   double last_scan_time_;
   int initialization_sample_count_ = 1;
   int initialization_sample_limit_ = 20;

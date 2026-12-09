@@ -2,6 +2,7 @@
 #define LIVO_ATLAS_SENSOR_SYNCHRONIZER_H_
 
 #include <deque>
+#include <optional>
 
 #include "livo_atlas/frontend/synchronized_measurements.h"
 #include "livo_atlas/sensor/measurements.h"
@@ -17,7 +18,13 @@ struct SensorBuffers {
   double latest_imu_time = -1.0;
 };
 
-enum class SyncStatus { kWaiting, kReady, kImageDropped, kInvalidCloud };
+enum class SyncStatus {
+  kWaiting,
+  kReady,
+  kImageDropped,
+  kInvalidCloud,
+  kStaleCloud
+};
 
 enum class SyncWaitReason {
   kNone,
@@ -45,7 +52,7 @@ class SensorSynchronizer {
  private:
   FrontendMode mode_;
   double exposure_time_;
-  double first_lidar_time_ = -1.0;
+  std::optional<double> first_lidar_time_;
   UpdateKind last_update_ = UpdateKind::kWaiting;
   SyncWaitReason wait_reason_ = SyncWaitReason::kLidar;
   PointCloud remaining_cloud_;

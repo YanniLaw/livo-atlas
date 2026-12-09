@@ -41,10 +41,8 @@ SyncResult SynchronizeScan(FrontendMode mode, SensorBuffers& buffers,
     buffers.point_clouds.pop_front();
     return {SyncStatus::kInvalidCloud};
   }
-  if (use_imu && update.reference_time < 0.0) {
-    update.reference_time = scan.timestamp;
-  }
   update.cloud = scan.cloud;
+  if (use_imu) update.reference_time = scan.timestamp;
   update.scan_start_time = scan.timestamp;
   update.timestamp = ScanEndTime(scan);
   if (use_imu) {
@@ -107,9 +105,6 @@ SyncResult SynchronizeLivo(double exposure_time, UpdateKind last_update,
       last_update != UpdateKind::kVisual) {
     return {SyncStatus::kWaiting};
   }
-  if (update.reference_time < 0.0) {
-    update.reference_time = buffers.point_clouds.front().timestamp;
-  }
   if (image_time < update.reference_time + 0.00001) {
     buffers.images.pop_front();
     return {SyncStatus::kImageDropped};
@@ -150,6 +145,12 @@ SyncResult Synchronize(FrontendMode mode, double exposure_time,
     buffers.point_clouds.pop_back();
     return {SyncStatus::kInvalidCloud};
   }
+  if (mode != FrontendMode::kLidarInertialVisual &&
+      last_update != UpdateKind::kWaiting &&
+      ScanEndTime(buffers.point_clouds.front()) <= update.reference_time) {
+    buffers.point_clouds.pop_front();
+    return {SyncStatus::kStaleCloud};
+  }
   if (mode != FrontendMode::kLidarOnly && buffers.imu.empty()) {
     return {SyncStatus::kWaiting, SyncWaitReason::kImu};
   }
@@ -177,13 +178,19 @@ SyncStatus SensorSynchronizer::TrySynchronize(SensorBuffers* buffers,
   assert(buffers != nullptr);
   assert(update != nullptr);
   SynchronizedUpdate next;
-  const bool use_first_lidar_time =
-      last_update_ == UpdateKind::kWaiting && estimate_time < 0.0;
-  next.reference_time = use_first_lidar_time ? first_lidar_time_ : estimate_time;
+  if (!first_lidar_time_ && !buffers->point_clouds.empty() &&
+      !IsEmpty(buffers->point_clouds.front()) &&
+      (mode_ != FrontendMode::kLidarInertial ||
+       buffers->point_clouds.front().cloud->size() > 1)) {
+    first_lidar_time_ = buffers->point_clouds.front().timestamp;
+  }
+  next.reference_time =
+      last_update_ == UpdateKind::kWaiting && estimate_time < 0
+          ? first_lidar_time_.value_or(estimate_time)
+          : estimate_time;
   const auto result = Synchronize(mode_, exposure_time_, last_update_, *buffers,
                                   remaining_cloud_, next);
   wait_reason_ = result.wait_reason;
-  if (use_first_lidar_time) first_lidar_time_ = next.reference_time;
   if (result.status == SyncStatus::kReady) {
     last_update_ = next.kind;
     *update = std::move(next);

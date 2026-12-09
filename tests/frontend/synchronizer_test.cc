@@ -23,6 +23,44 @@ TimedPointCloud MakeCloud(double time, std::initializer_list<float> offsets) {
   return measurement;
 }
 
+TEST(SynchronizerScanTest, RejectsCoveredScanWithoutConsumingImu) {
+  for (const auto mode :
+       {FrontendMode::kLidarOnly, FrontendMode::kLidarInertial}) {
+    SensorSynchronizer synchronizer(mode);
+    SensorBuffers buffers;
+    buffers.point_clouds.push_back(MakeCloud(100, {0, 500}));
+    buffers.imu.push_back(
+        {100.5, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
+    buffers.latest_imu_time = 100.5;
+    SynchronizedUpdate update;
+    ASSERT_EQ(synchronizer.TrySynchronize(&buffers, -1, &update),
+              SyncStatus::kReady);
+    buffers.point_clouds.push_back(MakeCloud(100.125, {0, 312.5}));
+    buffers.imu.push_back(
+        {100.5625, Eigen::Vector3d::Zero(), Eigen::Vector3d::Zero()});
+    ASSERT_EQ(synchronizer.TrySynchronize(&buffers, 100.5, &update),
+              SyncStatus::kStaleCloud);
+    EXPECT_TRUE(buffers.point_clouds.empty());
+    ASSERT_EQ(buffers.imu.size(), mode == FrontendMode::kLidarOnly ? 2u : 1u);
+  }
+}
+
+TEST(SynchronizerScanTest, AcceptsFirstNegativeTimeAndRejectsLaterCoveredTime) {
+  SensorSynchronizer synchronizer(FrontendMode::kLidarOnly);
+  SensorBuffers buffers;
+  buffers.point_clouds.push_back(MakeCloud(-2, {0, 125}));
+  SynchronizedUpdate update;
+  ASSERT_EQ(synchronizer.TrySynchronize(&buffers, -1, &update),
+            SyncStatus::kReady);
+  EXPECT_DOUBLE_EQ(update.timestamp, -1.875);
+  buffers.point_clouds.push_back(MakeCloud(-1.95, {0, 25}));
+  EXPECT_EQ(synchronizer.TrySynchronize(&buffers, -1.875, &update),
+            SyncStatus::kStaleCloud);
+  buffers.point_clouds.push_back(MakeCloud(-1.8, {0, 125}));
+  EXPECT_EQ(synchronizer.TrySynchronize(&buffers, -1.875, &update),
+            SyncStatus::kReady);
+}
+
 class SynchronizerTest : public ::testing::Test {
  protected:
   void AddImu(double time) {

@@ -797,8 +797,8 @@ TEST(FrontendTest, AdvancesItsEstimateTimeAfterImuInitialization) {
   const auto initialized = frontend.Process(first);
   EXPECT_TRUE(initialized.imu_initialized);
   EXPECT_FALSE(initialized.updated);
-  EXPECT_DOUBLE_EQ(initialized.timestamp, 100.0);
-  EXPECT_DOUBLE_EQ(frontend.estimate_time(), 100.0);
+  EXPECT_DOUBLE_EQ(initialized.timestamp, 100.125);
+  EXPECT_DOUBLE_EQ(frontend.estimate_time(), 100.125);
 
   auto next = MakeScan(100.125, UpdateKind::kLidarInertial);
   next.reference_time = frontend.estimate_time();

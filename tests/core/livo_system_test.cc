@@ -525,7 +525,7 @@ TEST(SystemStepTest, LidarOnlyStepPreservesAnchorAndProducesFiniteWorldCloud) {
     EXPECT_EQ(session.Update([&](const auto& result, const auto&, double) {
       ++updates;
       EXPECT_DOUBLE_EQ(result.timestamp, timestamp + .125);
-      EXPECT_DOUBLE_EQ(result.timestamp - result.relative_time, -1);
+      EXPECT_DOUBLE_EQ(result.timestamp - result.relative_time, 100);
       ASSERT_TRUE(result.world_cloud);
       EXPECT_FALSE(result.world_cloud->empty());
       EXPECT_TRUE(result.estimate.pos_end.allFinite());
@@ -1141,24 +1141,21 @@ TEST(SystemTest, PropagationRetainsImuForBackToBackLidarEstimates) {
                                    {100.5, {0, 0, 0}, {0, 0, -9.81}},
                                    {100.625, {0, 0, 0}, {0, 0, -9.81}}}};
   for (const auto& sample : imu) ASSERT_TRUE(system.AddImu(sample));
-  ASSERT_EQ(system.Update([](const auto& result, const auto&, double) {
-    EXPECT_DOUBLE_EQ(result.timestamp, 100.5);
-  }),
-            SyncStatus::kReady);
-  ASSERT_TRUE(system.AddLidar(test::Scan(100.3125)));
   std::optional<FilterState> estimate;
   ASSERT_EQ(system.Update([&](const auto& result, const auto&, double) {
-    EXPECT_DOUBLE_EQ(result.timestamp, 100.4375);
+    EXPECT_DOUBLE_EQ(result.timestamp, 100.5);
     estimate = result.estimate;
   }),
             SyncStatus::kReady);
+  ASSERT_TRUE(system.AddLidar(test::Scan(100.3125)));
+  bool called = false;
+  EXPECT_EQ(
+      system.Update([&](const auto&, const auto&, double) { called = true; }),
+      SyncStatus::kStaleCloud);
+  EXPECT_FALSE(called);
   ASSERT_TRUE(estimate);
-  double previous_time = 100.4375;
-  for (const auto& sample : imu) {
-    PropagateImu(&*estimate, sample.timestamp - previous_time,
-                 sample.linear_acceleration, sample.angular_velocity, 9.81);
-    previous_time = sample.timestamp;
-  }
+  PropagateImu(&*estimate, 0.125, imu.back().linear_acceleration,
+               imu.back().angular_velocity, 9.81);
   const auto propagation = system.PropagateLatest();
   ASSERT_TRUE(propagation);
   EXPECT_TRUE(propagation->state.rot_end.isApprox(estimate->rot_end, 1e-12));
