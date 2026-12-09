@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "livo_atlas/camera/pinhole_camera.h"
+#include "livo_atlas/frontend/vision/feature.h"
 #include "livo_atlas/frontend/vision/vio.h"
 
 namespace livo_atlas {
@@ -141,6 +143,120 @@ TEST_F(VioSamplingTest, AllInvalidPatchesPreserveCovariance) {
   EXPECT_TRUE(result.pos_end.isZero(0));
   EXPECT_DOUBLE_EQ(result.inv_expo_time, 1);
   EXPECT_TRUE(result.cov.isApprox(FilterState().cov, 0));
+}
+
+TEST_F(VioSamplingTest, InverseWithoutReferencePreservesState) {
+  manager_.inverse_composition_en = true;
+  manager_.patch_pyramid_level = 1;
+  point_.ref_patch = nullptr;
+  const auto result = Update(256, 0, 255, true);
+  EXPECT_TRUE(result.rot_end.isIdentity(0));
+  EXPECT_TRUE(result.pos_end.isZero(0));
+  EXPECT_TRUE(result.cov.isApprox(FilterState().cov, 0));
+}
+
+TEST_F(VioSamplingTest, InverseUnsafePatchIgnoresAdjacentStorage) {
+  manager_.inverse_composition_en = true;
+  manager_.patch_pyramid_level = 1;
+  const cv::Mat reference_image(512, 512, CV_8UC1, cv::Scalar(20));
+  Feature reference(&point_, new float[64]{}, Vector2d(256, 256),
+                    Vector3d::UnitZ(), Sophus::SE3(), 0);
+  reference.img_ = reference_image;
+  point_.ref_patch = &reference;
+  for (const auto padding : {0, 255}) {
+    const auto result = Update(2, 0, padding, true);
+    EXPECT_TRUE(result.rot_end.isIdentity(0));
+    EXPECT_TRUE(result.pos_end.isZero(0));
+    EXPECT_TRUE(result.cov.isApprox(FilterState().cov, 0));
+  }
+}
+
+TEST_F(VioSamplingTest, ImagePatchUsesStrideAndRejectsBeforeWriting) {
+  cv::Mat storage(12, 16, CV_8UC1);
+  for (int y = 0; y < storage.rows; ++y) {
+    for (int x = 0; x < storage.cols; ++x) {
+      storage.at<std::uint8_t>(y, x) = x * 3 + y * 4;
+    }
+  }
+  const cv::Mat roi = storage(cv::Rect(2, 1, 10, 10));
+  std::array<float, 64> strided, contiguous;
+  ASSERT_TRUE(manager_.GetImagePatch(roi, Vector2d(5, 5), strided.data(), 0));
+  ASSERT_TRUE(manager_.GetImagePatch(roi.clone(), Vector2d(5, 5),
+                                     contiguous.data(), 0));
+  EXPECT_EQ(strided, contiguous);
+  strided.fill(-1);
+  EXPECT_FALSE(manager_.GetImagePatch(roi, Vector2d(1, 1), strided.data(), 0));
+  EXPECT_TRUE(std::all_of(strided.begin(), strided.end(),
+                          [](float value) { return value == -1; }));
+}
+
+TEST_F(VioSamplingTest, GradientSamplingUsesImageStride) {
+  cv::Mat storage(512, 534, CV_8UC1);
+  for (int row = 0; row < storage.rows; ++row) {
+    for (int col = 0; col < storage.cols; ++col) {
+      storage.at<std::uint8_t>(row, col) = (row * 7 + col * 13) % 251;
+    }
+  }
+  const cv::Mat image = storage(cv::Rect(8, 0, 512, 512));
+  point_.pos_ = Vector3d(0.00125, 0.0025, 1);
+  Feature reference(&point_, new float[64]{}, Vector2d(256.25, 256.5),
+                    Vector3d::UnitZ(), Sophus::SE3(), 0);
+  point_.ref_patch = &reference;
+  reference.img_ = image;
+  manager_.PrecomputeReferencePatches(1);
+  const Eigen::MatrixXd strided_jacobian = manager_.H_sub_inv;
+  reference.img_ = image.clone();
+  manager_.PrecomputeReferencePatches(1);
+  EXPECT_TRUE(strided_jacobian.isApprox(manager_.H_sub_inv, 1e-12));
+
+  manager_.visual_submap->search_levels = {0};
+  manager_.UpdateState(image, 1);
+  const FilterState strided_state = state_;
+  state_ = prior_;
+  manager_.UpdateState(image.clone(), 1);
+  EXPECT_TRUE(strided_state.rot_end.isApprox(state_.rot_end, 1e-12));
+  EXPECT_TRUE(strided_state.pos_end.isApprox(state_.pos_end, 1e-12));
+}
+
+TEST_F(VioSamplingTest, ReselectsReferenceAfterRemoval) {
+  const cv::Mat image(512, 512, CV_8UC1, cv::Scalar(20));
+  manager_.outlier_threshold = 1000;
+  manager_.new_frame_ = std::make_unique<Frame>(&camera_, image);
+  auto* point = new VisualPoint(Vector3d(0, 0, 1));
+  point->normal_ = Vector3d::UnitZ();
+  point->is_normal_initialized_ = true;
+  auto* first = new Feature(point, new float[64]{}, Vector2d(256, 256),
+                            Vector3d::UnitZ(), Sophus::SE3(), 0);
+  first->img_ = image;
+  first->inv_expo_time_ = 1;
+  first->frame_id = 1;
+  point->AddFeatureObservation(first);
+  point->ref_patch = first;
+  point->has_ref_patch_ = true;
+  point->RemoveFeatureObservation(first);
+  ASSERT_EQ(point->ref_patch, nullptr);
+  auto* second = new Feature(point, new float[64]{}, Vector2d(256, 256),
+                             Vector3d::UnitZ(), Sophus::SE3(), 0);
+  second->img_ = image;
+  second->inv_expo_time_ = 1;
+  second->frame_id = 2;
+  point->AddFeatureObservation(second);
+  manager_.InsertPointIntoVoxelMap(point);
+  std::vector<PointWithCovariance> points(1);
+  points.front().point_w = point->pos_;
+  for (bool normal : {false, true}) {
+    for (bool inverse : {false, true}) {
+      manager_.normal_en = normal;
+      manager_.inverse_composition_en = inverse;
+      manager_.ResetGrid();
+      manager_.RetrieveFromVisualSparseMap(image, points, {});
+      ASSERT_EQ(manager_.total_points, 1);
+      EXPECT_EQ(point->ref_patch, second);
+      manager_.ComputeJacobianAndUpdateEkf(image);
+      EXPECT_TRUE(state_.cov.allFinite());
+      EXPECT_TRUE(state_.rot_end.allFinite());
+    }
+  }
 }
 
 TEST(VioWarpPatchTest, SamplesStridedImageAndClipsAtCoarseLevel) {

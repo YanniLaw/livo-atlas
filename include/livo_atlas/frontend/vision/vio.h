@@ -163,7 +163,8 @@ class VIOManager {
                                 const Matrix3d &imu_from_lidar_rotation);
   void SetLidarToCameraExtrinsic(const livo_atlas::RigidTransform &transform);
   void InitializeVio();
-  void GetImagePatch(cv::Mat img, Vector2d pc, float *patch_tmp, int level);
+  bool GetImagePatch(const cv::Mat &image, const Vector2d &pixel, float *patch,
+                     int level);
   void ComputeProjectionJacobian(Vector3d p,
                                  Eigen::Matrix<double, (2), (3)> &J);
   void ComputeJacobianAndUpdateEkf(cv::Mat img);

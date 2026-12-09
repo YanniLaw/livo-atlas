@@ -16,6 +16,7 @@ which is included as part of this source code package.
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -32,6 +33,26 @@ which is included as part of this source code package.
 #include "livo_atlas/image/image_ops.h"
 
 namespace livo_atlas {
+namespace {
+
+// Validate the complete bilinear footprint, including optional gradients.
+bool PatchFits(const cv::Mat &image, const Vector2d &pixel, int level,
+               int half_size, int gradient_margin = 0) {
+  if (image.type() != CV_8UC1 || !pixel.allFinite() || level < 0 ||
+      level >= 30 || pixel.x() < 0 || pixel.y() < 0 ||
+      pixel.x() >= image.cols || pixel.y() >= image.rows) {
+    return false;
+  }
+  const int scale = 1 << level;
+  const int column = static_cast<int>(pixel.x() / scale) * scale;
+  const int row = static_cast<int>(pixel.y() / scale) * scale;
+  const std::int64_t margin =
+      (std::int64_t{half_size} + gradient_margin) * scale;
+  return column >= margin && row >= margin && column + margin < image.cols &&
+         row + margin < image.rows;
+}
+
+}  // namespace
 
 VIOManager::VIOManager(int openmp_threads)
     : visual_submap(nullptr), openmp_threads_(openmp_threads) {
@@ -196,8 +217,10 @@ void VIOManager::ComputeProjectionJacobian(Vector3d p,
   J(1, 2) = -fy * y * z_inv_2;
 }
 
-void VIOManager::GetImagePatch(cv::Mat img, Vector2d pc, float *patch_tmp,
-                               int level) {
+bool VIOManager::GetImagePatch(const cv::Mat &img, const Vector2d &pc,
+                               float *patch_tmp, int level) {
+  if (!PatchFits(img, pc, level, patch_size_half)) return false;
+  const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
   const float u_ref = pc[0];
   const float v_ref = pc[1];
   const int scale = (1 << level);
@@ -212,15 +235,16 @@ void VIOManager::GetImagePatch(cv::Mat img, Vector2d pc, float *patch_tmp,
   for (int x = 0; x < patch_size; x++) {
     std::uint8_t *img_ptr =
         (std::uint8_t *)img.data +
-        (v_ref_i - patch_size_half * scale + x * scale) * width +
+        (v_ref_i - patch_size_half * scale + x * scale) * stride +
         (u_ref_i - patch_size_half * scale);
     for (int y = 0; y < patch_size; y++, img_ptr += scale) {
       patch_tmp[patch_size_total * level + x * patch_size + y] =
           w_ref_tl * img_ptr[0] + w_ref_tr * img_ptr[scale] +
-          w_ref_bl * img_ptr[scale * width] +
-          w_ref_br * img_ptr[scale * width + scale];
+          w_ref_bl * img_ptr[scale * stride] +
+          w_ref_br * img_ptr[scale * stride + scale];
     }
   }
+  return true;
 }
 
 void VIOManager::InsertPointIntoVoxelMap(VisualPoint *pt_new) {
@@ -597,7 +621,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
       }
       if (depth_continous) continue;
 
-      Feature *ref_ftr;
+      Feature *ref_ftr = nullptr;
       std::vector<float> patch_wrap(warp_len);
 
       int search_level;
@@ -647,6 +671,10 @@ void VIOManager::RetrieveFromVisualSparseMap(
           continue;
       }
 
+      if (ref_ftr == nullptr) continue;
+      pt->ref_patch = ref_ftr;
+      pt->has_ref_patch_ = true;
+
       if (normal_en) {
         Vector3d norm_vec =
             (ref_ftr->T_f_w_.rotation_matrix() * pt->normal_).normalized();
@@ -691,7 +719,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
                   patch_wrap.data());
       }
 
-      GetImagePatch(img, pc, patch_buffer.data(), 0);
+      if (!GetImagePatch(img, pc, patch_buffer.data(), 0)) continue;
 
       float error = 0.0;
       for (int ind = 0; ind < patch_size_total; ind++) {
@@ -813,14 +841,15 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
       Vector2d pc(new_frame_->cam_->Project(camera_point));
       if (!pc.allFinite()) continue;
 
-      float *patch = new float[patch_size_total];
-      GetImagePatch(img, pc, patch, 0);
+      auto patch = std::make_unique<float[]>(patch_size_total);
+      if (!GetImagePatch(img, pc, patch.get(), 0)) continue;
 
       VisualPoint *pt_new = new VisualPoint(pt);
 
       Vector3d f = cam->Unproject(pc);
       Feature *ftr_new =
-          new Feature(pt_new, patch, pc, f, new_frame_->T_f_w_, 0);
+          new Feature(pt_new, patch.get(), pc, f, new_frame_->T_f_w_, 0);
+      patch.release();
       ftr_new->img_ = img;
       ftr_new->frame_id = new_frame_->id_;
       ftr_new->inv_expo_time_ = state->inv_expo_time;
@@ -887,7 +916,7 @@ void VIOManager::UpdateVisualMapPoints(cv::Mat img) {
     if (add_flag) {
       update_flag[i] = 1;
       auto patch_temp = std::make_unique<float[]>(patch_size_total);
-      GetImagePatch(img, pc, patch_temp.get(), 0);
+      if (!GetImagePatch(img, pc, patch_temp.get(), 0)) continue;
       Vector3d f = cam->Unproject(pc);
       auto ftr_new = std::make_unique<Feature>(pt, patch_temp.get(), pc, f,
                                                new_frame_->T_f_w_,
@@ -1092,7 +1121,7 @@ void VIOManager::ProjectReferencePatches(
       cv::hconcat(img_cur, img_ref, ref_cur_combine_temp);
       cv::cvtColor(ref_cur_combine_temp, ref_cur_combine_temp, CV_GRAY2BGR);
 
-      GetImagePatch(img_cur, pc, patch_buffer.data(), 0);
+      if (!GetImagePatch(img_cur, pc, patch_buffer.data(), 0)) continue;
 
       float error_est = 0.0;
       float error_gt = 0.0;
@@ -1295,12 +1324,16 @@ void VIOManager::PrecomputeReferencePatches(int level) {
     const int scale = (1 << level);
 
     VisualPoint *pt = visual_submap->voxel_points[i];
-    cv::Mat img = pt->ref_patch->img_;
-
-    if (pt == nullptr) continue;
+    if (pt == nullptr || pt->ref_patch == nullptr) continue;
+    const cv::Mat &img = pt->ref_patch->img_;
+    if (!PatchFits(img, pt->ref_patch->px_, level, patch_size_half, 1)) {
+      continue;
+    }
+    const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
 
     double depth((pt->pos_ - pt->ref_patch->CameraPositionInWorld()).norm());
     Vector3d pf = pt->ref_patch->f_ * depth;
+    if (!pf.allFinite() || pf.z() <= 0) continue;
     Vector2d pc = pt->ref_patch->px_;
     Matrix3d R_ref_w = pt->ref_patch->T_f_w_.rotation_matrix();
 
@@ -1322,22 +1355,22 @@ void VIOManager::PrecomputeReferencePatches(int level) {
     for (int x = 0; x < patch_size; x++) {
       std::uint8_t *img_ptr =
           (std::uint8_t *)img.data +
-          (v_ref_i + x * scale - patch_size_half * scale) * width + u_ref_i -
+          (v_ref_i + x * scale - patch_size_half * scale) * stride + u_ref_i -
           patch_size_half * scale;
       for (int y = 0; y < patch_size; ++y, img_ptr += scale) {
         float du =
             0.5f * ((w_ref_tl * img_ptr[scale] + w_ref_tr * img_ptr[scale * 2] +
-                     w_ref_bl * img_ptr[scale * width + scale] +
-                     w_ref_br * img_ptr[scale * width + scale * 2]) -
+                     w_ref_bl * img_ptr[scale * stride + scale] +
+                     w_ref_br * img_ptr[scale * stride + scale * 2]) -
                     (w_ref_tl * img_ptr[-scale] + w_ref_tr * img_ptr[0] +
-                     w_ref_bl * img_ptr[scale * width - scale] +
-                     w_ref_br * img_ptr[scale * width]));
-        float dv = 0.5f * ((w_ref_tl * img_ptr[scale * width] +
-                            w_ref_tr * img_ptr[scale + scale * width] +
-                            w_ref_bl * img_ptr[width * scale * 2] +
-                            w_ref_br * img_ptr[width * scale * 2 + scale]) -
-                           (w_ref_tl * img_ptr[-scale * width] +
-                            w_ref_tr * img_ptr[-scale * width + scale] +
+                     w_ref_bl * img_ptr[scale * stride - scale] +
+                     w_ref_br * img_ptr[scale * stride]));
+        float dv = 0.5f * ((w_ref_tl * img_ptr[scale * stride] +
+                            w_ref_tr * img_ptr[scale + scale * stride] +
+                            w_ref_bl * img_ptr[stride * scale * 2] +
+                            w_ref_br * img_ptr[stride * scale * 2 + scale]) -
+                           (w_ref_tl * img_ptr[-scale * stride] +
+                            w_ref_tr * img_ptr[-scale * stride + scale] +
                             w_ref_bl * img_ptr[0] + w_ref_br * img_ptr[scale]));
 
         Jimg << du, dv;
@@ -1379,6 +1412,9 @@ void VIOManager::UpdateStateInverse(cv::Mat img, int level) {
   for (int iteration = 0; iteration < max_iterations; iteration++) {
     double count_outlier = 0;
     if (has_ref_patch_cache == false) PrecomputeReferencePatches(level);
+    H_sub.setZero();
+    z.setZero();
+    const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
     int n_meas = 0;
     float error = 0.0;
     Matrix3d Rwi(state->rot_end);
@@ -1397,10 +1433,14 @@ void VIOManager::UpdateStateInverse(cv::Mat img, int level) {
 
       VisualPoint *pt = visual_submap->voxel_points[i];
 
-      if (pt == nullptr) continue;
-
+      if (pt == nullptr || pt->ref_patch == nullptr) continue;
+      if (!PatchFits(pt->ref_patch->img_, pt->ref_patch->px_, level,
+                     patch_size_half, 1))
+        continue;
       Vector3d pf = Rcw * pt->pos_ + Pcw;
+      if (!pf.allFinite() || pf.z() <= 0) continue;
       pc = cam->Project(pf);
+      if (!PatchFits(img, pc, level, patch_size_half)) continue;
 
       const float u_ref = pc[0];
       const float v_ref = pc[1];
@@ -1418,13 +1458,13 @@ void VIOManager::UpdateStateInverse(cv::Mat img, int level) {
       for (int x = 0; x < patch_size; x++) {
         std::uint8_t *img_ptr =
             (std::uint8_t *)img.data +
-            (v_ref_i + x * scale - patch_size_half * scale) * width + u_ref_i -
+            (v_ref_i + x * scale - patch_size_half * scale) * stride + u_ref_i -
             patch_size_half * scale;
         for (int y = 0; y < patch_size; ++y, img_ptr += scale) {
           double res =
               w_ref_tl * img_ptr[0] + w_ref_tr * img_ptr[scale] +
-              w_ref_bl * img_ptr[scale * width] +
-              w_ref_br * img_ptr[scale * width + scale] -
+              w_ref_bl * img_ptr[scale * stride] +
+              w_ref_br * img_ptr[scale * stride + scale] -
               warped_patch[patch_size_total * level + x * patch_size + y];
           z(i * patch_size_total + x * patch_size + y) = res;
           patch_error += res * res;
@@ -1444,6 +1484,7 @@ void VIOManager::UpdateStateInverse(cv::Mat img, int level) {
       error += patch_error;
     }
 
+    if (n_meas == 0) break;
     error = error / n_meas;
 
     if (error <= last_error) {
@@ -1527,11 +1568,10 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
       if (pt == nullptr) continue;
 
       Vector3d pf = Rcw * pt->pos_ + Pcw;
+      if (!pf.allFinite() || pf.z() <= 0) continue;
       Vector2d pc = cam->Project(pf);
-      if (!pc.allFinite() || pc[0] < 0 || pc[1] < 0 || pc[0] >= img.cols ||
-          pc[1] >= img.rows) {
-        continue;
-      }
+      if (!PatchFits(img, pc, pyramid_level, patch_size_half, 1)) continue;
+      const auto stride = static_cast<std::ptrdiff_t>(img.step[0]);
 
       ComputeProjectionJacobian(pf, Jdpi);
       Matrix3d p_hat;
@@ -1541,13 +1581,6 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
       float v_ref = pc[1];
       int u_ref_i = floorf(pc[0] / scale) * scale;
       int v_ref_i = floorf(pc[1] / scale) * scale;
-      // Include the bilinear interpolation and gradient samples at this level.
-      const int sampling_margin = (patch_size_half + 1) * scale;
-      if (u_ref_i - sampling_margin < 0 || v_ref_i - sampling_margin < 0 ||
-          u_ref_i + sampling_margin >= img.cols ||
-          v_ref_i + sampling_margin >= img.rows) {
-        continue;
-      }
       float subpix_u_ref = (u_ref - u_ref_i) / scale;
       float subpix_v_ref = (v_ref - v_ref_i) / scale;
       float w_ref_tl = (1.0 - subpix_u_ref) * (1.0 - subpix_v_ref);
@@ -1562,24 +1595,24 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
       for (int x = 0; x < patch_size; x++) {
         std::uint8_t *img_ptr =
             (std::uint8_t *)img.data +
-            (v_ref_i + x * scale - patch_size_half * scale) * width + u_ref_i -
+            (v_ref_i + x * scale - patch_size_half * scale) * stride + u_ref_i -
             patch_size_half * scale;
         for (int y = 0; y < patch_size; ++y, img_ptr += scale) {
           float du =
               0.5f *
               ((w_ref_tl * img_ptr[scale] + w_ref_tr * img_ptr[scale * 2] +
-                w_ref_bl * img_ptr[scale * width + scale] +
-                w_ref_br * img_ptr[scale * width + scale * 2]) -
+                w_ref_bl * img_ptr[scale * stride + scale] +
+                w_ref_br * img_ptr[scale * stride + scale * 2]) -
                (w_ref_tl * img_ptr[-scale] + w_ref_tr * img_ptr[0] +
-                w_ref_bl * img_ptr[scale * width - scale] +
-                w_ref_br * img_ptr[scale * width]));
+                w_ref_bl * img_ptr[scale * stride - scale] +
+                w_ref_br * img_ptr[scale * stride]));
           float dv =
-              0.5f * ((w_ref_tl * img_ptr[scale * width] +
-                       w_ref_tr * img_ptr[scale + scale * width] +
-                       w_ref_bl * img_ptr[width * scale * 2] +
-                       w_ref_br * img_ptr[width * scale * 2 + scale]) -
-                      (w_ref_tl * img_ptr[-scale * width] +
-                       w_ref_tr * img_ptr[-scale * width + scale] +
+              0.5f * ((w_ref_tl * img_ptr[scale * stride] +
+                       w_ref_tr * img_ptr[scale + scale * stride] +
+                       w_ref_bl * img_ptr[stride * scale * 2] +
+                       w_ref_br * img_ptr[stride * scale * 2 + scale]) -
+                      (w_ref_tl * img_ptr[-scale * stride] +
+                       w_ref_tr * img_ptr[-scale * stride + scale] +
                        w_ref_bl * img_ptr[0] + w_ref_br * img_ptr[scale]));
 
           Jimg << du, dv;
@@ -1591,8 +1624,8 @@ void VIOManager::UpdateState(cv::Mat img, int level) {
           Jdt = Jdp * Jdp_dt;
 
           double cur_value = w_ref_tl * img_ptr[0] + w_ref_tr * img_ptr[scale] +
-                             w_ref_bl * img_ptr[scale * width] +
-                             w_ref_br * img_ptr[scale * width + scale];
+                             w_ref_bl * img_ptr[scale * stride] +
+                             w_ref_br * img_ptr[scale * stride + scale];
           double res =
               state->inv_expo_time * cur_value -
               inv_ref_expo *
