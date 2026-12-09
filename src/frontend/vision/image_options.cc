@@ -2,26 +2,44 @@
 
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 
 namespace livo_atlas {
+
+ImageGrid ComputeImageGrid(int width, int height, int cell_size, int rows) {
+  if (width <= 0 || height <= 0 || cell_size <= 0) {
+    throw std::invalid_argument(
+        "VIO image and grid dimensions must be positive");
+  }
+  if (cell_size <= 10) {
+    if (rows <= 0) {
+      throw std::invalid_argument("vio.grid_n_height must be positive");
+    }
+    cell_size = height / rows;
+  }
+  if (cell_size == 0 || cell_size > width || cell_size > height) {
+    throw std::invalid_argument(
+        "VIO grid is incompatible with camera dimensions");
+  }
+  const int columns = width / cell_size + (width % cell_size != 0);
+  rows = height / cell_size + (height % cell_size != 0);
+  if (std::int64_t{columns} * rows > std::numeric_limits<int>::max()) {
+    throw std::invalid_argument("VIO grid exceeds its index range");
+  }
+  return {cell_size, columns, rows};
+}
+
 std::string ValidateImageOptions(const CameraConfig& camera,
                                  const VisualOptions& visual_options) {
   const std::string error = ValidateCameraConfig(camera);
   if (!error.empty()) return error;
   const int width = static_cast<int>(camera.width * camera.scale);
   const int height = static_cast<int>(camera.height * camera.scale);
-  int cell_size = visual_options.grid_size;
-  if (cell_size <= 0) {
-    return "vio/grid_size must be positive";
-  }
-  if (cell_size <= 10) {
-    if (visual_options.grid_rows <= 0) {
-      return "vio/grid_n_height must be positive";
-    }
-    cell_size = height / visual_options.grid_rows;
-  }
-  if (cell_size == 0 || width / cell_size == 0 || height / cell_size == 0) {
-    return "VIO grid is incompatible with camera dimensions";
+  try {
+    ComputeImageGrid(width, height, visual_options.grid_size,
+                     visual_options.grid_rows);
+  } catch (const std::invalid_argument& error) {
+    return error.what();
   }
   if (visual_options.patch_size <= 0 || visual_options.patch_size % 2 != 0) {
     return "vio/patch_size must be a positive even number";
@@ -42,12 +60,6 @@ std::string ValidateImageOptions(const CameraConfig& camera,
   if ((visual_options.patch_size / 2 + 1) > kMaxIndex / scale ||
       width > kMaxIndex / scale) {
     return "vio/patch_pyrimid_level exceeds image index bounds";
-  }
-  // Preserve VIO's floor grid counts. Truncated tails must be excluded by its
-  // image border, so every accepted pixel has an allocated row and column.
-  const std::int64_t border = (visual_options.patch_size / 2 + 1) * (scale / 2);
-  if (width % cell_size > border || height % cell_size > border) {
-    return "VIO grid does not cover the accepted image area";
   }
   return {};
 }

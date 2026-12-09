@@ -113,7 +113,8 @@ class VIOManager {
       has_ref_patch_cache;
   bool ncc_en = false;
 
-  int width, height, grid_n_width, grid_n_height, length;
+  int width, height, grid_n_width, length;
+  int grid_n_height = 0;
   double image_resize_factor;
   double fx, fy, cx, cy;
   int patch_pyramid_level, patch_size, patch_size_total, patch_size_half,

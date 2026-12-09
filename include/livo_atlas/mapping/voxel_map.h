@@ -14,6 +14,7 @@ which is included as part of this source code package.
 #define LIVO_ATLAS_MAPPING_VOXEL_MAP_H_
 
 #include <Eigen/Core>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -84,6 +85,13 @@ class VOXEL_LOCATION {
     return (x == other.x && y == other.y && z == other.z);
   }
 };
+
+inline VOXEL_LOCATION VoxelKey(const Eigen::Vector3d &point,
+                               double voxel_size) {
+  return {static_cast<std::int64_t>(std::floor(point.x() / voxel_size)),
+          static_cast<std::int64_t>(std::floor(point.y() / voxel_size)),
+          static_cast<std::int64_t>(std::floor(point.z() / voxel_size))};
+}
 
 // Hash value
 }  // namespace livo_atlas

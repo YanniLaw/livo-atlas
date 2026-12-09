@@ -587,15 +587,7 @@ void VoxelMapManager::BuildVoxelMap() {
   uint plsize = input_points.size();
   for (uint i = 0; i < plsize; i++) {
     const PointWithCovariance p_v = input_points[i];
-    float loc_xyz[3];
-    for (int j = 0; j < 3; j++) {
-      loc_xyz[j] = p_v.point_w[j] / voxel_size;
-      if (loc_xyz[j] < 0) {
-        loc_xyz[j] -= 1.0;
-      }
-    }
-    VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
-                            (std::int64_t)loc_xyz[2]);
+    const auto position = VoxelKey(p_v.point_w, voxel_size);
     auto iter = voxel_map_.find(position);
     if (iter != voxel_map_.end()) {
       voxel_map_[position]->temp_points_.push_back(p_v);
@@ -620,14 +612,8 @@ void VoxelMapManager::BuildVoxelMap() {
 }
 
 Eigen::Vector3f VoxelMapManager::RGBFromVoxel(const Vector3d &input_point) {
-  std::int64_t loc_xyz[3];
-  for (int j = 0; j < 3; j++) {
-    loc_xyz[j] = floor(input_point[j] / config_setting_.max_voxel_size_);
-  }
-
-  VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
-                          (std::int64_t)loc_xyz[2]);
-  std::int64_t ind = loc_xyz[0] + loc_xyz[1] + loc_xyz[2];
+  const auto position = VoxelKey(input_point, config_setting_.max_voxel_size_);
+  const std::int64_t ind = position.x + position.y + position.z;
   uint k((ind + 100000) % 3);
   Eigen::Vector3f RGB((k == 0) * 255.0, (k == 1) * 255.0, (k == 2) * 255.0);
   return RGB;
@@ -643,15 +629,7 @@ void VoxelMapManager::UpdateVoxelMap(
   uint plsize = input_points.size();
   for (uint i = 0; i < plsize; i++) {
     const PointWithCovariance p_v = input_points[i];
-    float loc_xyz[3];
-    for (int j = 0; j < 3; j++) {
-      loc_xyz[j] = p_v.point_w[j] / voxel_size;
-      if (loc_xyz[j] < 0) {
-        loc_xyz[j] -= 1.0;
-      }
-    }
-    VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
-                            (std::int64_t)loc_xyz[2]);
+    const auto position = VoxelKey(p_v.point_w, voxel_size);
     auto iter = voxel_map_.find(position);
     if (iter != voxel_map_.end()) {
       voxel_map_[position]->Update(p_v);
@@ -776,8 +754,7 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
         loc_xyz[j] -= 1.0;
       }
     }
-    VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
-                            (std::int64_t)loc_xyz[2]);
+    const auto position = VoxelKey(pv.point_w, voxel_size);
     if (root_voxel == voxel_end || !(root_voxel->first == position)) {
       const auto previous_root =
           previous_roots ? previous_roots[i] : voxel_end;
@@ -893,22 +870,14 @@ void VoxelMapManager::SlideMap() {
 
   // get global id now
   last_slide_position = position_last_;
-  float loc_xyz[3];
-  for (int j = 0; j < 3; j++) {
-    loc_xyz[j] = position_last_[j] / config_setting_.max_voxel_size_;
-    if (loc_xyz[j] < 0) {
-      loc_xyz[j] -= 1.0;
-    }
-  }
-  // VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1],
-  // (int64_t)loc_xyz[2]);//discrete global
-  RemoveOutsideBounds(
-      (std::int64_t)loc_xyz[0] + config_setting_.half_map_size_voxels,
-      (std::int64_t)loc_xyz[0] - config_setting_.half_map_size_voxels,
-      (std::int64_t)loc_xyz[1] + config_setting_.half_map_size_voxels,
-      (std::int64_t)loc_xyz[1] - config_setting_.half_map_size_voxels,
-      (std::int64_t)loc_xyz[2] + config_setting_.half_map_size_voxels,
-      (std::int64_t)loc_xyz[2] - config_setting_.half_map_size_voxels);
+  const auto position =
+      VoxelKey(position_last_, config_setting_.max_voxel_size_);
+  RemoveOutsideBounds(position.x + config_setting_.half_map_size_voxels,
+                      position.x - config_setting_.half_map_size_voxels,
+                      position.y + config_setting_.half_map_size_voxels,
+                      position.y - config_setting_.half_map_size_voxels,
+                      position.z + config_setting_.half_map_size_voxels,
+                      position.z - config_setting_.half_map_size_voxels);
   return;
 }
 

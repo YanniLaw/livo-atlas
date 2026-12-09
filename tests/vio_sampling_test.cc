@@ -85,6 +85,47 @@ TEST_F(VioSamplingTest, ProcessesFineLevelForSamePoint) {
   EXPECT_LT(result.inv_expo_time, 1);
 }
 
+TEST_F(VioSamplingTest, DoesNotGeneratePointsBehindCamera) {
+  cv::Mat image(512, 512, CV_8UC1);
+  for (int y = 0; y < image.rows; ++y) {
+    for (int x = 0; x < image.cols; ++x) {
+      image.at<std::uint8_t>(y, x) = (x * y + 17 * x) % 251;
+    }
+  }
+  manager_.new_frame_ = std::make_unique<Frame>(&camera_, image);
+  manager_.ResetGrid();
+  std::vector<PointWithCovariance> points(12);
+  for (auto& point : points) {
+    point.point_w = Vector3d(0, 0, -4);
+    point.normal = Vector3d::UnitZ();
+  }
+  manager_.GenerateVisualMapPoints(image, points);
+  EXPECT_TRUE(manager_.feat_map.empty());
+}
+
+TEST(VioSamplingConfigTest, PartialGridCoversAcceptedPixels) {
+  PinholeCamera camera({"Pinhole", 1280, 1024, 1, 200, 200, 640, 512, {}});
+  VIOManager manager;
+  manager.cam = &camera;
+  manager.grid_size = 100;
+  manager.patch_size = 10;
+  manager.patch_pyramid_level = 3;
+  manager.raycast_en = true;
+  manager.SetImuFromLidarExtrinsic(Vector3d::Zero(), Matrix3d::Identity());
+  manager.SetLidarToCameraExtrinsic(RigidTransform{});
+  manager.InitializeVio();
+  EXPECT_EQ(manager.grid_n_width, 13);
+  EXPECT_EQ(manager.grid_n_height, 11);
+  EXPECT_EQ(manager.length, 143);
+  ASSERT_EQ(manager.rays_with_sample_points.size(), 143u);
+  const Vector2d last_pixel =
+      camera.Project(manager.rays_with_sample_points.back().front());
+  EXPECT_GE(last_pixel.x(), 0);
+  EXPECT_GE(last_pixel.y(), 0);
+  EXPECT_LT(last_pixel.x(), camera.width());
+  EXPECT_LT(last_pixel.y(), camera.height());
+}
+
 TEST_F(VioSamplingTest, ProcessesSafeCoarsePatch) {
   const FilterState result = Update(256, 3, 255);
   EXPECT_GT(result.inv_expo_time, 0.5);

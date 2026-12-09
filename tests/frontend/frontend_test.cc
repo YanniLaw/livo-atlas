@@ -56,6 +56,16 @@ TEST(VoxelPlaneTest, RejectsDegeneratePoints) {
   }
 }
 
+TEST(VoxelMapTest, KeysUseFloorAtNegativeBoundaries) {
+  for (const double value : {-0.75, -0.5, -0.25, 0., 0.5}) {
+    const auto expected = static_cast<std::int64_t>(std::floor(value / 0.5));
+    const auto key = VoxelKey(Eigen::Vector3d(value, -value, value), 0.5);
+    EXPECT_EQ(key.x, expected);
+    EXPECT_EQ(key.y, static_cast<std::int64_t>(std::floor(-value / 0.5)));
+    EXPECT_EQ(key.z, expected);
+  }
+}
+
 TEST(VoxelPlaneTest, FitIsTranslationInvariant) {
   VoxelOctreeNode node(0, 0, 3, 50, 0.01f);
   std::vector<VoxelPlane> planes;

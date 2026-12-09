@@ -51,12 +51,12 @@ TEST(ImageOptionsTest, RejectsPatchAndPyramidBounds) {
     EXPECT_FALSE(ValidateImageOptions(Camera(), visual).empty());
   }
 }
-TEST(ImageOptionsTest, RejectsUncoveredTail) {
+TEST(ImageOptionsTest, AcceptsCoveredPartialCells) {
   VisualOptions visual;
   visual.grid_size = 100;
   visual.patch_size = 2;
   visual.patch_pyramid_levels = 1;
-  EXPECT_FALSE(ValidateImageOptions(Camera(), visual).empty());
+  EXPECT_TRUE(ValidateImageOptions(Camera(), visual).empty());
 }
 TEST(ImuPropagationTest, StationaryWithGravityAndBiases) {
   FilterState state;

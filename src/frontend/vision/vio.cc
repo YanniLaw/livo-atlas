@@ -20,15 +20,15 @@ which is included as part of this source code package.
 #include <limits>
 #include <memory>
 #include <opencv2/core/mat.hpp>
+#include <opencv2/imgproc.hpp>
 #include <ostream>
+#include <stdexcept>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include <opencv2/imgproc.hpp>
-#include <stdexcept>
-
 #include "livo_atlas/common/tic_toc.h"
+#include "livo_atlas/frontend/vision/image_options.h"
 #include "livo_atlas/image/image_ops.h"
 
 namespace livo_atlas {
@@ -87,14 +87,10 @@ void VIOManager::InitializeVio() {
   tmp << 0.0, -Pic[2], Pic[1], Pic[2], 0.0, -Pic[0], -Pic[1], Pic[0], 0.0;
   Jdp_dR = -Rci * tmp;
 
-  if (grid_size > 10) {
-    grid_n_width = ceil(static_cast<double>(width / grid_size));
-    grid_n_height = ceil(static_cast<double>(height / grid_size));
-  } else {
-    grid_size = static_cast<int>(height / grid_n_height);
-    grid_n_height = ceil(static_cast<double>(height / grid_size));
-    grid_n_width = ceil(static_cast<double>(width / grid_size));
-  }
+  const auto grid = ComputeImageGrid(width, height, grid_size, grid_n_height);
+  grid_size = grid.cell_size;
+  grid_n_width = grid.columns;
+  grid_n_height = grid.rows;
   length = grid_n_width * grid_n_height;
 
   if (raycast_en) {
@@ -118,8 +114,9 @@ void VIOManager::InitializeVio() {
             grid_col == grid_n_width)
           border_flag[index] = 1;
 
-        int u = grid_size / 2 + (grid_col - 1) * grid_size;
-        int v = grid_size / 2 + (grid_row - 1) * grid_size;
+        int u = std::min(width - 1, grid_size / 2 + (grid_col - 1) * grid_size);
+        int v =
+            std::min(height - 1, grid_size / 2 + (grid_row - 1) * grid_size);
         // it[ u + v * width ] = 255;
         for (float d_temp = d_min; d_temp <= d_max; d_temp += step) {
           Vector3d xyz;
@@ -229,15 +226,7 @@ void VIOManager::GetImagePatch(cv::Mat img, Vector2d pc, float *patch_tmp,
 void VIOManager::InsertPointIntoVoxelMap(VisualPoint *pt_new) {
   Vector3d pt_w(pt_new->pos_[0], pt_new->pos_[1], pt_new->pos_[2]);
   double voxel_size = 0.5;
-  float loc_xyz[3];
-  for (int j = 0; j < 3; j++) {
-    loc_xyz[j] = pt_w[j] / voxel_size;
-    if (loc_xyz[j] < 0) {
-      loc_xyz[j] -= 1.0;
-    }
-  }
-  VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
-                          (std::int64_t)loc_xyz[2]);
+  const auto position = VoxelKey(pt_w, voxel_size);
   auto iter = feat_map.find(position);
   if (iter != feat_map.end()) {
     iter->second->voxel_points.push_back(pt_new);
@@ -402,18 +391,10 @@ void VIOManager::RetrieveFromVisualSparseMap(
   // double t_insert, t_depth, t_position;
   // t_insert=t_depth=t_position=0;
 
-  int loc_xyz[3];
-
   for (int i = 0; i < pg.size(); i++) {
     Vector3d pt_w = pg[i].point_w;
 
-    for (int j = 0; j < 3; j++) {
-      loc_xyz[j] = floor(pt_w[j] / voxel_size);
-      if (loc_xyz[j] < 0) {
-        loc_xyz[j] -= 1.0;
-      }
-    }
-    VOXEL_LOCATION position(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
+    const auto position = VoxelKey(pt_w, voxel_size);
 
     sub_feat_map[position] = 0;
 
@@ -504,14 +485,7 @@ void VIOManager::RetrieveFromVisualSparseMap(
         Vector3d sample_point_w = new_frame_->CameraToWorld(it);
         // sample_points_temp.push_back(sample_point_w);
 
-        for (int j = 0; j < 3; j++) {
-          loc_xyz[j] = floor(sample_point_w[j] / voxel_size);
-          if (loc_xyz[j] < 0) {
-            loc_xyz[j] -= 1.0;
-          }
-        }
-
-        VOXEL_LOCATION sample_pos(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
+        const auto sample_pos = VoxelKey(sample_point_w, voxel_size);
 
         auto corre_sub_feat_map = sub_feat_map.find(sample_pos);
         if (corre_sub_feat_map != sub_feat_map.end()) break;
@@ -566,7 +540,6 @@ void VIOManager::RetrieveFromVisualSparseMap(
           if (voxel_in_fov) sub_feat_map[sample_pos] = 0;
           break;
         } else {
-          VOXEL_LOCATION sample_pos(loc_xyz[0], loc_xyz[1], loc_xyz[2]);
           auto iter = plane_map.find(sample_pos);
           if (iter != plane_map.end()) {
             VoxelOctreeNode *current_octo;
@@ -777,7 +750,10 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
     if (pg[i].normal == Vector3d(0, 0, 0)) continue;
 
     Vector3d pt = pg[i].point_w;
-    Vector2d pc(new_frame_->WorldToPixel(pt));
+    const Vector3d camera_point = new_frame_->WorldToCamera(pt);
+    if (!camera_point.allFinite() || camera_point.z() <= 0) continue;
+    Vector2d pc(new_frame_->cam_->Project(camera_point));
+    if (!pc.allFinite()) continue;
 
     if (new_frame_->cam_->IsInFrame(
             pc.cast<int>(), border))  // 20px is the patch size in the matcher
@@ -799,7 +775,10 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
 
   for (int j = 0; j < visual_submap->add_from_voxel_map.size(); j++) {
     Vector3d pt = visual_submap->add_from_voxel_map[j].point_w;
-    Vector2d pc(new_frame_->WorldToPixel(pt));
+    const Vector3d camera_point = new_frame_->WorldToCamera(pt);
+    if (!camera_point.allFinite() || camera_point.z() <= 0) continue;
+    Vector2d pc(new_frame_->cam_->Project(camera_point));
+    if (!pc.allFinite()) continue;
 
     if (new_frame_->cam_->IsInFrame(
             pc.cast<int>(), border))  // 20px is the patch size in the matcher
@@ -829,7 +808,10 @@ void VIOManager::GenerateVisualMapPoints(cv::Mat img,
       dir.normalize();
       double cos_theta = dir.dot(norm_vec);
       // if(std::fabs(cos_theta)<0.34) continue; // 70 degree
-      Vector2d pc(new_frame_->WorldToPixel(pt));
+      const Vector3d camera_point = new_frame_->WorldToCamera(pt);
+      if (!camera_point.allFinite() || camera_point.z() <= 0) continue;
+      Vector2d pc(new_frame_->cam_->Project(camera_point));
+      if (!pc.allFinite()) continue;
 
       float *patch = new float[patch_size_total];
       GetImagePatch(img, pc, patch, 0);
@@ -933,15 +915,7 @@ void VIOManager::UpdateReferencePatches(
     if (update_flag[i] == 0) continue;
 
     const Vector3d &p_w = pt->pos_;
-    float loc_xyz[3];
-    for (int j = 0; j < 3; j++) {
-      loc_xyz[j] = p_w[j] / 0.5;
-      if (loc_xyz[j] < 0) {
-        loc_xyz[j] -= 1.0;
-      }
-    }
-    VOXEL_LOCATION position((std::int64_t)loc_xyz[0], (std::int64_t)loc_xyz[1],
-                            (std::int64_t)loc_xyz[2]);
+    const auto position = VoxelKey(p_w, 0.5);
     auto iter = plane_map.find(position);
     if (iter != plane_map.end()) {
       VoxelOctreeNode *current_octo;

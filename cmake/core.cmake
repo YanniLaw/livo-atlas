@@ -83,6 +83,7 @@ target_link_libraries(livo_atlas_imu PUBLIC Eigen3::Eigen pcl_common opencv_core
 livo_atlas_library(lio src/mapping/voxel_map.cc)
 target_link_libraries(livo_atlas_lio PUBLIC Eigen3::Eigen pcl_filters opencv_core Sophus::Sophus)
 livo_atlas_library(vio src/frontend/vision/vio.cc src/frontend/vision/frame.cc
+  src/frontend/vision/image_options.cc
   src/mapping/visual_point.cc)
 target_link_libraries(livo_atlas_vio PUBLIC livo_atlas_camera livo_atlas_lio
   pcl_filters opencv_imgproc Sophus::Sophus)
@@ -93,7 +94,7 @@ if(LIVO_ATLAS_OPENMP_AVAILABLE)
   endforeach()
 endif()
 livo_atlas_library(frontend src/frontend/frontend.cc
-  src/frontend/vision/image_options.cc src/frontend/imu/imu_propagation.cc)
+  src/frontend/imu/imu_propagation.cc)
 target_link_libraries(livo_atlas_frontend PUBLIC livo_atlas_calibration
   livo_atlas_vio livo_atlas_lio livo_atlas_imu pcl_filters)
 if(LIVO_ATLAS_OPENMP_AVAILABLE)
