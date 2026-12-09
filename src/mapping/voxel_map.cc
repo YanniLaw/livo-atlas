@@ -13,9 +13,11 @@ which is included as part of this source code package.
 #include "livo_atlas/mapping/voxel_map.h"
 
 #include <Eigen/Dense>
+#include <Eigen/Eigenvalues>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "livo_atlas/common/tic_toc.h"
@@ -49,83 +51,82 @@ void ComputeBodyCovariance(Eigen::Vector3d &pb, const float range_inc,
 }
 
 void VoxelOctreeNode::InitializePlane(
-    const std::vector<PointWithCovariance> &points, VoxelPlane *plane) {
-  plane->plane_var_ = Eigen::Matrix<double, 6, 6>::Zero();
-  plane->covariance_ = Eigen::Matrix3d::Zero();
-  plane->center_ = Eigen::Vector3d::Zero();
-  plane->normal_ = Eigen::Vector3d::Zero();
+    const std::vector<PointWithCovariance>& points, VoxelPlane* plane) {
+  plane->plane_var_.setZero();
+  plane->covariance_.setZero();
+  plane->center_.setZero();
+  plane->normal_.setZero();
+  plane->x_normal_.setZero();
+  plane->y_normal_.setZero();
   plane->points_size_ = points.size();
   plane->radius_ = 0;
-  for (auto pv : points) {
-    plane->covariance_ += pv.point_w * pv.point_w.transpose();
-    plane->center_ += pv.point_w;
-  }
-  plane->center_ = plane->center_ / plane->points_size_;
-  plane->covariance_ = plane->covariance_ / plane->points_size_ -
-                       plane->center_ * plane->center_.transpose();
-  Eigen::EigenSolver<Eigen::Matrix3d> es(plane->covariance_);
-  Eigen::Matrix3cd evecs = es.eigenvectors();
-  Eigen::Vector3cd evals = es.eigenvalues();
-  Eigen::Vector3d evalsReal;
-  evalsReal = evals.real();
-  Eigen::Matrix3f::Index evalsMin, evalsMax;
-  evalsReal.rowwise().sum().minCoeff(&evalsMin);
-  evalsReal.rowwise().sum().maxCoeff(&evalsMax);
-  int evalsMid = 3 - evalsMin - evalsMax;
-  Eigen::Vector3d evecMin = evecs.real().col(evalsMin);
-  Eigen::Vector3d evecMid = evecs.real().col(evalsMid);
-  Eigen::Vector3d evecMax = evecs.real().col(evalsMax);
-  Eigen::Matrix3d J_Q;
-  J_Q << 1.0 / plane->points_size_, 0, 0, 0, 1.0 / plane->points_size_, 0, 0, 0,
-      1.0 / plane->points_size_;
-  // && evalsReal(evalsMid) > 0.05
-  //&& evalsReal(evalsMid) > 0.01
-  if (evalsReal(evalsMin) < max_plane_normal_variance_) {
-    for (int i = 0; i < points.size(); i++) {
-      Eigen::Matrix<double, 6, 3> J;
-      Eigen::Matrix3d F;
-      for (int m = 0; m < 3; m++) {
-        if (m != (int)evalsMin) {
-          Eigen::Matrix<double, 1, 3> F_m =
-              (points[i].point_w - plane->center_).transpose() /
-              ((plane->points_size_) * (evalsReal[evalsMin] - evalsReal[m])) *
-              (evecs.real().col(m) * evecs.real().col(evalsMin).transpose() +
-               evecs.real().col(evalsMin) * evecs.real().col(m).transpose());
-          F.row(m) = F_m;
-        } else {
-          Eigen::Matrix<double, 1, 3> F_m;
-          F_m << 0, 0, 0;
-          F.row(m) = F_m;
-        }
-      }
-      J.block<3, 3>(0, 0) = evecs.real() * F;
-      J.block<3, 3>(3, 0) = J_Q;
-      plane->plane_var_ += J * points[i].var * J.transpose();
-    }
+  plane->d_ = 0;
+  plane->min_eigen_value_ = 0;
+  plane->mid_eigen_value_ = 0;
+  plane->max_eigen_value_ = 0;
+  plane->is_plane_ = false;
+  plane->is_update_ = true;
+  if (points.size() < 3) return;
 
-    plane->normal_ << evecs.real()(0, evalsMin), evecs.real()(1, evalsMin),
-        evecs.real()(2, evalsMin);
-    plane->y_normal_ << evecs.real()(0, evalsMid), evecs.real()(1, evalsMid),
-        evecs.real()(2, evalsMid);
-    plane->x_normal_ << evecs.real()(0, evalsMax), evecs.real()(1, evalsMax),
-        evecs.real()(2, evalsMax);
-    plane->min_eigen_value_ = evalsReal(evalsMin);
-    plane->mid_eigen_value_ = evalsReal(evalsMid);
-    plane->max_eigen_value_ = evalsReal(evalsMax);
-    plane->radius_ = std::sqrt(evalsReal(evalsMax));
-    plane->d_ = -(plane->normal_(0) * plane->center_(0) +
-                  plane->normal_(1) * plane->center_(1) +
-                  plane->normal_(2) * plane->center_(2));
-    plane->is_plane_ = true;
-    plane->is_update_ = true;
-    if (!plane->is_init_) {
-      plane->id_ = voxel_plane_id;
-      voxel_plane_id++;
-      plane->is_init_ = true;
+  // Center relative to a nearby point before accumulating world coordinates.
+  const Eigen::Vector3d origin = points.front().point_w;
+  Eigen::Vector3d mean_offset = Eigen::Vector3d::Zero();
+  for (const auto& point : points) mean_offset += point.point_w - origin;
+  plane->center_ = origin + mean_offset / points.size();
+  for (const auto& point : points) {
+    const Eigen::Vector3d centered = point.point_w - plane->center_;
+    plane->covariance_ += centered * centered.transpose();
+  }
+  plane->covariance_ /= points.size();
+  if (!plane->covariance_.allFinite()) return;
+  const double scale = plane->covariance_.norm();
+  if (scale == 0) return;
+
+  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> solver(
+      plane->covariance_);
+  if (solver.info() != Eigen::Success || !solver.eigenvalues().allFinite()) {
+    return;
+  }
+  const double tolerance = 64 * std::numeric_limits<double>::epsilon() * scale;
+  if (solver.eigenvalues()[0] < -tolerance) return;
+  const Eigen::Vector3d values = solver.eigenvalues().cwiseMax(0.0);
+  if (values[1] - values[0] <= tolerance ||
+      values[0] >= max_plane_normal_variance_) {
+    return;
+  }
+
+  const Eigen::Matrix3d& vectors = solver.eigenvectors();
+  const double count = static_cast<double>(points.size());
+  for (const auto& point : points) {
+    Eigen::Matrix3d derivatives = Eigen::Matrix3d::Zero();
+    for (int axis = 1; axis < 3; ++axis) {
+      derivatives.row(axis) = (point.point_w - plane->center_).transpose() /
+                              (count * (values[0] - values[axis])) *
+                              (vectors.col(axis) * vectors.col(0).transpose() +
+                               vectors.col(0) * vectors.col(axis).transpose());
     }
-  } else {
-    plane->is_update_ = true;
-    plane->is_plane_ = false;
+    Eigen::Matrix<double, 6, 3> jacobian;
+    jacobian.topRows<3>() = vectors * derivatives;
+    jacobian.bottomRows<3>() = Eigen::Matrix3d::Identity() / count;
+    plane->plane_var_ += jacobian * point.var * jacobian.transpose();
+  }
+  if (!plane->plane_var_.allFinite()) {
+    plane->plane_var_.setZero();
+    return;
+  }
+
+  plane->normal_ = vectors.col(0);
+  plane->y_normal_ = vectors.col(1);
+  plane->x_normal_ = vectors.col(2);
+  plane->min_eigen_value_ = values[0];
+  plane->mid_eigen_value_ = values[1];
+  plane->max_eigen_value_ = values[2];
+  plane->radius_ = std::sqrt(values[2]);
+  plane->d_ = -plane->normal_.dot(plane->center_);
+  plane->is_plane_ = true;
+  if (!plane->is_init_) {
+    plane->id_ = voxel_plane_id++;
+    plane->is_init_ = true;
   }
 }
 

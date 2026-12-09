@@ -33,6 +33,54 @@ FrontendOptions MakeOptions() {
   return options;
 }
 
+TEST(VoxelPlaneTest, RejectsDegeneratePoints) {
+  VoxelOctreeNode node(0, 0, 3, 50, 0.01f);
+  const std::vector<std::vector<Eigen::Vector3d>> cases{
+      {},
+      std::vector<Eigen::Vector3d>(6, Eigen::Vector3d(1, 2, 3)),
+      {{-2, 0, 0}, {-1, 0, 0}, {0, 0, 0}, {1, 0, 0}, {2, 0, 0}},
+      {{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}}};
+  for (const auto& positions : cases) {
+    SCOPED_TRACE(positions.size());
+    std::vector<PointWithCovariance> points;
+    for (const auto& position : positions) {
+      PointWithCovariance point;
+      point.point_w = position;
+      point.var.setIdentity();
+      points.push_back(point);
+    }
+    node.InitializePlane(points, node.plane_ptr_);
+    EXPECT_FALSE(node.plane_ptr_->is_plane_);
+    EXPECT_TRUE(node.plane_ptr_->normal_.allFinite());
+    EXPECT_TRUE(node.plane_ptr_->plane_var_.allFinite());
+  }
+}
+
+TEST(VoxelPlaneTest, FitIsTranslationInvariant) {
+  VoxelOctreeNode node(0, 0, 3, 50, 0.01f);
+  std::vector<VoxelPlane> planes;
+  for (const Eigen::Vector3d offset :
+       {Eigen::Vector3d::Zero().eval(), Eigen::Vector3d(1e6, -2e6, 3e6)}) {
+    std::vector<PointWithCovariance> points;
+    for (int x = -2; x <= 2; ++x) {
+      for (int y = -2; y <= 2; ++y) {
+        PointWithCovariance point;
+        point.point_w = offset + Eigen::Vector3d(x * 0.125, y * 0.25,
+                                                 x * 0.03125 + y * 0.0625);
+        point.var = Eigen::Matrix3d::Identity() * 1e-4;
+        points.push_back(point);
+      }
+    }
+    node.InitializePlane(points, node.plane_ptr_);
+    ASSERT_TRUE(node.plane_ptr_->is_plane_);
+    ASSERT_TRUE(node.plane_ptr_->plane_var_.allFinite());
+    planes.push_back(*node.plane_ptr_);
+  }
+  EXPECT_NEAR(std::abs(planes[0].normal_.dot(planes[1].normal_)), 1, 1e-8);
+  EXPECT_NEAR(planes[0].radius_, planes[1].radius_, 1e-8);
+  EXPECT_TRUE(planes[0].covariance_.isApprox(planes[1].covariance_, 1e-8));
+}
+
 TEST(FrontendTest, RejectsNonpositiveOpenmpBudget) {
   for (const int threads : {0, -1}) {
     auto options = MakeOptions();
