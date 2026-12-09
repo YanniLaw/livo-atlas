@@ -309,3 +309,20 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 
 求解与准入的物理库名分别使用 `liblivo_atlas_optimization` 和 `liblivo_atlas_loop_admission`。升级时使用空安装前缀，catkin 调用方从新前缀重新导入 `${catkin_LIBRARIES}`。
 离线接口见[回环准入说明](loop-admission.md)，在线所有权、配置和停止后检查见[在线回环说明](online-loop-backend.md)。
+
+### 2026-12-10 体素构造接口
+
+`VoxelMapManager(options, openmp_threads)` 从空地图开始，通过 `BuildVoxelMap()` /
+`UpdateVoxelMap()` 创建所属节点。构造参数中不再接收外部原始节点表。
+管理器持有平面编号计数，根节点与子节点借用同一计数，独立实例各从 0 开始。
+管理器与节点禁止复制，调用方应在管理器销毁前销毁其节点，前端已负责此生命周期。
+
+独立的 `VoxelOctreeNode` 夹具需要显式传入一个存活时间更长的计数：
+
+```cpp
+int next_plane_id = 0;
+VoxelOctreeNode node(0, 0, 3, 50, 0.01f, next_plane_id);
+```
+
+外部只读残差夹具可以显式填充 `voxel_map_`，并由夹具负责节点及其计数的生命周期。
+应用侧建图应使用管理器的建图接口，避免将其他实例的可变节点注入当前实例。

@@ -125,7 +125,7 @@ void VoxelOctreeNode::InitializePlane(
   plane->d_ = -plane->normal_.dot(plane->center_);
   plane->is_plane_ = true;
   if (!plane->is_init_) {
-    plane->id_ = voxel_plane_id++;
+    plane->id_ = next_plane_id_++;
     plane->is_init_ = true;
   }
 }
@@ -170,7 +170,7 @@ void VoxelOctreeNode::SplitOctreeNode() {
     if (leaves_[leafnum] == nullptr) {
       leaves_[leafnum] = new VoxelOctreeNode(
           max_layer_, layer_ + 1, layer_init_num_[layer_ + 1], max_points_num_,
-          max_plane_normal_variance_);
+          max_plane_normal_variance_, next_plane_id_);
       leaves_[leafnum]->layer_init_num_ = layer_init_num_;
       leaves_[leafnum]->voxel_center_[0] =
           voxel_center_[0] + (2 * xyz[0] - 1) * quater_length_;
@@ -247,7 +247,7 @@ void VoxelOctreeNode::Update(const PointWithCovariance &pv) {
         } else {
           leaves_[leafnum] = new VoxelOctreeNode(
               max_layer_, layer_ + 1, layer_init_num_[layer_ + 1],
-              max_points_num_, max_plane_normal_variance_);
+              max_points_num_, max_plane_normal_variance_, next_plane_id_);
           leaves_[leafnum]->layer_init_num_ = layer_init_num_;
           leaves_[leafnum]->voxel_center_[0] =
               voxel_center_[0] + (2 * xyz[0] - 1) * quater_length_;
@@ -311,7 +311,7 @@ VoxelOctreeNode *VoxelOctreeNode::Insert(const PointWithCovariance &pv) {
     } else {
       leaves_[leafnum] = new VoxelOctreeNode(
           max_layer_, layer_ + 1, layer_init_num_[layer_ + 1], max_points_num_,
-          max_plane_normal_variance_);
+          max_plane_normal_variance_, next_plane_id_);
       leaves_[leafnum]->layer_init_num_ = layer_init_num_;
       leaves_[leafnum]->voxel_center_[0] =
           voxel_center_[0] + (2 * xyz[0] - 1) * quater_length_;
@@ -594,9 +594,9 @@ void VoxelMapManager::BuildVoxelMap() {
       voxel_map_[position]->temp_points_.push_back(p_v);
       voxel_map_[position]->new_points_++;
     } else {
-      VoxelOctreeNode *octo_tree =
+      VoxelOctreeNode* octo_tree =
           new VoxelOctreeNode(max_layer, 0, layer_init_num[0], max_points_num,
-                              max_plane_normal_variance);
+                              max_plane_normal_variance, next_plane_id_);
       voxel_map_[position] = octo_tree;
       voxel_map_[position]->quater_length_ = voxel_size / 4;
       voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
@@ -635,9 +635,9 @@ void VoxelMapManager::UpdateVoxelMap(
     if (iter != voxel_map_.end()) {
       voxel_map_[position]->Update(p_v);
     } else {
-      VoxelOctreeNode *octo_tree =
+      VoxelOctreeNode* octo_tree =
           new VoxelOctreeNode(max_layer, 0, layer_init_num[0], max_points_num,
-                              max_plane_normal_variance);
+                              max_plane_normal_variance, next_plane_id_);
       voxel_map_[position] = octo_tree;
       voxel_map_[position]->layer_init_num_ = layer_init_num;
       voxel_map_[position]->quater_length_ = voxel_size / 4;
@@ -748,13 +748,6 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
 #endif
   for (std::size_t i = 0; i < point_count; ++i) {
     PointWithCovariance& pv = points[i];
-    float loc_xyz[3];
-    for (int j = 0; j < 3; j++) {
-      loc_xyz[j] = pv.point_w[j] / voxel_size;
-      if (loc_xyz[j] < 0) {
-        loc_xyz[j] -= 1.0;
-      }
-    }
     const auto position = VoxelKey(pv.point_w, voxel_size);
     if (root_voxel == voxel_end || !(root_voxel->first == position)) {
       const auto previous_root =
@@ -774,25 +767,25 @@ void VoxelMapManager::MatchResiduals(std::vector<PointWithCovariance>& points,
                      nullptr, match);
       if (!passed_gate) {
         VOXEL_LOCATION near_position = position;
-        if (loc_xyz[0] >
+        if (pv.point_w.x() >
             (current_octo->voxel_center_[0] + current_octo->quater_length_)) {
           near_position.x = near_position.x + 1;
-        } else if (loc_xyz[0] < (current_octo->voxel_center_[0] -
-                                 current_octo->quater_length_)) {
+        } else if (pv.point_w.x() < (current_octo->voxel_center_[0] -
+                                     current_octo->quater_length_)) {
           near_position.x = near_position.x - 1;
         }
-        if (loc_xyz[1] >
+        if (pv.point_w.y() >
             (current_octo->voxel_center_[1] + current_octo->quater_length_)) {
           near_position.y = near_position.y + 1;
-        } else if (loc_xyz[1] < (current_octo->voxel_center_[1] -
-                                 current_octo->quater_length_)) {
+        } else if (pv.point_w.y() < (current_octo->voxel_center_[1] -
+                                     current_octo->quater_length_)) {
           near_position.y = near_position.y - 1;
         }
-        if (loc_xyz[2] >
+        if (pv.point_w.z() >
             (current_octo->voxel_center_[2] + current_octo->quater_length_)) {
           near_position.z = near_position.z + 1;
-        } else if (loc_xyz[2] < (current_octo->voxel_center_[2] -
-                                 current_octo->quater_length_)) {
+        } else if (pv.point_w.z() < (current_octo->voxel_center_[2] -
+                                     current_octo->quater_length_)) {
           near_position.z = near_position.z - 1;
         }
         const auto near_voxel = voxels.find(near_position);

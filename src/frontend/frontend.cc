@@ -19,7 +19,6 @@ which is included as part of this source code package.
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
-#include <unordered_map>
 #include <vector>
 
 #include "livo_atlas/camera/camera_factory.h"
@@ -36,9 +35,7 @@ Frontend::Frontend(const FrontendOptions& options)
       camera_(CreateCamera(options.calibration.camera)),
       visual_(new VIOManager(options.openmp_threads)) {
   if (!camera_) throw std::invalid_argument("Invalid camera calibration");
-  std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> empty_map;
-  map_.reset(new VoxelMapManager(options_.voxel_map, empty_map,
-                                options_.openmp_threads));
+  map_.reset(new VoxelMapManager(options_.voxel_map, options_.openmp_threads));
 #ifdef LIVO_ATLAS_HAS_OPENMP
   LOG(INFO) << "frontend.openmp_threads=" << options_.openmp_threads
             << " openmp_available=true";

@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <future>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -34,7 +36,8 @@ FrontendOptions MakeOptions() {
 }
 
 TEST(VoxelPlaneTest, RejectsDegeneratePoints) {
-  VoxelOctreeNode node(0, 0, 3, 50, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode node(0, 0, 3, 50, 0.01f, next_plane_id);
   const std::vector<std::vector<Eigen::Vector3d>> cases{
       {},
       std::vector<Eigen::Vector3d>(6, Eigen::Vector3d(1, 2, 3)),
@@ -67,7 +70,8 @@ TEST(VoxelMapTest, KeysUseFloorAtNegativeBoundaries) {
 }
 
 TEST(VoxelPlaneTest, FitIsTranslationInvariant) {
-  VoxelOctreeNode node(0, 0, 3, 50, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode node(0, 0, 3, 50, 0.01f, next_plane_id);
   std::vector<VoxelPlane> planes;
   for (const Eigen::Vector3d offset :
        {Eigen::Vector3d::Zero().eval(), Eigen::Vector3d(1e6, -2e6, 3e6)}) {
@@ -137,9 +141,10 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
       {{0.125, 2.0, 0.75, 2.0, 0.5}, {0.125, 0.75, 0.5}},
       {{2.0, 2.0, 2.0, 2.0, 2.0}, {}},
   };
-  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(voxel);
-  VoxelOctreeNode second_voxel(0, 0, 3, 10, 0.01f);
+  VoxelOctreeNode second_voxel(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(second_voxel);
   second_voxel.voxel_center_[0] = 1.5;
   second_voxel.plane_ptr_->center_.x() = 1.5;
@@ -151,7 +156,8 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
   options.max_iterations_ = 5;
   for (const int threads : {1, 2}) {
     SCOPED_TRACE(threads);
-    VoxelMapManager map(options, voxels, threads);
+    VoxelMapManager map(options, threads);
+    map.voxel_map_ = voxels;
     map.extR_.setIdentity();
     map.extT_.setZero();
     FilterState propagated;
@@ -204,14 +210,16 @@ TEST(VoxelMapTest, ResidualsFollowInputOrderAsPointCountChanges) {
 }
 
 TEST(VoxelMapTest, ResidualsUseTheLastIterationAtTheLimit) {
-  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(voxel);
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
       {VOXEL_LOCATION(0, 0, 0), &voxel}};
   VoxelMapOptions options;
   options.max_voxel_size_ = 1.0;
   options.max_iterations_ = 1;
-  VoxelMapManager map(options, voxels, 2);
+  VoxelMapManager map(options, 2);
+  map.voxel_map_ = voxels;
   map.extR_.setIdentity();
   map.extT_.setZero();
   Point point{};
@@ -251,11 +259,12 @@ TEST(VoxelMapTest, ResidualsUseTheLastIterationAtTheLimit) {
 }
 
 TEST(VoxelMapTest, ResidualsFollowPointsAcrossRootVoxels) {
-  VoxelOctreeNode lower(0, 0, 3, 10, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode lower(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(lower);
   lower.plane_ptr_->center_.z() = 1.0625;
   lower.plane_ptr_->d_ = -1.0625f;
-  VoxelOctreeNode upper(0, 0, 3, 10, 0.01f);
+  VoxelOctreeNode upper(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(upper);
   upper.voxel_center_[2] = 1.5;
   upper.plane_ptr_->center_.z() = 1.125;
@@ -268,7 +277,8 @@ TEST(VoxelMapTest, ResidualsFollowPointsAcrossRootVoxels) {
   options.max_iterations_ = 2;
   for (const int threads : {1, 2}) {
     SCOPED_TRACE(threads);
-    VoxelMapManager map(options, voxels, threads);
+    VoxelMapManager map(options, threads);
+    map.voxel_map_ = voxels;
     map.extR_.setIdentity();
     map.extT_.setZero();
     for (const float x : {0.5f, 0.75f}) {
@@ -295,13 +305,93 @@ TEST(VoxelMapTest, ResidualsFollowPointsAcrossRootVoxels) {
   }
 }
 
+TEST(VoxelMapTest, NeighborSelectionUsesMetricCoordinatesAtEveryResolution) {
+  for (double size : {0.25, 0.5, 1.0, 2.0}) {
+    for (int cell : {0, -1}) {
+      SCOPED_TRACE(size);
+      SCOPED_TRACE(cell);
+      int next_plane_id = 0;
+      VoxelOctreeNode primary(0, 0, 3, 10, 0.01f, next_plane_id);
+      VoxelOctreeNode neighbor(0, 0, 3, 10, 0.01f, next_plane_id);
+      InitializeTestPlane(primary);
+      InitializeTestPlane(neighbor);
+      primary.plane_ptr_->is_plane_ = false;
+      for (int axis = 0; axis < 3; ++axis) {
+        primary.voxel_center_[axis] = (cell + 0.5) * size;
+      }
+      primary.quater_length_ = size / 4;
+      neighbor.plane_ptr_->center_ =
+          Eigen::Vector3d(cell + 1.5, cell + 0.5, cell + 0.5) * size;
+      neighbor.plane_ptr_->d_ = -(cell + 0.5) * size;
+      neighbor.plane_ptr_->radius_ = 2 * size;
+      std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
+          {VOXEL_LOCATION(cell, cell, cell), &primary},
+          {VOXEL_LOCATION(cell + 1, cell, cell), &neighbor}};
+      VoxelMapOptions options;
+      options.max_voxel_size_ = size;
+      VoxelMapManager map(options);
+      map.voxel_map_ = voxels;
+      std::vector<PointWithCovariance> points(1);
+      points.front().point_w =
+          Eigen::Vector3d(cell + 0.875, cell + 0.5, cell + 0.5) * size;
+      points.front().point_b = points.front().point_w;
+      points.front().var = Eigen::Matrix3d::Identity() * .001;
+      std::vector<PointPlaneMatch> matches;
+      map.BuildResidualListOMP(points, matches);
+      ASSERT_EQ(matches.size(), 1u);
+      EXPECT_TRUE(matches.front().center_.isApprox(neighbor.plane_ptr_->center_,
+                                                   1e-12));
+      map.voxel_map_.erase(VOXEL_LOCATION(cell + 1, cell, cell));
+      map.BuildResidualListOMP(points, matches);
+      EXPECT_TRUE(matches.empty());
+    }
+  }
+}
+
+TEST(VoxelMapTest, PlaneIdentifiersAreIndependentAndStableAcrossInstances) {
+  const auto build = [] {
+    VoxelMapOptions options;
+    options.max_voxel_size_ = 1;
+    options.max_layer_ = 0;
+    options.layer_init_num_ = {3};
+    VoxelMapManager map(options);
+    std::vector<PointWithCovariance> points;
+    for (int cell = 0; cell < 2; ++cell) {
+      for (int x = 0; x < 3; ++x) {
+        for (int y = 0; y < 3; ++y) {
+          PointWithCovariance point;
+          point.point_w = Eigen::Vector3d(cell + .1 + .1 * x, .1 + .1 * y, .2);
+          point.var = Eigen::Matrix3d::Identity() * .001;
+          points.push_back(point);
+        }
+      }
+    }
+    map.UpdateVoxelMap(points);
+    std::set<int> before;
+    for (const auto& entry : map.voxel_map_)
+      before.insert(entry.second->plane_ptr_->id_);
+    EXPECT_EQ(before, (std::set<int>{0, 1}));
+    map.UpdateVoxelMap(points);
+    std::set<int> after;
+    for (const auto& entry : map.voxel_map_)
+      after.insert(entry.second->plane_ptr_->id_);
+    EXPECT_EQ(before, after);
+    for (const auto& entry : map.voxel_map_) delete entry.second;
+    return after;
+  };
+  auto first = std::async(std::launch::async, build);
+  auto second = std::async(std::launch::async, build);
+  EXPECT_EQ(first.get(), second.get());
+}
+
 TEST(VoxelMapTest, ResidualMeasurementCovarianceUsesLidarRotation) {
   VoxelMapOptions options;
   options.max_iterations_ = 1;
   for (double angle : {0.0, 1.5707963267948966}) {
     for (double yaw : {0.0, 0.4}) {
       std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels;
-      VoxelMapManager map(options, voxels);
+      VoxelMapManager map(options);
+      map.voxel_map_ = voxels;
       map.extR_ =
           Eigen::AngleAxisd(angle, Eigen::Vector3d::UnitZ()).toRotationMatrix();
       map.extT_ = Eigen::Vector3d(0.3, -0.1, 0.2);
@@ -333,14 +423,16 @@ TEST(VoxelMapTest, ResidualMeasurementCovarianceUsesLidarRotation) {
 }
 
 TEST(VoxelMapTest, ResidualCovarianceUsesEachScanState) {
-  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(voxel);
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels{
       {VOXEL_LOCATION(0, 0, 0), &voxel}};
   VoxelMapOptions options;
   options.max_voxel_size_ = 1.0;
   options.max_iterations_ = 1;
-  VoxelMapManager map(options, voxels);
+  VoxelMapManager map(options);
+  map.voxel_map_ = voxels;
   map.extR_ =
       Eigen::AngleAxisd(0.1, Eigen::Vector3d::UnitZ()).toRotationMatrix();
   map.extT_ = Eigen::Vector3d(0.01, -0.02, 0.005);
@@ -383,7 +475,8 @@ TEST(VoxelMapTest, ResidualCovarianceUsesEachScanState) {
 TEST(VoxelMapTest, TransformResetsMetadataAsPointCountChanges) {
   VoxelMapOptions options;
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels;
-  VoxelMapManager map(options, voxels);
+  VoxelMapManager map(options);
+  map.voxel_map_ = voxels;
   map.extR_ =
       Eigen::AngleAxisd(0.2, Eigen::Vector3d::UnitY()).toRotationMatrix();
   map.extT_ = Eigen::Vector3d(0.01, -0.02, 0.03);
@@ -450,7 +543,8 @@ TEST(VoxelMapTest, NonidentityCalibrationUsesPropagationStatePerIteration) {
        0.0046129283165598127, 0.0018778576039261542}};
   for (const bool use_state_alias : {false, true}) {
     SCOPED_TRACE(use_state_alias);
-    VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f);
+    int next_plane_id = 0;
+    VoxelOctreeNode voxel(0, 0, 3, 10, 0.01f, next_plane_id);
     InitializeTestPlane(voxel);
     voxel.plane_ptr_->plane_var_.setIdentity();
     voxel.plane_ptr_->plane_var_ *= 0.0001;
@@ -459,7 +553,8 @@ TEST(VoxelMapTest, NonidentityCalibrationUsesPropagationStatePerIteration) {
     VoxelMapOptions options;
     options.max_voxel_size_ = 1.0;
     options.max_iterations_ = 3;
-    VoxelMapManager map(options, voxels);
+    VoxelMapManager map(options);
+    map.voxel_map_ = voxels;
     map.extR_ =
         Eigen::AngleAxisd(0.2, Eigen::Vector3d::UnitZ()).toRotationMatrix();
     map.extT_ = Eigen::Vector3d(0.02, 0.01, 0.26);
@@ -499,9 +594,11 @@ TEST(VoxelMapTest, NonidentityCalibrationUsesPropagationStatePerIteration) {
 }
 
 TEST(VoxelMapTest, BestPlaneUsesStrictProbabilityOrder) {
-  VoxelOctreeNode root(1, 0, 3, 10, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode root(1, 0, 3, 10, 0.01f, next_plane_id);
   for (const int index : {0, 3, 7}) {
-    root.leaves_[index] = new VoxelOctreeNode(1, 1, 3, 10, 0.01f);
+    root.leaves_[index] =
+        new VoxelOctreeNode(1, 1, 3, 10, 0.01f, next_plane_id);
     InitializeTestPlane(*root.leaves_[index]);
   }
   auto& best = *root.leaves_[3]->plane_ptr_;
@@ -512,7 +609,8 @@ TEST(VoxelMapTest, BestPlaneUsesStrictProbabilityOrder) {
   equal.d_ = best.d_;
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode*> voxels;
   VoxelMapOptions options;
-  VoxelMapManager map(options, voxels);
+  VoxelMapManager map(options);
+  map.voxel_map_ = voxels;
   PointWithCovariance point;
   point.point_b = Eigen::Vector3d(0.5, 0.5, 0.3125);
   point.point_w = point.point_b;
@@ -570,9 +668,10 @@ TEST(VoxelMapTest, ResidualListSkipsZeroScoresAfterPassingGate) {
   };
   const ScoreCase cases[] = {{kSmallVariance, 1024.0},
                              {std::numeric_limits<double>::infinity(), 3.0}};
-  VoxelOctreeNode primary(0, 0, 3, 10, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode primary(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(primary);
-  VoxelOctreeNode neighbor(0, 0, 3, 10, 0.01f);
+  VoxelOctreeNode neighbor(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(neighbor);
   neighbor.voxel_center_[0] = 1.5;
   neighbor.plane_ptr_->center_ = Eigen::Vector3d(1.5, 0.5, 0.5);
@@ -588,7 +687,8 @@ TEST(VoxelMapTest, ResidualListSkipsZeroScoresAfterPassingGate) {
       VoxelMapOptions options;
       options.max_voxel_size_ = 1.0;
       options.sigma_num_ = test.gate;
-      VoxelMapManager map(options, voxels, threads);
+      VoxelMapManager map(options, threads);
+      map.voxel_map_ = voxels;
       std::vector<PointWithCovariance> points(2);
       auto& rejected = points[0];
       rejected.point_w = Eigen::Vector3d(0.875, 0.5, 0.5);
@@ -632,9 +732,11 @@ TEST(VoxelMapTest, ResidualListSkipsZeroScoresAfterPassingGate) {
 TEST(VoxelMapTest, ResidualListKeepsEarlierMatchWhenLaterPlaneScoresZero) {
   for (const int threads : {1, 2}) {
     SCOPED_TRACE(threads);
-    VoxelOctreeNode root(1, 0, 3, 10, 0.01f);
+    int next_plane_id = 0;
+    VoxelOctreeNode root(1, 0, 3, 10, 0.01f, next_plane_id);
     for (const int index : {0, 7}) {
-      root.leaves_[index] = new VoxelOctreeNode(1, 1, 3, 10, 0.01f);
+      root.leaves_[index] =
+          new VoxelOctreeNode(1, 1, 3, 10, 0.01f, next_plane_id);
       InitializeTestPlane(*root.leaves_[index]);
     }
     auto& first_plane = *root.leaves_[0]->plane_ptr_;
@@ -647,7 +749,8 @@ TEST(VoxelMapTest, ResidualListKeepsEarlierMatchWhenLaterPlaneScoresZero) {
     options.max_voxel_size_ = 1.0;
     options.max_layer_ = 1;
     options.sigma_num_ = 1024.0;
-    VoxelMapManager map(options, voxels, threads);
+    VoxelMapManager map(options, threads);
+    map.voxel_map_ = voxels;
     std::vector<PointWithCovariance> points(2);
     for (auto& point : points) {
       point.point_w = Eigen::Vector3d(0.5, 0.5, 0.25);
@@ -671,11 +774,12 @@ TEST(VoxelMapTest, ResidualListKeepsEarlierMatchWhenLaterPlaneScoresZero) {
 }
 
 TEST(VoxelMapTest, ResidualsUseNeighborAfterPrimaryRejection) {
-  VoxelOctreeNode primary(0, 0, 3, 10, 0.01f);
+  int next_plane_id = 0;
+  VoxelOctreeNode primary(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(primary);
   primary.plane_ptr_->center_.z() = 0.0;
   primary.plane_ptr_->d_ = 0.0f;
-  VoxelOctreeNode neighbor(0, 0, 3, 10, 0.01f);
+  VoxelOctreeNode neighbor(0, 0, 3, 10, 0.01f, next_plane_id);
   InitializeTestPlane(neighbor);
   neighbor.voxel_center_[0] = 1.5;
   neighbor.plane_ptr_->center_.x() = 1.5;
@@ -686,7 +790,8 @@ TEST(VoxelMapTest, ResidualsUseNeighborAfterPrimaryRejection) {
   options.max_voxel_size_ = 1.0;
   for (const int threads : {1, 2}) {
     SCOPED_TRACE(threads);
-    VoxelMapManager map(options, voxels, threads);
+    VoxelMapManager map(options, threads);
+    map.voxel_map_ = voxels;
     std::vector<PointWithCovariance> points(3);
     for (std::size_t i = 0; i < points.size(); ++i) {
       points[i].point_w = Eigen::Vector3d(i == 1 ? 0.5 : 0.875, 0.5, 0.25);

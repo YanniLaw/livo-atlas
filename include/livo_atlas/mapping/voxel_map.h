@@ -33,8 +33,6 @@ namespace livo_atlas {
 inline constexpr std::int64_t kVoxelHashPrime = 116101;
 inline constexpr std::int64_t kVoxelHashModulus = 10000000000;
 
-static int voxel_plane_id = 0;
-
 typedef struct PointPlaneMatch {
   Eigen::Vector3d point_b_;
   Eigen::Vector3d point_w_;
@@ -117,7 +115,7 @@ void ComputeBodyCovariance(Eigen::Vector3d &pb, const float range_inc,
 
 class VoxelOctreeNode {
  public:
-  VoxelOctreeNode() = default;
+  VoxelOctreeNode() = delete;
   std::vector<PointWithCovariance> temp_points_;
   VoxelPlane *plane_ptr_;
   int layer_;
@@ -136,12 +134,14 @@ class VoxelOctreeNode {
   bool update_enable_;
 
   VoxelOctreeNode(int max_layer, int layer, int points_size_threshold,
-                  int max_points_num, float max_plane_normal_variance)
-      : max_layer_(max_layer),
-        layer_(layer),
+                  int max_points_num, float max_plane_normal_variance,
+                  int &next_plane_id)
+      : layer_(layer),
+        max_plane_normal_variance_(max_plane_normal_variance),
         points_size_threshold_(points_size_threshold),
         max_points_num_(max_points_num),
-        max_plane_normal_variance_(max_plane_normal_variance) {
+        max_layer_(max_layer),
+        next_plane_id_(next_plane_id) {
     temp_points_.clear();
     octo_state_ = 0;
     new_points_ = 0;
@@ -153,6 +153,9 @@ class VoxelOctreeNode {
     }
     plane_ptr_ = new VoxelPlane;
   }
+
+  VoxelOctreeNode(const VoxelOctreeNode &) = delete;
+  VoxelOctreeNode &operator=(const VoxelOctreeNode &) = delete;
 
   ~VoxelOctreeNode() {
     for (int i = 0; i < 8; i++) {
@@ -168,11 +171,14 @@ class VoxelOctreeNode {
 
   VoxelOctreeNode *FindCorrespondence(Eigen::Vector3d pw);
   VoxelOctreeNode *Insert(const PointWithCovariance &pv);
+
+ private:
+  // The allocation counter must outlive this node and its children.
+  int &next_plane_id_;
 };
 
 class VoxelMapManager {
  public:
-  VoxelMapManager() = default;
   VoxelMapOptions config_setting_;
   int current_frame_id_ = 0;
   std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode *> voxel_map_;
@@ -196,13 +202,9 @@ class VoxelMapManager {
   std::vector<PointWithCovariance> pv_list_;
   std::vector<PointPlaneMatch> ptpl_list_;
 
-  VoxelMapManager(
-      VoxelMapOptions &config_setting,
-      std::unordered_map<VOXEL_LOCATION, VoxelOctreeNode *> &voxel_map,
-      int openmp_threads = 2)
-      : config_setting_(config_setting),
-        voxel_map_(voxel_map),
-        openmp_threads_(openmp_threads) {
+  explicit VoxelMapManager(const VoxelMapOptions &config_setting,
+                           int openmp_threads = 2)
+      : config_setting_(config_setting), openmp_threads_(openmp_threads) {
     if (openmp_threads_ <= 0) {
       throw std::invalid_argument("frontend.openmp_threads must be positive");
     }
@@ -211,6 +213,9 @@ class VoxelMapManager {
     feats_down_body_.reset(new PointCloud());
     feats_down_world_.reset(new PointCloud());
   };
+
+  VoxelMapManager(const VoxelMapManager &) = delete;
+  VoxelMapManager &operator=(const VoxelMapManager &) = delete;
 
   void EstimateState(FilterState& state_propagat);
   void EstimateState(FilterState& state_propagat, LioEstimationTiming* timing);
@@ -250,6 +255,7 @@ class VoxelMapManager {
   void MatchResiduals(std::vector<PointWithCovariance>& points,
                       ResidualBuffers& buffers, VoxelIterator* previous_roots);
 
+  int next_plane_id_ = 0;
   const int openmp_threads_ = 2;
   ResidualBuffers residual_buffers_;
   std::vector<std::size_t> matched_indices_;
