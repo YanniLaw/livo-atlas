@@ -28,7 +28,6 @@ using ros_detail::RunProcessing;
 constexpr auto kStopCheckInterval = std::chrono::milliseconds(5);
 constexpr auto kSubmapListInterval = std::chrono::seconds(1);
 constexpr auto kSlamStatusInterval = std::chrono::seconds(1);
-constexpr bool kUseSteadyImuClock = LIVO_ATLAS_ROS_VERSION == 2;
 
 LivoConfig ValidateConfig(LivoConfig config) {
   // Reject invalid Gaussian paths before the system creates its archive.
@@ -227,13 +226,6 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
   }
 
 #if LIVO_ATLAS_ROS_VERSION == 1
-  ros::Timer imu_propagation_timer;
-  if (config_.system.propagate_imu) {
-    imu_propagation_timer = ros_node_->createTimer(
-        ros::Duration(0.004), [this](const ros::TimerEvent&) {
-          events_.Notify(ProcessingEvent::kImuPropagationDue);
-        });
-  }
   ros::AsyncSpinner executor(config_.executor_threads);
 #else
   rclcpp::ExecutorOptions executor_options;
@@ -260,7 +252,7 @@ void LivoNode::RunThreads(const ShutdownSignal& shutdown_signal) {
   }
   std::thread processing_thread([&] {
     try {
-      RunProcessing(system_, events_, callbacks, kUseSteadyImuClock);
+      RunProcessing(system_, events_, callbacks);
     } catch (...) {
       events_.Stop();
       Fail(std::current_exception());

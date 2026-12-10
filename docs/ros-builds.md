@@ -177,6 +177,10 @@ Noetic现在也会拒绝非法协方差/地图/预处理配置和非有限IMU；
 保持旧 frame id 与空云/RGB/BGR8 schema。估计时间来自传感器；常规发布头仍沿用 ROS clock，
 后端接入应使用普通 `FrontendResult.timestamp` 的传感器时间契约。
 
+开启 `uav.imu_rate_odom` 后，处理线程在接收传感器数据时推进 IMU 外推。
+`/LIVO2/imu_propagate` 的时间戳为该次积分使用的最后一条 IMU 样本时间，
+发布频率随实际接收并处理的样本变化。同一批样本合并发布一次。
+
 ## 将官方 ROS1 bag 转为 rosbag2
 
 迁移工具需要 Python3.10+ 和 `rosbags==0.10.9`，不属于节点或核心的运行依赖。

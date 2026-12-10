@@ -154,7 +154,7 @@ TEST_F(GlobalClockTest, NodePollContinuesDuringZeroAndPausedTime) {
     app::LivoNode mapper(std::make_shared<ros::NodeHandle>(node_), parameters);
     auto& system = ros_test::LivoNodeAccess::System(mapper);
     std::atomic<int> polls{0};
-    ros_test::ProcessingThread owner(mapper, /*steady_imu_timer=*/false,
+    ros_test::ProcessingThread owner(mapper,
                                      /*publish_global_pose=*/true,
                                      [&] { ++polls; });
     ASSERT_TRUE(Wait([&] {

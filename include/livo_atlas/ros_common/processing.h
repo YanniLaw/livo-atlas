@@ -13,7 +13,6 @@ namespace livo_atlas::ros_detail {
 enum class ProcessingEvent {
   kSensorReady,
   kBackendReady,
-  kImuPropagationDue,
 };
 
 struct ProcessingCallbacks {
@@ -29,20 +28,18 @@ class ProcessingEvents {
 
  private:
   friend void RunProcessing(LivoSystem&, ProcessingEvents&,
-                            const ProcessingCallbacks&, bool);
+                            const ProcessingCallbacks&);
 
   std::mutex mutex_;
   std::condition_variable condition_;
-  std::bitset<3> pending_events_;
+  std::bitset<2> pending_events_;
   bool stop_requested_ = false;
 };
 
-// Owns the system until Stop or a processing exception. Provide the optional
-// callbacks only for enabled work. The steady clock schedules IMU propagation
-// when selected. Otherwise, kImuPropagationDue events drive propagation.
+// Owns the system until Stop or a processing exception. IMU propagation
+// follows sensor processing so it can use newly admitted samples and estimates.
 void RunProcessing(LivoSystem& system, ProcessingEvents& events,
-                   const ProcessingCallbacks& callbacks,
-                   bool use_steady_imu_clock);
+                   const ProcessingCallbacks& callbacks);
 
 }  // namespace livo_atlas::ros_detail
 

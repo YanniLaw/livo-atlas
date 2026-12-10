@@ -46,13 +46,12 @@ class Signal {
 class ProcessingThread {
  public:
   ProcessingThread(LivoSystem& system, ProcessingEvents& events,
-                   const ProcessingCallbacks& callbacks,
-                   bool use_steady_imu_clock = false)
+                   const ProcessingCallbacks& callbacks)
       : events_(events),
         finished_(completion_.get_future()),
-        thread_([this, &system, &callbacks, use_steady_imu_clock] {
+        thread_([this, &system, &callbacks] {
           try {
-            RunProcessing(system, events_, callbacks, use_steady_imu_clock);
+            RunProcessing(system, events_, callbacks);
             completion_.set_value();
           } catch (...) {
             completion_.set_exception(std::current_exception());
@@ -88,47 +87,6 @@ class ProcessingTest : public testing::Test {
     std::filesystem::remove_all(options_.exporter.directory);
   }
 
-  void ExpectPropagation(bool use_steady_imu_clock) {
-    options_.frontend.imu.enabled = true;
-    options_.propagate_imu = true;
-    LivoSystem system(options_);
-    ASSERT_TRUE(system.AddLidar(test::Scan(100)));
-    ASSERT_TRUE(system.AddImu(StationaryImu(100.0625)));
-    ASSERT_TRUE(system.AddImu(StationaryImu(100.125)));
-    ASSERT_EQ(
-        system.ProcessSensors({}).sync_status,
-        SyncStatus::kReady);
-    ASSERT_TRUE(system.AddLidar(test::Scan(101)));
-    ASSERT_TRUE(system.AddImu(StationaryImu(101.0625)));
-    ASSERT_TRUE(system.AddImu(StationaryImu(101.125)));
-    ASSERT_EQ(
-        system.ProcessSensors({}).sync_status,
-        SyncStatus::kReady);
-    ASSERT_TRUE(system.AddImu(StationaryImu(101.25)));
-
-    // Queue a scan without a sensor notification to isolate propagation.
-    ASSERT_TRUE(system.Enqueue(test::Scan(101.125)));
-    ProcessingEvents events;
-    Signal published;
-    double timestamp = 0;
-    ProcessingCallbacks callbacks;
-    callbacks.on_imu_propagation = [&](const PropagationResult& result) {
-      timestamp = result.timestamp;
-      published.Advance();
-    };
-    ProcessingThread owner(system, events, callbacks, use_steady_imu_clock);
-    if (!use_steady_imu_clock) {
-      events.Notify(ProcessingEvent::kImuPropagationDue);
-    }
-
-    ASSERT_TRUE(published.WaitFor(1));
-    events.Stop();
-    ASSERT_TRUE(owner.WaitForExit());
-    EXPECT_NO_THROW(owner.Join());
-    EXPECT_DOUBLE_EQ(timestamp, 101.25);
-    EXPECT_TRUE(system.HasPendingInput());
-  }
-
   static Imu StationaryImu(double timestamp) {
     return {timestamp, Eigen::Vector3d::Zero(), {0, 0, -9.81}};
   }
@@ -150,15 +108,14 @@ TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
   Signal started_update;
   Signal release_update;
   Signal published_imu;
-  double timestamp = 0;
+  constexpr double kNextImuTime = 101.25;
   ProcessingCallbacks callbacks;
   callbacks.on_frontend_result = [&](const auto&, const auto&, double) {
     started_update.Advance();
     EXPECT_TRUE(release_update.WaitFor(1));
   };
   callbacks.on_imu_propagation = [&](const auto& result) {
-    timestamp = result.timestamp;
-    published_imu.Advance();
+    if (result.timestamp == kNextImuTime) published_imu.Advance();
   };
 
   ASSERT_TRUE(system.Enqueue(test::Scan(101)));
@@ -166,8 +123,7 @@ TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
   ASSERT_TRUE(system.Enqueue(StationaryImu(101.125)));
   ProcessingThread owner(system, events, callbacks);
   ASSERT_TRUE(started_update.WaitFor(1));
-  const bool accepted = system.Enqueue(StationaryImu(101.25));
-  events.Notify(ProcessingEvent::kImuPropagationDue);
+  const bool accepted = system.Enqueue(StationaryImu(kNextImuTime));
   release_update.Advance();
   ASSERT_TRUE(accepted);
   ASSERT_TRUE(published_imu.WaitFor(1));
@@ -175,7 +131,6 @@ TEST_F(ProcessingTest, KeepsWorkPostedBeforeWaitAndDuringUpdate) {
   events.Stop();
   ASSERT_TRUE(owner.WaitForExit());
   EXPECT_NO_THROW(owner.Join());
-  EXPECT_DOUBLE_EQ(timestamp, 101.25);
 }
 
 TEST_F(ProcessingTest,
@@ -353,12 +308,35 @@ TEST_F(ProcessingTest, OutputDeadlineLeavesReadySensorsUntouched) {
   EXPECT_TRUE(system.HasPendingInput());
 }
 
-TEST_F(ProcessingTest, ImuEventPropagatesWithoutConsumingSensors) {
-  ExpectPropagation(/*use_steady_imu_clock=*/false);
-}
+TEST_F(ProcessingTest, PropagatesQueuedImuWhileWaitingForLidar) {
+  options_.frontend.imu.enabled = true;
+  options_.propagate_imu = true;
+  ProcessingEvents events;
+  LivoSystem system(options_, {},
+                    [&] { events.Notify(ProcessingEvent::kSensorReady); });
+  for (double scan_time : {100.0, 101.0}) {
+    ASSERT_TRUE(system.AddLidar(test::Scan(scan_time)));
+    ASSERT_TRUE(system.AddImu(StationaryImu(scan_time + 0.0625)));
+    ASSERT_TRUE(system.AddImu(StationaryImu(scan_time + 0.125)));
+    ASSERT_EQ(system.ProcessSensors({}).sync_status, SyncStatus::kReady);
+  }
 
-TEST_F(ProcessingTest, SteadyImuDeadlinePropagatesWithoutConsumingSensors) {
-  ExpectPropagation(/*use_steady_imu_clock=*/true);
+  Signal published;
+  double timestamp = 0;
+  ProcessingCallbacks callbacks;
+  callbacks.on_imu_propagation = [&](const PropagationResult& result) {
+    timestamp = result.timestamp;
+    published.Advance();
+  };
+  ProcessingThread owner(system, events, callbacks);
+  ASSERT_TRUE(system.Enqueue(StationaryImu(101.25)));
+  ASSERT_TRUE(published.WaitFor(1));
+
+  events.Stop();
+  ASSERT_TRUE(owner.WaitForExit());
+  EXPECT_NO_THROW(owner.Join());
+  EXPECT_DOUBLE_EQ(timestamp, 101.25);
+  EXPECT_FALSE(system.HasPendingInput());
 }
 
 TEST_F(ProcessingTest, CallbackFailureWakesOwnerWithoutAQueuedSample) {

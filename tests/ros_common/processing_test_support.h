@@ -50,19 +50,17 @@ inline LivoSystem::ResultCallback PublishResults(
 // Joins on fatal assertion paths before the node or system is destroyed.
 class ProcessingThread {
  public:
-  ProcessingThread(app::LivoNode& node, bool use_steady_imu_clock,
-                   bool publish_global_pose = false,
-                   std::function<void()> poll_outputs = {})
+  explicit ProcessingThread(app::LivoNode& node,
+                            bool publish_global_pose = false,
+                            std::function<void()> poll_outputs = {})
       : events_(LivoNodeAccess::Events(node)),
-        thread_([&node, use_steady_imu_clock,
-                 callbacks = ros_detail::ProcessingCallbacks{
-                     PublishResults(node, publish_global_pose),
-                     {},
-                     std::move(poll_outputs)}] {
+        thread_([&node, callbacks = ros_detail::ProcessingCallbacks{
+                            PublishResults(node, publish_global_pose),
+                            {},
+                            std::move(poll_outputs)}] {
           try {
             ros_detail::RunProcessing(LivoNodeAccess::System(node),
-                                      LivoNodeAccess::Events(node), callbacks,
-                                      use_steady_imu_clock);
+                                      LivoNodeAccess::Events(node), callbacks);
           } catch (...) {
             LivoNodeAccess::Fail(node, std::current_exception());
           }

@@ -225,7 +225,7 @@ TEST(Ros1NodeTest, SubscriptionHandsOffImuToSystemOwner) {
   EXPECT_EQ(system.GetStartupBufferStats().pending_imu, 0u);
   std::atomic<bool> imu_transferred{false};
   ros_test::ProcessingThread owner(
-      adapter, /*steady_imu_timer=*/false,
+      adapter,
       /*publish_global_pose=*/false, [&] {
         imu_transferred = system.GetStartupBufferStats().pending_imu == 1;
       });
@@ -294,9 +294,7 @@ TEST(Ros1NodeTest,
   callbacks.poll_outputs = [&] {
     if (++calls == 2) throw 47;
   };
-  EXPECT_THROW(ros_detail::RunProcessing(system, events, callbacks,
-                                        /*steady_imu_timer=*/false),
-               int);
+  EXPECT_THROW(ros_detail::RunProcessing(system, events, callbacks), int);
   EXPECT_EQ(calls, 2);
   system.Finish();
 }

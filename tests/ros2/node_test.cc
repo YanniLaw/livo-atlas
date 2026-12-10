@@ -96,9 +96,7 @@ TEST(Ros2NodeTest,
   callbacks.poll_outputs = [&] {
     if (++calls == 2) throw 47;
   };
-  EXPECT_THROW(ros_detail::RunProcessing(system, events, callbacks,
-                                        /*steady_imu_timer=*/true),
-               int);
+  EXPECT_THROW(ros_detail::RunProcessing(system, events, callbacks), int);
   EXPECT_EQ(calls, 2);
   system.Finish();
 }
@@ -116,7 +114,7 @@ TEST(Ros2NodeTest, BackgroundOutputFailureShutsDownItsContext) {
   auto& system = ros_test::LivoNodeAccess::System(adapter);
   int calls = 0;
   ros_test::ProcessingThread owner(
-      adapter, /*steady_imu_timer=*/true,
+      adapter,
       /*publish_global_pose=*/false, [&] {
         ++calls;
         throw std::runtime_error("background output polling failed");
@@ -194,7 +192,7 @@ TEST(Ros2NodeTest, ActualDdsPublishesLidarPoseCloudAndTransform) {
   const auto config = ReadLivoConfig(*node);
   app::LivoNode mapper(node, config);
   auto& session = ros_test::LivoNodeAccess::System(mapper);
-  ros_test::ProcessingThread owner(mapper, /*use_steady_imu_clock=*/true);
+  ros_test::ProcessingThread owner(mapper);
   auto peer = std::make_shared<rclcpp::Node>("p4_dds_peer");
   int poses = 0, clouds = 0, transforms = 0;
   auto odom = peer->create_subscription<nav_msgs::msg::Odometry>(
@@ -324,7 +322,7 @@ TEST(Ros2NodeTest, DrainsAConversionThatStartedBeforeStop) {
   app::LivoNode adapter(node, parameters);
   auto& system = ros_test::LivoNodeAccess::System(adapter);
   auto& diagnostics = ros_test::LivoNodeAccess::Diagnostics(adapter);
-  ros_test::ProcessingThread owner(adapter, /*use_steady_imu_clock=*/true);
+  ros_test::ProcessingThread owner(adapter);
 
   std::promise<void> converting;
   auto entered = converting.get_future();
