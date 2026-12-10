@@ -11,7 +11,7 @@ find_package(PCL REQUIRED COMPONENTS common)
 find_package(OpenCV REQUIRED COMPONENTS core)
 find_package(OpenMP REQUIRED)
 find_package(GTest REQUIRED)
-find_package(glog CONFIG REQUIRED)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/glog_target.cmake)
 enable_testing()
 
 get_filename_component(PACKAGE_INCLUDE_DIR "../../include" ABSOLUTE)

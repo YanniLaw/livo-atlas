@@ -8,7 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 find_package(Eigen3 REQUIRED)
 find_package(GTest REQUIRED)
-find_package(glog CONFIG REQUIRED)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/glog_target.cmake)
 enable_testing()
 
 get_filename_component(PACKAGE_INCLUDE_DIR "../../include" ABSOLUTE)

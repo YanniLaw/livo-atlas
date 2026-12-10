@@ -27,6 +27,8 @@
   <depend>cv_bridge</depend>
   <depend>image_transport</depend>
   <depend>libgoogle-glog-dev</depend>
+  <build_depend>pkg-config</build_depend>
+  <build_export_depend>pkg-config</build_export_depend>
   <depend>gtsam</depend>
   <depend condition="$ROS_VERSION == 1">roscpp</depend>
   <depend condition="$ROS_VERSION == 1">rospy</depend>

@@ -9,7 +9,7 @@ find_package(Eigen3 REQUIRED)
 find_package(PCL REQUIRED COMPONENTS common io filters)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc calib3d imgcodecs)
 find_package(GTest REQUIRED)
-find_package(glog CONFIG REQUIRED)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/glog_target.cmake)
 find_package(Threads REQUIRED)
 enable_testing()
 

@@ -91,10 +91,9 @@ OpenMP 和观测话题。 [Noetic 回放工具](../tools/run_baseline.py) · [Hu
 ## 依赖
 
 核心需要 Eigen3、PCL、OpenCV、glog、GTSAM 4.2 和兼容旧非模板 API 的 Sophus。
-ROS 的 rosdep 键为 `gtsam`，自定义前缀可提供 `GTSAM_DIR`。Ubuntu 的 glog
-开发包为 `libgoogle-glog-dev`。继续沿用原工程兼容版
-Sophus，通过 `Sophus_DIR` 指定其配置目录；不能直接用只提供模板 API 的新版替换。
-Noetic/Humble 的实际依赖版本与验证范围见阶段报告。
+自定义安装可用 `GTSAM_DIR`、`glog_DIR` 或 `CMAKE_PREFIX_PATH` 指定。旧版 Sophus
+通过 `Sophus_DIR` 提供，要求兼容 `sophus/se3.h` 的非模板 API。
+各阶段报告记录相应实验使用的依赖版本。
 
 应用日志统一使用 glog，默认输出到 stderr。Noetic 回放工具将日志收进 `mapping.log`。
 Humble 回放工具将 stderr 保存到 `node-stderr.log`，并与 `node.log` 一起读取统计记录。
@@ -110,6 +109,20 @@ tf2_ros、cv_bridge、pcl_conversions，以及官方
 `rpg_vikit` 不再是任何构建分支的依赖。
 
 ## Noetic
+
+Ubuntu 20.04 的 Noetic 工作区可使用系统安装的 GTSAM 4.2.0 和 glog 0.4.0。
+Focal 的 glog 开发包通过 `libglog.pc` 提供构建信息，Noetic 的 GTSAM 包链接 TBB。
+
+```bash
+sudo apt install ros-noetic-gtsam libgoogle-glog-dev libtbb-dev pkg-config
+```
+
+从旧的自定义库迁移时，在工作区根目录清除旧路径，再按下方命令完整重编译本包和消费者。
+
+```bash
+source /opt/ros/noetic/setup.bash
+cmake -S src -B build -U GTSAM_DIR -U GTSAM_INCLUDE_DIR -U glog_DIR
+```
 
 在 Noetic 工作区根目录执行：
 

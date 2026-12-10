@@ -6,7 +6,11 @@
 
 ## 构建
 
-验收使用 GTSAM 4.2.2。先在独立前缀安装与工程使用相同 Eigen 的 GTSAM，再指定其前缀：
+工程需要 GTSAM 4.2。Ubuntu 20.04 的 Noetic 工作区可直接使用
+`ros-noetic-gtsam` 提供的 4.2.0。早期位姿图回归使用 4.2.2。
+[Noetic 安装与迁移](ros-builds.md#noetic) · [早期验收](p6-02b-validation.md)
+
+需要自定义安装时，可用下列命令在独立前缀构建与工程共享 Eigen 的 GTSAM。
 
 ```bash
 cmake -S /path/to/gtsam -B /path/to/gtsam-build \

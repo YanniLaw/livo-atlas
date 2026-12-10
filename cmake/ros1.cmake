@@ -28,6 +28,8 @@ catkin_package(
     pcl_ros tf message_runtime cv_bridge image_transport visualization_msgs
   DEPENDS PCL OpenCV Sophus
   CFG_EXTRAS catkin_logging.cmake catkin_loop_closure.cmake catkin_optimization.cmake)
+install(FILES cmake/glog_target.cmake
+  DESTINATION ${CATKIN_PACKAGE_SHARE_DESTINATION}/cmake)
 
 add_library(livo_atlas_ros1_conversions src/ros1/measurement_conversions.cc)
 target_include_directories(livo_atlas_ros1_conversions PUBLIC ${catkin_INCLUDE_DIRS})

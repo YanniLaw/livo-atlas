@@ -60,5 +60,6 @@ if(LIVO_ATLAS_OPENMP_AVAILABLE)
 endif()
 configure_file(cmake/ros2_dependencies.cmake.in
   ${PROJECT_BINARY_DIR}/ros2_dependencies.cmake @ONLY)
-install(FILES cmake/sophus_target.cmake DESTINATION share/${PROJECT_NAME}/cmake)
+install(FILES cmake/sophus_target.cmake cmake/glog_target.cmake
+  DESTINATION share/${PROJECT_NAME}/cmake)
 ament_export_targets(livo_atlasTargets HAS_LIBRARY_TARGET)

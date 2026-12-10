@@ -9,13 +9,15 @@ C++17 库。`cmake/ros1.cmake` 和 `cmake/ros2.cmake` 分别加载 Noetic 与 Hu
 
 - CMake 3.16、C++17 编译器、Eigen3、PCL 的 common/filters/io/registration/kdtree。
 - OpenCV 的 core/imgproc/calib3d/imgcodecs。
-- Google glog。在 Ubuntu 使用 `libgoogle-glog-dev`，自定义安装可通过
-  `glog_DIR` 或 `CMAKE_PREFIX_PATH` 提供 CMake 配置。
+- Google glog。在 Ubuntu 使用 `libgoogle-glog-dev`。仅提供 `libglog.pc` 的旧版
+  开发包通过 `pkg-config` 查找，自定义安装可通过 `glog_DIR` 或 `CMAKE_PREFIX_PATH` 指定。
 - 兼容 `sophus/se3.h` 的旧版 Sophus（原工程所用的非模板版本）。通过
   `Sophus_DIR` 或 `CMAKE_PREFIX_PATH` 指定实际安装配置；不硬编码库名。
 - OpenMP 可选。`LIVO_ATLAS_USE_OPENMP=AUTO` 为默认值，按目标工具链探测；
   `ON` 要求提供 C++ OpenMP，`OFF` 关闭相关编译及链接依赖。
-- GTSAM 4.2。非标准安装通过 `GTSAM_DIR` 或 `CMAKE_PREFIX_PATH` 指定。
+- GTSAM 4.2。Noetic 主机可使用系统的 `ros-noetic-gtsam`，编译和运行前先 source
+  Noetic 环境。其他前缀通过 `GTSAM_DIR` 或 `CMAKE_PREFIX_PATH` 指定。
+  [Noetic 安装与迁移](ros-builds.md#noetic)
 - Linux 目标包含 Gaussian C++ 桥接库。ROS 启动时通过 `gaussian.enabled` 选择是否使用。
 - GTest 和 Python 3.8+ 仅测试需要。`BUILD_TESTING=OFF` 构建独立库、数据集检查工具及离线导出工具。
 

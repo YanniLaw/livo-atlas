@@ -3,7 +3,7 @@ find_package(PCL REQUIRED COMPONENTS common filters io registration kdtree)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc calib3d imgcodecs)
 find_package(Sophus REQUIRED)
 find_package(Threads REQUIRED)
-find_package(glog CONFIG REQUIRED)
+include(${CMAKE_CURRENT_LIST_DIR}/glog_target.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/sophus_target.cmake)
 string(TOUPPER "${LIVO_ATLAS_USE_OPENMP}" livo_atlas_openmp_mode)
 # Accept values used by older boolean caches and existing build scripts.
@@ -190,5 +190,6 @@ if(LIVO_ATLAS_ROS_VERSION STREQUAL "0")
     DESTINATION ${livo_atlas_config_dir})
   install(FILES ${PROJECT_BINARY_DIR}/livo_atlasConfig.cmake
     ${PROJECT_BINARY_DIR}/livo_atlasConfigVersion.cmake cmake/sophus_target.cmake
+    cmake/glog_target.cmake
     DESTINATION ${livo_atlas_config_dir})
 endif()
