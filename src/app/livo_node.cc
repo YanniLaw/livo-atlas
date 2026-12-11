@@ -294,14 +294,14 @@ void LivoNode::PollOutputs() {
   if (geometry_map_worker_) geometry_map_worker_->SchedulePendingBuild();
   gaussian_.Poll();
   if (submap_publisher_ && submap_list_dirty_ &&
-      Clock::now() >= next_submap_list_) {
+      Clock::now() >= next_submap_list_publish_time_) {
     submap_publisher_->Publish(system_.CaptureMapView());
-    next_submap_list_ = Clock::now() + kSubmapListInterval;
+    next_submap_list_publish_time_ = Clock::now() + kSubmapListInterval;
     submap_list_dirty_ = false;
   }
-  if (config_.publish_status && Clock::now() >= next_status_publish_) {
+  if (config_.publish_status && Clock::now() >= next_slam_status_publish_time_) {
     PublishSlamStatus(system_.GetSlamStatus());
-    next_status_publish_ = Clock::now() + kSlamStatusInterval;
+    next_slam_status_publish_time_ = Clock::now() + kSlamStatusInterval;
   }
 }
 

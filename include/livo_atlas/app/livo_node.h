@@ -95,12 +95,12 @@ class LivoNode {
   std::unique_ptr<ros_integration::GeometryMapPublisher> geometry_publisher_;
   std::unique_ptr<GeometryMapWorker> geometry_map_worker_;
   std::unique_ptr<ros_integration::SubmapPublisher> submap_publisher_;
-  std::chrono::steady_clock::time_point next_submap_list_ =
+  std::chrono::steady_clock::time_point next_submap_list_publish_time_ =
       std::chrono::steady_clock::time_point::min();
-  std::chrono::steady_clock::time_point next_status_publish_ =
+  std::chrono::steady_clock::time_point next_slam_status_publish_time_ =
       std::chrono::steady_clock::time_point::min();
   bool submap_list_dirty_ = true;
-  std::chrono::steady_clock::time_point last_propagation_;
+  std::chrono::steady_clock::time_point last_imu_publish_time_;
 #if LIVO_ATLAS_ROS_VERSION == 1
   ros::Publisher slam_status_;
   std::optional<image_transport::ImageTransport> transport_;

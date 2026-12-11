@@ -124,7 +124,7 @@ void LivoNode::PublishImu(const PropagationResult& result) {
   stamp.fromSec(result.timestamp);
   publisher_->PublishImuPropagation(result.state, stamp);
   if (diagnostics_.stage_timing()) {
-    ros_detail::LogPropagationInterval(&last_propagation_);
+    ros_detail::LogPropagationInterval(&last_imu_publish_time_);
   }
 }
 
