@@ -1,9 +1,12 @@
 find_package(rclcpp REQUIRED)
+find_package(rcl_interfaces REQUIRED)
+find_package(builtin_interfaces REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(diagnostic_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
+find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(pcl_conversions REQUIRED)
@@ -29,7 +32,7 @@ ament_export_dependencies(rosidl_default_runtime)
 add_library(livo_atlas_ros2_conversions src/ros2/measurement_conversions.cc)
 target_link_libraries(livo_atlas_ros2_conversions livo_atlas::core)
 ament_target_dependencies(livo_atlas_ros2_conversions
-  sensor_msgs cv_bridge pcl_conversions livox_ros_driver2)
+  builtin_interfaces sensor_msgs cv_bridge pcl_conversions livox_ros_driver2)
 add_library(livo_atlas_ros2_node src/ros2/livo_config.cc src/ros2/livo_node.cc
   src/ros_common/processing.cc src/ros_common/submap_queries.cc
   src/ros2/livo_publisher.cc src/ros2/keyframe_trajectory_publisher.cc
@@ -42,8 +45,9 @@ target_link_libraries(livo_atlas_ros2_node livo_atlas_core
   livo_atlas_ros2_conversions "${livo_atlas_typesupport}")
 # The middleware loads its generated type support at runtime.
 add_dependencies(livo_atlas_ros2_node ${PROJECT_NAME})
-ament_target_dependencies(livo_atlas_ros2_node rclcpp nav_msgs geometry_msgs diagnostic_msgs
-  visualization_msgs tf2_ros cv_bridge)
+ament_target_dependencies(livo_atlas_ros2_node
+  rclcpp rcl_interfaces sensor_msgs nav_msgs geometry_msgs diagnostic_msgs
+  visualization_msgs tf2 tf2_ros cv_bridge pcl_conversions livox_ros_driver2)
 set_target_properties(livo_atlas_ros2_conversions
   livo_atlas_ros2_node PROPERTIES INSTALL_RPATH "$ORIGIN" INSTALL_RPATH_USE_LINK_PATH TRUE)
 install(TARGETS livo_atlas_ros2_conversions livo_atlas_ros2_node

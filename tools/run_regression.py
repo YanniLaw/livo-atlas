@@ -27,6 +27,7 @@ except ImportError:
 
 
 PACKAGE = Path(__file__).resolve().parents[1]
+ROS_DISTROS = {'1': 'noetic', '2': 'jazzy'}
 BULK_SUFFIXES = {'.pcd', '.ply', '.png', '.jpg', '.jpeg', '.exr'}
 
 
@@ -222,15 +223,20 @@ def run_ctest(build, output, pattern=None, timeout=1800):
                 test_regex=pattern)
 
 
+def require_ros_environment(mode):
+    distro = ROS_DISTROS.get(mode)
+    if not distro:
+        raise Unavailable('Expected a Noetic or Jazzy build')
+    if os.environ.get('ROS_VERSION') != mode or os.environ.get('ROS_DISTRO') != distro:
+        raise Unavailable(f'Source ROS {mode} ({distro}) before running regression')
+
+
 def build_and_test(build, output, jobs, pattern, timeout, ros=False):
     values = cache_values(build)
     info = record_build_info(build, output)
     mode = values.get('LIVO_ATLAS_ROS_VERSION')
     if ros:
-        distro = {'1': 'noetic', '2': 'humble'}.get(mode)
-        if not distro or os.environ.get('ROS_DISTRO') != distro or \
-                os.environ.get('ROS_VERSION') != mode:
-            raise Unavailable('Source the matching Noetic/Humble environment')
+        require_ros_environment(mode)
     elif mode != '0':
         raise Unavailable('SDK build must use LIVO_ATLAS_ROS_VERSION=0')
     try:
@@ -369,9 +375,7 @@ def replay_options(args):
 
 
 def run_replay(args, output, prefix):
-    expected = 'noetic' if args.replay == 'ros1' else 'humble'
-    if os.environ.get('ROS_DISTRO') != expected:
-        raise Unavailable('Source ' + expected + ' before replay')
+    require_ros_environment('1' if args.replay == 'ros1' else '2')
     script, options = replay_options(args)
     arguments = [sys.executable, script] + args.replay_args + \
         ['--output', output / 'replay']

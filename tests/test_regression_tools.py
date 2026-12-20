@@ -222,7 +222,7 @@ class RegressionToolsTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def project(self, script=None, metadata=False, nested=False):
+    def project(self, script=None, metadata=False, nested=False, mode='1'):
         source = self.root / 'source'
         source.mkdir()
         tests = ''
@@ -234,7 +234,7 @@ class RegressionToolsTest(unittest.TestCase):
         (source / 'CMakeLists.txt').write_text(
             'cmake_minimum_required(VERSION 3.16)\n' +
             ('project(livo_atlas CXX)\n' if metadata else 'project(livo_atlas NONE)\n') +
-            'set(LIVO_ATLAS_ROS_VERSION 1 CACHE STRING "")\n'
+            f'set(LIVO_ATLAS_ROS_VERSION {mode} CACHE STRING "")\n'
             'include(CTest)\nadd_custom_target(tests)\n' + tests +
             (('include(GNUInstallDirs)\n'
               'set(EIGEN3_VERSION_STRING 3.4.0)\nset(PCL_VERSION 1.12.1)\n'
@@ -410,6 +410,36 @@ class RegressionToolsTest(unittest.TestCase):
         out.mkdir()
         with self.assertRaisesRegex(RuntimeError, 'GTest'):
             run_regression.run_ctest(build, out)
+
+    def test_jazzy_build_runs_ctest(self):
+        build = self.project('print("ran")', mode='2')
+        out = self.root / 'jazzy'
+        with mock.patch.dict(os.environ, {'ROS_VERSION': '2', 'ROS_DISTRO': 'jazzy'}):
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = run_regression.main([
+                    '--ros-build', str(build), '--output', str(out)])
+        self.assertEqual(code, 0)
+        report = json.loads((out / 'summary.json').read_text())
+        self.assertEqual(report['stages']['ros']['status'], 'passed')
+
+    def test_wrong_ros2_environment_stops_before_build_and_replay(self):
+        build = self.project('print("ran")', mode='2')
+        for i, (version, distro) in enumerate([
+                ('2', 'humble'), ('1', 'jazzy'), ('2', ''), ('', 'jazzy')]):
+            out = self.root / str(i)
+            with self.subTest(version=version, distro=distro), mock.patch.dict(
+                    os.environ, {'ROS_VERSION': version, 'ROS_DISTRO': distro}):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    code = run_regression.main([
+                        '--ros-build', str(build), '--replay', 'ros2',
+                        '--output', str(out), '--replay-args', '--bag', 'bag',
+                        '--executable', 'node'])
+                self.assertEqual(code, 2)
+                stages = json.loads((out / 'summary.json').read_text())['stages']
+                for name in ('ros', 'replay'):
+                    self.assertEqual(stages[name]['status'], 'unavailable')
+                self.assertFalse((out / 'stages/ros/build.log').exists())
+                self.assertFalse((out / 'replay.log').exists())
 
     def test_missing_requested_ros_environment_is_explicit(self):
         build = self.project('print("ran")')
@@ -794,15 +824,16 @@ class RegressionToolsTest(unittest.TestCase):
                                   loop_closure=requested_loop)
         with mock.patch.object(run_regression, 'replay_options',
                                return_value=(script, options)):
-            with mock.patch.dict(os.environ, {'ROS_DISTRO':
-                                 'humble' if mode == 'ros2' else 'noetic'}):
+            with mock.patch.dict(os.environ, {
+                    'ROS_VERSION': '2' if mode == 'ros2' else '1',
+                    'ROS_DISTRO': 'jazzy' if mode == 'ros2' else 'noetic'}):
                 with contextlib.redirect_stdout(io.StringIO()):
                     code = run_regression.main([
                         '--replay', mode, '--output', str(output)])
         return code, output
 
     def test_ros2_replay_reads_glog_from_stderr(self):
-        code, output = self.run_replay_fixture('humble', 'ros2')
+        code, output = self.run_replay_fixture('jazzy', 'ros2')
         self.assertEqual(code, 0)
         timings = json.loads((output / 'replay-timing.json').read_text())
         self.assertEqual(timings['stages']['work']['count'], 1)
