@@ -4,7 +4,7 @@
 
 **目标**　在本机完成源码迁移，保留独立核心与 Noetic，交付一份可在 Ubuntu 24.04 复现的 Jazzy 候选版本。
 
-**进度**　第一阶段本地验证通过。第二阶段仍待 Jazzy 实机验收。详见[本地验收记录](#本地验收记录)。
+**进度**　[Noetic 回归](#本地验收记录)和[本地 Jazzy 容器验收](#本地-jazzy-容器验收)均通过。公司服务器尚未执行部署或验收。
 
 **架构**　共用 `src/app/livo_main.cc` 和 `LivoSystem`。版本选择留在 CMake 和工具入口，ROS 2 API 调整集中在接入层。
 
@@ -167,6 +167,40 @@ python3 tools/run_regression.py --replay ros1 --output "$RUN/retail-smoke" \
 两次的节点计数与原始 bag 一致，轨迹元素有限且时间递增，全局位姿与 TF 均有输出。节点收到 SIGINT 后以 0 退出，归档检查均为 `consistent`，没有未提交的预备版本。上述计数用于描述本轮运行，跨平台复验应结合各次实际输入判断。
 
 本机证据位于工作区 `validation/jazzy-migration.g08t09/`。构建结果见 `sdk-final/summary.json` 和 `noetic-final/summary.json`，工具测试见 `py-final.log`。回放结果见 `retail-smoke/`、`retail-full/` 和 `cbd-full/` 的 `replay/summary.json` 与 `replay-inspection/report.yml`。回放采用默认精简模式，摘要和轨迹可复查，恢复点云需重新回放。
+
+## 本地 Jazzy 容器验收
+
+在服务器验收前，使用本机已有的官方 amd64 镜像 `ros:jazzy-ros-base-noble` 和隔离工作区。只向容器挂载本轮验证目录。按以下步骤验证，保留失败记录和成功对照。
+
+1. 从干净源码快照构建独立核心和 Jazzy 节点。运行 CTest、安装后的外部工程和接口检查。若 VTK 在解析 `MPI::MPI_C` 时失败，对照已通过的核心示例检查 CMake 工程语言。
+2. 对同一段 12 秒输入分别验证 SQLite3 和 MCAP。对照观察端与节点计数、`transport_lost` 和拒收计数。只改变 Fast DDS 的共享内存段大小做复验，保留原有订阅 QoS 和同步缓冲上限。
+3. 用 Launch 启动节点，验证暂停、恢复、TF、目录、分块查询和正常关停。两份完整数据各按 0.5 倍速回放，核对轨迹、回环和提交归档。容器结果与服务器结果分开记录。
+
+### 2026-12-20 容器结果
+
+使用官方 `ros:jazzy-ros-base-noble`（amd64，镜像 ID `3d0f756e46e3`），
+容器限制为 10 核、14 GiB 内存及 1 GiB `/dev/shm`，保留默认隔离网络。
+环境为 Ubuntu 24.04.5、GCC 13.3、CMake 3.28.3、Eigen 3.4、PCL 1.14、OpenCV 4.6、
+glog 0.6 和 `ros-jazzy-gtsam` 4.2.0。使用 Livox SDK2 `c0796f04`、驱动 `21445540` 和已打补丁的 Sophus `a621ff2e`。
+项目基于 `04e3335` 的隔离快照构建，使用 Release 和 OpenMP AUTO。
+外部示例修正见 `36decb3`，可选 DDS 配置见 `bb865ea`。重新安装后，节点可执行文件摘要保持一致。通过安装路径加载回放配置，再次通过 SQLite3 短回放和 99 项 CTest。
+
+- 独立核心 CTest 87/87，Jazzy CTest 99/99。colcon 汇总 1,198 项，0 错误、0 失败、11 跳过。跳过项涉及独立的高斯工作进程，本次未验证 CUDA 或在线 3DGS。
+- 五个安装示例在配置阶段报告缺少 `MPI::MPI_C`。按核心消费示例启用 C 和 C++ 后，七个独立示例工程均构建和运行成功。脚本检查 8 项、回归工具 60 项、独立 Python 转换 6 项通过。
+- Retail Street 前 12 秒分别写入 SQLite3 与 MCAP。两者各 2,669 条记录，时间戳、话题和序列化载荷一致。默认传输配置下，SQLite3 的节点仅收到 31/120 帧图像，MCAP 的图像传输丢失导致 IMU 队列超时。仅改变显式 XML 的共享内存段，512 KiB 时收到 48/120 帧，32 MiB 时两种格式都收齐 120/120 帧，117 行轨迹相同。复验方式见[同机 Fast DDS 回放](ros-builds.md#同机-fast-dds-回放)。
+- 使用 `mapping_avia.launch.py` 和 MCAP 片段实测仿真时钟暂停与恢复。收到 234 条 TF 变换和 7 份目录。用目录中的实际 ID 查询子地图，状态由 `PENDING` 变为 `READY`，返回 5,048 点，关停退出码 0。
+
+两份全程回放均采用上述 32 MiB 配置，分别使用 DDS 域 75 和 76，同时按 0.5 倍速回放。观察端和节点收齐全部输入，观察端序列化载荷与原始回放数据一致。三类输入的 `transport_lost` 均为零。轨迹、全局位姿、TF 条数一致，两个进程均正常退出。归档状态均为 `consistent`，没有待提交版本。
+
+| 数据集 | 消息数 | 轨迹行 | 关键帧 / 子地图 | 完成查询 / 接受回环 | 提交版本 | 位置 RMS 差 / 最大差 | 最大姿态差 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Retail Street | 30,157 | 1,352 | 170 / 14 | 14 / 2 | 2 | 8.54 / 35.06 mm | 0.138° |
+| CBD Building 01 | 26,362 | 1,184 | 96 / 10 | 10 / 1 | 1 | 4.55 / 33.47 mm | 0.083° |
+
+对比使用上方 Noetic 记录和 `tools/compare_trajectories.py`。两端轨迹的时间戳逐行相同，没有进行位姿对齐。
+两次运行使用不同编译器和依赖，轨迹数值、部分关键帧和子地图数量有差异。这里未单独归因，也未使用外部真值评价精度。
+
+本地证据目录为工作区 `validation/jazzy-docker.FjPZeS/`。查看 `verified-runs.json`、`launch-final/summary.json`、`jazzy-ctest.log` 及两份全程目录中的 `noetic-comparison.json`。为节省空间保留摘要、轨迹和日志，复跑时从原始 bag 重新转换。
 
 ## 第二阶段 · 服务器验收清单
 
