@@ -4,7 +4,7 @@
 默认从已 source 的 `ROS_VERSION` 推断；没有 ROS 环境时默认 1。显式 CMake 缓存参数优先。
 目标平台为 Ubuntu 20.04 / Noetic 和 Ubuntu 24.04 / Jazzy。模式 2 同时检查
 `ROS_VERSION=2` 与 `ROS_DISTRO=jazzy`。选择全新的工作区，避免复用其他发行版的缓存。
-Jazzy 编译、安装消费和原生 DDS 验收仍待完成，见[实施计划](ros2-jazzy-migration-plan.md)。
+本地 Ubuntu 24.04 容器验证与服务器验收分开记录，见[实施计划](ros2-jazzy-migration-plan.md#本地-jazzy-容器验收)。
 
 算法库、相机、同步器、文件输出和运行调度共用；`src/core` 的公开 `LivoSystem`
 统一处理普通测量，`LoadLivoConfig` 统一参数键、默认值、标定装配和校验。
@@ -152,6 +152,9 @@ nice -n 10 colcon build --packages-select livo_atlas --executor sequential \
 source install/setup.bash
 ```
 
+在独立 CMake 工程中调用已安装的包时，使用 `project(my_node LANGUAGES C CXX)`。
+本次 Ubuntu 24.04 的 PCL 1.14 通过 VTK 引用了 `MPI::MPI_C`。仅启用 C++ 时，链接相关目标的工程会在 CMake 生成阶段失败。
+
 运行共用 C++ 测试和 DDS 测试：
 
 ```bash
@@ -216,6 +219,24 @@ Livox 类型名变为 `livox_ros_driver2/msg/CustomMsg`，ROS1 Header.seq 移除
 跳过录包里已有的 `/clock`、`/tf` 和建图输出。启用的话题缺失或类型不匹配时，回放器会在启动节点前报错。
 已转换数据核对话题类型、输入计数、载荷和时间戳后可复用。
 缺少存储插件时先检查 `ros-jazzy-rosbag2-storage-sqlite3` 或 `ros-jazzy-rosbag2-storage-mcap`。
+
+### 同机 Fast DDS 回放
+
+在 Jazzy 的 `rmw_fastrtps_cpp` 下回放大图像时，先核对摘要中的 `node_input_counts`。
+即使观察端收齐所有消息，节点的 `best_effort` 订阅也可能发生传输丢帧。
+若日志中 `sensor_input sensor=image` 的 `transport_lost` 增长，可使用
+[回放配置](../config/fastdds_replay.xml)，将每个参与者的共享内存段设置为 32 MiB，并保留 UDPv4。
+该配置只在显式加载时生效，不更改 SLAM 参数、订阅 QoS 或系统内核设置。
+
+Docker 验证时使用独立容器和 `--shm-size=1g`。加载 Jazzy、驱动和本工作区后，在同一容器的每个回放终端执行下列命令。
+手动播放时，节点和播放器均应在启动前加载。使用自动脚本时，只需在运行脚本的终端加载。
+
+```bash
+export FASTRTPS_DEFAULT_PROFILES_FILE="$(ros2 pkg prefix --share livo_atlas)/config/fastdds_replay.xml"
+test -r "$FASTRTPS_DEFAULT_PROFILES_FILE"
+```
+
+已有自定义 Fast DDS 配置时，先核对传输设置。结束本次回放后关闭测试终端，即可恢复原有环境。
 
 正常 ROS2 播放可在节点启动后运行 `ros2 bag play Retail_Street.ros2 --clock --rate 0.5`。
 自动验收工具会自行启动节点，通过 Jazzy 原生序列化发布接口进行 DDS 回放：

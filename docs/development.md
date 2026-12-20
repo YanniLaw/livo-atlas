@@ -10,6 +10,11 @@
 - GTSAM 的非系统安装用 `-DGTSAM_DIR=/path/to/lib/cmake/GTSAM` 指向配置目录。独立核心也需要它。可以只为提供数学库加载相应前缀，然后显式选取模式 0。
 - 其他用户安装前缀可以加入 `CMAKE_PREFIX_PATH`。显式选择时把对应的 `-D<包名>_DIR` 传给 CMake 或 colcon 的 `--cmake-args`。SDK 消费者也需要访问这些依赖。
 
+Ubuntu 24.04 / Jazzy 在本地容器验证时使用 `ros-jazzy-gtsam`。本次测试过的 Ubuntu
+`libgtsam-dev 4.2.0+dfsg-1build1` 导出了缺少 `libCppUnitLite.a` 的 CMake 目标。
+若配置时出现该错误，先检查 CMake 缓存中的 `GTSAM_DIR`。已安装 ROS 版本时，在干净构建目录显式传入
+`-DGTSAM_DIR=/opt/ros/jazzy/lib/cmake/GTSAM`。
+
 ### 复现旧 Sophus
 
 视觉前端使用 `sophus/se3.h` 和非模板 `Sophus::SE3`。已有兼容版本时，直接导出其 `Sophus_DIR`。新机器可在工作区外创建独立副本。下面的补丁只修正旧构造函数向复数实部和虚部赋值的编译错误。
