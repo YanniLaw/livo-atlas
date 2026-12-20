@@ -46,6 +46,7 @@
   <exec_depend condition="$ROS_VERSION == 1">message_runtime</exec_depend>
   <exec_depend condition="$ROS_VERSION == 2">launch_ros</exec_depend>
   <exec_depend condition="$ROS_VERSION == 2">rclpy</exec_depend>
+  <exec_depend condition="$ROS_VERSION == 2">rmw_cyclonedds_cpp</exec_depend>
   <exec_depend condition="$ROS_VERSION == 2">rosbag2_py</exec_depend>
   <exec_depend condition="$ROS_VERSION == 2">rosidl_runtime_py</exec_depend>
   <exec_depend condition="$ROS_VERSION == 2">ament_index_python</exec_depend>

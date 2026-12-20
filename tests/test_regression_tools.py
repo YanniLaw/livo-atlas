@@ -885,6 +885,24 @@ class RegressionToolsTest(unittest.TestCase):
                 run_ros2_baseline.main()
             spawn.assert_not_called()
 
+    def test_cdr_payload_preserves_recorded_zeros_and_checks_padding(self):
+        for size in range(4, 8):
+            recorded = b'abcd' + bytes(size - 4)
+            padded = recorded + bytes(-size % 4)
+            self.assertEqual(run_ros2_baseline.cdr_payload(recorded, size), recorded)
+            self.assertEqual(run_ros2_baseline.cdr_payload(padded, size), recorded)
+        for data in [b'abcd', b'abcd\0\0', b'abcd\0\0\0x', b'abcd' + bytes(8)]:
+            with self.assertRaises(ValueError):
+                run_ros2_baseline.cdr_payload(data, 5)
+
+    def test_ros2_replay_defaults_to_cyclone_and_respects_explicit_rmw(self):
+        environment = {}
+        run_ros2_baseline.use_local_discovery(environment)
+        self.assertEqual(environment['RMW_IMPLEMENTATION'], 'rmw_cyclonedds_cpp')
+        environment['RMW_IMPLEMENTATION'] = 'rmw_fastrtps_cpp'
+        run_ros2_baseline.use_local_discovery(environment)
+        self.assertEqual(environment['RMW_IMPLEMENTATION'], 'rmw_fastrtps_cpp')
+
     def test_ros2_discovery_drops_inherited_legacy_override(self):
         with mock.patch.dict(os.environ, {'ROS_LOCALHOST_ONLY': '0', 'ROS_DOMAIN_ID': '71'}):
             run_ros2_baseline.use_local_discovery(os.environ)

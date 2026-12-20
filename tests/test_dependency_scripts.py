@@ -65,6 +65,29 @@ class DependencyScriptsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout)
         self.assertFalse(self.calls.exists())
 
+    def test_cyclone_dds_is_a_jazzy_runtime_dependency(self):
+        package = 'ros-jazzy-rmw-cyclonedds-cpp'
+        self.assertEqual(self.invoke(MISSING=package).returncode, 1)
+        preview = self.invoke('install', '--dry-run', MISSING=package)
+        self.assertEqual(preview.returncode, 0, preview.stdout)
+        self.assertIn('apt-get install ' + package, preview.stdout)
+        noetic = self.invoke(RELEASE='20.04', ROS_VERSION='1', ROS_DISTRO='noetic',
+                             MISSING='ros-noetic-rmw-cyclonedds-cpp')
+        self.assertEqual(noetic.returncode, 0, noetic.stdout)
+        self.assertFalse(self.calls.exists())
+
+    def test_workspace_middleware_default_and_override(self):
+        hook = SCRIPTS.parent / 'cmake/ros2_middleware.sh'
+        for existing, expected in [(None, 'rmw_cyclonedds_cpp'),
+                                   ('rmw_fastrtps_cpp', 'rmw_fastrtps_cpp')]:
+            env = dict(self.env)
+            if existing:
+                env['RMW_IMPLEMENTATION'] = existing
+            result = subprocess.check_output(
+                ['sh', '-ec', '. "$1" && printenv RMW_IMPLEMENTATION', 'sh', str(hook)],
+                env=env, text=True)
+            self.assertEqual(result.strip(), expected)
+
     def test_unsupported_environment_or_option_never_installs(self):
         for env in ({'OS': 'Other'}, {'ROS_DISTRO': 'humble'}, {'RELEASE': '20.04'},
                     {'ROS_VERSION': '1'}, {'ROS_DISTRO': ''}):

@@ -179,6 +179,25 @@ TEST(Ros2NodeTest, UsesFixedSensorQosWithLegacyParameterOverrides) {
   std::filesystem::remove_all(directory);
 }
 
+TEST(Ros2NodeTest, ReplayCanRequestReliableImagesByTopic) {
+  const auto directory =
+      std::filesystem::temp_directory_path() / "livo_atlas_tests/replay_qos";
+  auto params = test::Parameters(directory.string());
+  params.emplace_back("common.img_topic", "/replay/image");
+  params.emplace_back("qos_overrides./replay/image.subscription.reliability",
+                      "reliable");
+  auto node = std::make_shared<rclcpp::Node>(
+      "replay_qos", rclcpp::NodeOptions().parameter_overrides(params));
+  app::LivoNode mapper(node, ReadLivoConfig(*node));
+
+  const auto endpoints = node->get_subscriptions_info_by_topic("/replay/image");
+  ASSERT_EQ(endpoints.size(), 1u);
+  EXPECT_EQ(endpoints.front().qos_profile().reliability(),
+            rclcpp::ReliabilityPolicy::Reliable);
+  EXPECT_TRUE(mapper.Finish());
+  std::filesystem::remove_all(directory);
+}
+
 TEST(Ros2NodeTest, ActualDdsPublishesLidarPoseCloudAndTransform) {
   auto params = test::Parameters(
       (std::filesystem::temp_directory_path() / "livo_atlas_tests/dds")

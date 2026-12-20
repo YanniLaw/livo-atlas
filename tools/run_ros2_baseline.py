@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replay a rosbag2 through DDS and record a Jazzy frontend acceptance summary."""
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 import hashlib
 import json
 import math
@@ -161,9 +161,20 @@ def parse_arguments(arguments=None):
 
 
 def use_local_discovery(environment):
+    environment.setdefault('RMW_IMPLEMENTATION', 'rmw_cyclonedds_cpp')
     # The legacy variable overrides discovery range even when set to zero.
     environment.pop('ROS_LOCALHOST_ONLY', None)
     environment['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
+
+
+def cdr_payload(data, recorded_size):
+    # Cyclone DDS may expose the final CDR alignment bytes to raw subscribers.
+    if len(data) == recorded_size:
+        return data
+    padding = -recorded_size % 4
+    if len(data) != recorded_size + padding or data[recorded_size:] != bytes(padding):
+        raise ValueError('Unexpected serialized message length or CDR padding')
+    return memoryview(data)[:recorded_size]
 
 
 def open_bag(directory):
@@ -234,6 +245,8 @@ def main():
         if types.get(topic) != sensor_types[sensor]:
             raise ValueError(f"Expected {sensor_types[sensor]} on {topic}, "
                              f"got {types.get(topic, 'missing topic')}")
+        # Match the reliable publishers created by this replay process.
+        parameters[f'qos_overrides.{topic}.subscription.reliability'] = 'reliable'
     expected = Counter()
     expected_hash = defaultdict(hashlib.sha256)
     start = None
@@ -267,7 +280,8 @@ def main():
         parameters['publish.image_queue_size'] = args.image_queue_size
     if args.stage_timing:
         parameters['diagnostics.stage_timing'] = True
-    image_queue_size = parameters.get('publish.image_queue_size', 1)
+    # Allow the reliable observer to catch up during large image retransmissions.
+    image_queue_size = parameters.setdefault('publish.image_queue_size', 32)
     observer_image_depth = max(20, image_queue_size)
     if args.save_keyframes:
         parameters['keyframes.enabled'] = True
@@ -373,10 +387,16 @@ def main():
     latest_path = None
     peak_rss = 0
 
+    pending_sizes = defaultdict(deque)
+    padding_bytes = Counter()
+
     def input_callback(topic):
         def receive(data):
             received[topic] += 1
-            observed_hash[topic].update(data)
+            if pending_sizes[topic]:
+                payload = cdr_payload(data, pending_sizes[topic].popleft())
+                padding_bytes[topic] += len(data) - len(payload)
+                observed_hash[topic].update(payload)
         return receive
 
     for topic in expected:
@@ -491,6 +511,7 @@ def main():
                 message.clock.sec, message.clock.nanosec = divmod(timestamp, 1000000000)
                 clock.publish(message)
                 confirmed_running_until = time.monotonic()
+                pending_sizes[topic].append(len(data))
                 publishers[topic].publish(data)
                 last_published_timestamp = timestamp
                 rclpy.spin_once(observer, timeout_sec=0)
@@ -604,6 +625,7 @@ def main():
                    expected_input_counts=dict(expected), observed_counts=dict(received),
                    node_input_counts=node_counts, input_count_mismatches=mismatches,
                    node_input_count_mismatches=node_mismatches, input_serialized_payloads_exact=payload_exact,
+                   input_cdr_padding_bytes=dict(padding_bytes),
                    outputs=dict(outputs), trajectory_rows=len(poses), path_size=path_size,
                    path_max_poses=path_max_poses, path_serialized_bytes=path_bytes,
                    lio_cycles=lio, vio_cycles=vio, timing_seconds=timings,

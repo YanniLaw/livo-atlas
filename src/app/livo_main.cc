@@ -13,6 +13,7 @@
 
 #include "livo_atlas/ros1/livo_config.h"
 #else
+#include <cstdlib>
 #include <rclcpp/node.hpp>
 #include <rclcpp/utilities.hpp>
 
@@ -35,6 +36,8 @@ int main(int argc, char** argv) {
     shutdown_signal.emplace();
 #else
     shutdown_signal.emplace();
+    // Direct execution from the build tree bypasses the workspace hook.
+    setenv("RMW_IMPLEMENTATION", "rmw_cyclonedds_cpp", 0);
     rclcpp::init(argc, argv, rclcpp::InitOptions(),
                  rclcpp::SignalHandlerOptions::None);
     const auto ros_node = std::make_shared<rclcpp::Node>("laserMapping");

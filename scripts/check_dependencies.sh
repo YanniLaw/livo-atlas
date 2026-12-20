@@ -94,6 +94,7 @@ check_dependencies() {
     Ubuntu/24.04/2/jazzy)
       ros_packages+=(ament-cmake rclcpp rcl-interfaces builtin-interfaces rclpy
         tf2 tf2-ros pcl-conversions launch-ros ament-index-python rosgraph-msgs
+        rmw-cyclonedds-cpp
         rosidl-default-generators rosidl-default-runtime rosidl-runtime-py
         rosbag2-py rosbag2-storage-mcap rosbag2-storage-sqlite3)
       ;;

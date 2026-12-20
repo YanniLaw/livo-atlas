@@ -11,6 +11,7 @@ int main(int argc, char** argv) {
   unsetenv("ROS_LOCALHOST_ONLY");
   setenv("ROS_AUTOMATIC_DISCOVERY_RANGE", "LOCALHOST", 1);
   setenv("ROS_DOMAIN_ID", "97", 0);
+  setenv("RMW_IMPLEMENTATION", "rmw_cyclonedds_cpp", 0);
   rclcpp::init(argc, argv);
   testing::InitGoogleTest(&argc, argv);
   const int result = RUN_ALL_TESTS();

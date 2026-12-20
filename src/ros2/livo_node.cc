@@ -4,6 +4,7 @@
 #include <optional>
 #include <rclcpp/event_handler.hpp>
 #include <rclcpp/qos.hpp>
+#include <rclcpp/qos_overriding_options.hpp>
 #include <string>
 #include <utility>
 
@@ -41,6 +42,9 @@ typename rclcpp::Subscription<Message>::SharedPtr SubscribeSensor(
     InputDiagnostics& diagnostics, Sensor sensor, Converter convert) {
   const auto qos = rclcpp::SensorDataQoS().keep_last(depth);
   rclcpp::SubscriptionOptions options;
+  // Allow reliable replay while keeping SensorDataQoS for live input.
+  options.qos_overriding_options =
+      rclcpp::QosOverridingOptions({rclcpp::QosPolicyKind::Reliability});
   options.callback_group = std::move(group);
   options.event_callbacks.message_lost_callback =
       [&diagnostics, sensor](rclcpp::QOSMessageLostInfo& info) {

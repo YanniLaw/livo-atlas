@@ -1,3 +1,5 @@
+ament_environment_hooks("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ros2_middleware.sh")
+
 find_package(rclcpp REQUIRED)
 find_package(rcl_interfaces REQUIRED)
 find_package(builtin_interfaces REQUIRED)
