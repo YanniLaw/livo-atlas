@@ -135,7 +135,7 @@ def _transport_module():
     elif version == '2':
         from . import ros2 as transport
     else:
-        raise ValueError('ROS_VERSION must be 1 (Noetic) or 2 (Humble)')
+        raise ValueError('ROS_VERSION must be 1 (Noetic) or 2 (Jazzy)')
     return transport
 
 

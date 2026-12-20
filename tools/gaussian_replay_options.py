@@ -1,4 +1,4 @@
-"""Shared Gaussian replay options for the Noetic and Humble runners."""
+"""Shared Gaussian replay options for the Noetic and Jazzy runners."""
 import argparse
 import os
 import re

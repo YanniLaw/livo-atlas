@@ -72,7 +72,8 @@ def convert_bag(source, destination, livox_msg_dir):
     if version('rosbags') != '0.10.9':
         raise RuntimeError('Use an isolated environment with rosbags==0.10.9')
     src = get_typestore(Stores.ROS1_NOETIC)
-    dst = get_typestore(Stores.ROS2_HUMBLE)
+    target_store = Stores.ROS2_JAZZY
+    dst = get_typestore(target_store)
     definitions = {}
     for name in ('CustomPoint', 'CustomMsg'):
         path = Path(livox_msg_dir) / (name + '.msg')
@@ -125,6 +126,7 @@ def convert_bag(source, destination, livox_msg_dir):
     if observed != counts:
         raise ValueError('Written bag message counts differ')
     summary = dict(passed=True, rosbags_version=version('rosbags'),
+                   target_typestore=target_store.name,
                    source_sha256=file_digest(source), type_mapping=mappings,
                    message_counts=dict(counts), total_messages=sum(counts.values()),
                    livox_msg_sha256=definitions, header_seq_removed=True,

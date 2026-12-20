@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Replay a rosbag2 through DDS and record a Humble frontend acceptance summary."""
+"""Replay a rosbag2 through DDS and record a Jazzy frontend acceptance summary."""
 import argparse
 from collections import Counter, defaultdict
 import hashlib
@@ -160,6 +160,32 @@ def parse_arguments(arguments=None):
     return args
 
 
+def use_local_discovery():
+    # The legacy variable overrides discovery range even when set to zero.
+    os.environ.pop('ROS_LOCALHOST_ONLY', None)
+    os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
+
+
+def open_bag(directory):
+    if not (directory / 'metadata.yaml').is_file():
+        raise ValueError(f'Missing metadata.yaml in {directory}')
+    import rosbag2_py
+
+    reader = rosbag2_py.SequentialReader()
+    # Let rosbag2 read the storage identifier from the bag metadata.
+    options = rosbag2_py.StorageOptions(uri=str(directory), storage_id='')
+    try:
+        reader.open(options, rosbag2_py.ConverterOptions('', ''))
+    except RuntimeError as error:
+        raise RuntimeError(f'Cannot open rosbag2 directory {directory}: {error}') from error
+    return reader
+
+
+def copy_trajectory(output, parameters):
+    trajectory = output / 'node-output/result' / (parameters['evo.seq_name'] + '.txt')
+    shutil.copy2(trajectory, output / 'trajectory.tum')
+
+
 def main():
     args = parse_arguments()
     try:
@@ -170,7 +196,9 @@ def main():
         raise ValueError('Duration and playback rate must be finite and positive')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    os.environ.update(ROS_DOMAIN_ID=str(args.domain), ROS_LOCALHOST_ONLY='1')
+    os.environ['ROS_DOMAIN_ID'] = str(args.domain)
+    use_local_discovery()
+    before = open_bag(args.bag)
 
     import numpy as np
     import psutil
@@ -178,7 +206,6 @@ def main():
     from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
     from rclpy.serialization import serialize_message
     from rclpy.utilities import get_rmw_implementation_identifier
-    import rosbag2_py
     from rosgraph_msgs.msg import Clock
     from nav_msgs.msg import Odometry, Path as RosPath
     from geometry_msgs.msg import PoseStamped
@@ -188,13 +215,6 @@ def main():
     import yaml
     from output_digest import cloud_digest, image_digest
 
-    def reader():
-        result = rosbag2_py.SequentialReader()
-        result.open(rosbag2_py.StorageOptions(uri=str(args.bag), storage_id='sqlite3'),
-                    rosbag2_py.ConverterOptions('', ''))
-        return result
-
-    before = reader()
     types = {item.name: item.type for item in before.get_all_topics_and_types()}
     expected = Counter()
     expected_hash = defaultdict(hashlib.sha256)
@@ -217,7 +237,7 @@ def main():
     parameters.update(load_config(args.camera))
     parameters.update(gaussian_parameters(args))
     parameters.update({'use_sim_time': True,
-                       'evo.pose_output_en': True, 'evo.seq_name': 'p4_humble',
+                       'evo.pose_output_en': True, 'evo.seq_name': 'ros2_baseline',
                        'output.directory': str(output / 'node-output')})
     image_enabled = parameters.get('common.img_en', 1)
     imu_enabled = parameters.get('imu.imu_en', image_enabled)
@@ -443,7 +463,7 @@ def main():
                 message.clock.sec, message.clock.nanosec = divmod(start, 1000000000)
                 clock.publish(message)
                 rclpy.spin_once(observer, timeout_sec=.01)
-            stream = reader()
+            stream = open_bag(args.bag)
             began = time.monotonic()
             last_published_timestamp = start
             confirmed_running_until = began
@@ -460,7 +480,7 @@ def main():
                 message.clock.sec, message.clock.nanosec = divmod(timestamp, 1000000000)
                 clock.publish(message)
                 confirmed_running_until = time.monotonic()
-                publishers[topic].publish(data)  # Humble native serialized publish; no object conversion.
+                publishers[topic].publish(data)
                 last_published_timestamp = timestamp
                 rclpy.spin_once(observer, timeout_sec=0)
                 peak_rss = max(peak_rss, psutil.Process(process.pid).memory_info().rss)
@@ -504,7 +524,7 @@ def main():
     debug_files = ['mat_pre.txt', 'mat_out.txt'] + (['imu.txt'] if imu_enabled else [])
     for name in debug_files:
         shutil.copy2(node_output / name, output / name)
-    shutil.copy2(node_output / 'result/p4_humble.txt', output / 'trajectory.tum')
+    copy_trajectory(output, parameters)
     if keyframes_enabled:
         shutil.move(str(node_output / 'keyframes'), str(output / 'keyframes'))
     if args.save_products:
@@ -593,7 +613,7 @@ def main():
     print(json.dumps({key: summary[key] for key in ('passed', 'trajectory_rows', 'lio_cycles', 'vio_cycles',
                      'node_input_count_mismatches', 'input_serialized_payloads_exact', 'peak_sampled_rss_mib')}, indent=2))
     if not summary['passed']:
-        raise RuntimeError('Humble playback requires investigation; see summary.json')
+        raise RuntimeError('Jazzy playback requires investigation; see summary.json')
 
 
 if __name__ == '__main__':

@@ -14,7 +14,7 @@ import xmlrpc.client
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO), str(REPO / 'tools/3dgs_probe')]
-from tools.run_ros2_baseline import load_config
+from tools.run_ros2_baseline import load_config, use_local_discovery
 
 
 class EmptyPeer:
@@ -161,7 +161,9 @@ def main():
                        'gaussian.evaluation.online_enabled': True,
                        'gaussian.evaluation.split_file': str(split),
                        'gaussian.finalize_on_shutdown': False})
-    env = dict(os.environ, ROS_LOCALHOST_ONLY='1', GLOG_logtostderr='1',
+    if args.ros_version == 2:
+        use_local_discovery()
+    env = dict(os.environ, GLOG_logtostderr='1',
                ROS_HOME=str(output / 'ros-home'), ROS_LOG_DIR=str(output / 'ros-logs'))
     entered, released = output / 'shutdown-entered', output / 'shutdown-released'
     if args.shutdown_hook:

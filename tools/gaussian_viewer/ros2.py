@@ -1,4 +1,4 @@
-"""Humble transport for the Gaussian viewer."""
+"""Jazzy transport for the Gaussian viewer."""
 
 import rclpy
 from rclpy.context import Context

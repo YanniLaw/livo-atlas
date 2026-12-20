@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from tools import run_baseline, run_regression, timing_analysis
+from tools import run_baseline, run_regression, run_ros2_baseline, timing_analysis
 
 
 SECOND = 1_000_000_000
@@ -831,6 +831,40 @@ class RegressionToolsTest(unittest.TestCase):
                     code = run_regression.main([
                         '--replay', mode, '--output', str(output)])
         return code, output
+
+    def test_ros2_reader_uses_metadata_for_both_passes(self):
+        rosbag = mock.Mock()
+        (self.root / 'metadata.yaml').touch()
+        with mock.patch.dict(sys.modules, {'rosbag2_py': rosbag}):
+            for _ in range(2):
+                run_ros2_baseline.open_bag(self.root)
+        self.assertEqual(rosbag.StorageOptions.call_args_list, [
+            mock.call(uri=str(self.root), storage_id='')] * 2)
+
+    def test_ros2_reader_reports_directory_and_missing_plugin(self):
+        with self.assertRaisesRegex(ValueError, 'metadata.yaml'):
+            run_ros2_baseline.open_bag(self.root)
+        (self.root / 'metadata.yaml').touch()
+        rosbag = mock.Mock()
+        rosbag.SequentialReader.return_value.open.side_effect = RuntimeError('missing mcap')
+        with mock.patch.dict(sys.modules, {'rosbag2_py': rosbag}):
+            with self.assertRaisesRegex(RuntimeError, 'missing mcap') as error:
+                run_ros2_baseline.open_bag(self.root)
+        self.assertIn(str(self.root), str(error.exception))
+
+    def test_ros2_discovery_drops_inherited_legacy_override(self):
+        with mock.patch.dict(os.environ, {'ROS_LOCALHOST_ONLY': '0', 'ROS_DOMAIN_ID': '71'}):
+            run_ros2_baseline.use_local_discovery()
+            self.assertNotIn('ROS_LOCALHOST_ONLY', os.environ)
+            self.assertEqual(os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'], 'LOCALHOST')
+            self.assertEqual(os.environ['ROS_DOMAIN_ID'], '71')
+
+    def test_ros2_trajectory_uses_node_sequence_name(self):
+        result = self.root / 'node-output/result'
+        result.mkdir(parents=True)
+        (result / 'custom.txt').write_text('pose')
+        run_ros2_baseline.copy_trajectory(self.root, {'evo.seq_name': 'custom'})
+        self.assertEqual((self.root / 'trajectory.tum').read_text(), 'pose')
 
     def test_ros2_replay_reads_glog_from_stderr(self):
         code, output = self.run_replay_fixture('jazzy', 'ros2')
