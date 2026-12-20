@@ -4,6 +4,8 @@
 
 **目标**　在本机完成源码迁移，保留独立核心与 Noetic，交付一份可在 Ubuntu 24.04 复现的 Jazzy 候选版本。
 
+**进度**　第一阶段本地验证通过。第二阶段仍待 Jazzy 实机验收。详见[本地验收记录](#本地验收记录)。
+
 **架构**　共用 `src/app/livo_main.cc` 和 `LivoSystem`。版本选择留在 CMake 和工具入口，ROS 2 API 调整集中在接入层。
 
 **技术栈**　C++17、CMake 3.16+、catkin、ament_cmake、colcon、CTest、Python unittest。
@@ -31,7 +33,7 @@
 
 **涉及文件**　`CMakeLists.txt`、`package.xml`、`cmake/ros2.cmake`、`tools/run_regression.py`、`tests/test_regression_tools.py`。
 
-- [ ] 从包根目录执行以下准备命令。记录基线和可用空间，确认 `RUN` 是新目录。下文命令沿用这些变量。
+- [x] 从包根目录执行以下准备命令。记录基线和可用空间，确认 `RUN` 是新目录。下文命令沿用这些变量。
 
 ```bash
 PKG="$(git rev-parse --show-toplevel)"
@@ -44,8 +46,8 @@ git rev-parse HEAD
 df -h "$RUN"
 ```
 
-- [ ] 在 `RegressionToolsTest` 给 `build_and_test` 与 `run_replay` 补同一组环境用例。模拟子进程，断言 `1/noetic`、`2/jazzy` 能进入执行，`2/humble`、`1/jazzy`、缺失变量时无构建或播放进程且状态为 `unavailable`。更新 `run_replay_fixture` 同时设置两个变量，保留 stderr 计时断言。
-- [ ] 运行 `python3 -m unittest discover -s tests -p test_regression_tools.py -v`，确认旧映射拒绝 Jazzy。记录以下反例在修改前进入依赖查找，修改后应在查找 ament 前退出并指明 Jazzy。仅看退出码不足以证明校验生效。
+- [x] 在 `RegressionToolsTest` 给 `build_and_test` 与 `run_replay` 补同一组环境用例。使用微型工程和回放夹具，断言 `1/noetic`、`2/jazzy` 能进入执行，`2/humble`、`1/jazzy`、缺失变量时无构建或播放进程且状态为 `unavailable`。更新 `run_replay_fixture` 同时设置两个变量，保留 stderr 计时断言。
+- [x] 运行 `python3 -m unittest discover -s tests -p test_regression_tools.py -v`，确认旧映射拒绝 Jazzy。修改前 Humble 会进入依赖查找，修改后以下反例均应在查找 ament 前退出并指明 Jazzy。仅看退出码不足以证明校验生效。
 
 ```bash
 env ROS_VERSION=2 ROS_DISTRO=humble cmake -S . -B "$RUN/reject-humble" -DLIVO_ATLAS_ROS_VERSION=2
@@ -53,57 +55,57 @@ env -u ROS_DISTRO ROS_VERSION=2 cmake -S . -B "$RUN/reject-empty" -DLIVO_ATLAS_R
 env ROS_VERSION=1 ROS_DISTRO=jazzy cmake -S . -B "$RUN/reject-mixed" -DLIVO_ATLAS_ROS_VERSION=2
 ```
 
-- [ ] 在 `CMakeLists.txt` 更新帮助和模式 2 校验。在 `run_regression.py` 共用 `{'1': 'noetic', '2': 'jazzy'}`，构建从缓存取模式，回放从 `ros1/ros2` 取模式。保留退出码 `2` 和 `summary.json`。
-- [ ] 以 `$ROS_VERSION == 2` 声明依赖。转换库关联 `builtin_interfaces`，节点库关联 `tf2`、`rcl_interfaces` 及直接使用的消息包。按工具实际用途补充 `rclpy`、`rosbag2_py` 等运行或测试依赖，避免进入普通 SDK 的导出清单。
-- [ ] 复跑上述测试与反例，核对进程是否被调用及具体错误原因。提交 `Select Jazzy for ROS 2 builds and regression runs`。
+- [x] 在 `CMakeLists.txt` 更新帮助和模式 2 校验。在 `run_regression.py` 共用 `{'1': 'noetic', '2': 'jazzy'}`，构建从缓存取模式，回放从 `ros1/ros2` 取模式。保留退出码 `2` 和 `summary.json`。
+- [x] 以 `$ROS_VERSION == 2` 声明依赖。转换库关联 `builtin_interfaces`，节点库关联 `tf2`、`rcl_interfaces` 及直接使用的消息包。按工具实际用途补充 `rclpy`、`rosbag2_py` 等运行或测试依赖，避免进入普通 SDK 的导出清单。
+- [x] 复跑上述测试与反例，核对进程是否被调用及具体错误原因。提交 `Select Jazzy for ROS 2 builds and regression runs`。
 
 ### P1-02　迁移接入层并保留现有数据通路
 
 **涉及文件**　`src/ros2/{livo_node,livo_publisher,measurement_conversions,livo_config}.cc`、`include/livo_atlas/ros2/{livo_publisher,measurement_conversions}.h`、`tests/ros2/session_test.cc`、`tests/installed_{geometry,trajectory}_consumer/CMakeLists.txt`。
 
-- [ ] 先运行下方检索，核对旧引用。只改 ROS 2 目标，保留 ROS 1 的 `cv_bridge.h`。
+- [x] 先运行下方检索，核对旧引用。只改 ROS 2 目标，保留 ROS 1 的 `cv_bridge.h`。
 
 ```bash
 rg -n 'rclcpp/qos_event\.hpp|cv_bridge/cv_bridge\.h>|tf2/LinearMath/Quaternion\.h>|tf2_ros/transform_broadcaster\.h>' \
   src/ros2 include/livo_atlas/ros2 tests/ros2
 ```
 
-- [ ] 按设计第 2 节替换事件、图像和 TF2 头。为 `builtin_interfaces::msg::Time`、`rcl_interfaces::msg::ParameterDescriptor` 直接包含所需声明。更新两个安装消费者的帮助和报错文案。
-- [ ] 对照 `tests/ros2/{measurement_conversions_test,session_test,node_test,global_output_clock_test,submap_publisher_test}.cc`，保留时间戳、图像所有权、暂停时钟、TF 与子地图查询断言。只补缺失的行为用例，避免给已有覆盖重复加测试。
-- [ ] 复查检索结果为空，检查 `git diff -- src/ros1 include/livo_atlas/ros1 msg srv config` 没有迁移引入的变化。记录 Jazzy 编译待验，提交 `Update ROS 2 adapters for Jazzy APIs`。
+- [x] 按设计第 2 节替换事件、图像和 TF2 头。为 `builtin_interfaces::msg::Time`、`rcl_interfaces::msg::ParameterDescriptor` 直接包含所需声明。更新两个安装消费者的帮助和报错文案。
+- [x] 对照 `tests/ros2/{measurement_conversions_test,session_test,node_test,global_output_clock_test,submap_publisher_test}.cc`，保留时间戳、图像所有权、暂停时钟、TF 与子地图查询断言。只补缺失的行为用例，避免给已有覆盖重复加测试。
+- [x] 复查检索结果为空，检查 `git diff -- src/ros1 include/livo_atlas/ros1 msg srv config` 没有迁移引入的变化。记录 Jazzy 编译待验，提交 `Update ROS 2 adapters for Jazzy APIs`。
 
 ### P1-03　复现第三方依赖
 
 **涉及文件**　新增 `scripts/patches/sophus-a621ff2e.patch` 和 `docs/development.md` 的依赖小节。核对 `cmake/{core,optimization,glog_target,sophus_target}.cmake`、`cmake/livo_atlasConfig.cmake.in`、`cmake/ros2_dependencies.cmake.in` 的查找与导出规则。
 
-- [ ] 在独立副本检出设计固定的 Sophus 提交。记录 `sophus/so2.cpp` 的原始默认构造，核对补丁只改该构造。用户原有 Sophus 目录保持不变。
-- [ ] 在独立副本内执行 `git apply --check "$PKG/scripts/patches/sophus-a621ff2e.patch"`，再应用补丁。用 `-DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON` 配置，构建目标 `Sophus`。把副本构建目录的绝对路径赋给 `Sophus_DIR`，确认其中有 `SophusConfig.cmake` 和 `libSophus.so`。后续回到 `"$PKG"` 执行。
-- [ ] 核对两端与 SDK 均按设计解析 GTSAM 4.2、glog 和旧 Sophus。检查 `tools/run_regression.py` 的 `install_consumer` 传递实际查找目录。只有出现解析差异才调整构建文件，P1-06 用安装消费者复验。
-- [ ] 在开发说明写清源码与构建目录的保留要求、用户前缀、Livox 独立工作区和两套 Python 环境。提交 `Document reproducible third-party dependencies`。
+- [x] 在独立副本检出设计固定的 Sophus 提交。记录 `sophus/so2.cpp` 的原始默认构造，核对补丁只改该构造。用户原有 Sophus 目录保持不变。
+- [x] 在独立副本内执行 `git apply --check "$PKG/scripts/patches/sophus-a621ff2e.patch"`，再应用补丁。用 `-DCMAKE_EXPORT_NO_PACKAGE_REGISTRY=ON` 配置，构建目标 `Sophus`。把副本构建目录的绝对路径赋给 `Sophus_DIR`，确认其中有 `SophusConfig.cmake` 和 `libSophus.so`。后续回到 `"$PKG"` 执行。
+- [x] 核对两端与 SDK 均按设计解析 GTSAM 4.2、glog 和旧 Sophus。检查 `tools/run_regression.py` 的 `install_consumer` 传递实际查找目录。只有出现解析差异才调整构建文件，P1-06 用安装消费者复验。
+- [x] 在开发说明写清源码与构建目录的保留要求、用户前缀、Livox 独立工作区和两套 Python 环境。提交 `Document reproducible third-party dependencies`。
 
 ### P1-04　提供环境检查与安装脚本
 
 **新增文件**　`scripts/check_dependencies.sh`、`scripts/install_dependencies.sh`、`tests/test_dependency_scripts.py`。在 `cmake/tests.cmake` 沿用现有 Python 测试注册方式。
 
-- [ ] 先用 `tempfile` 和临时 `PATH` 提供包查询、安装及提权命令的替身。验证检查无写入、预览不安装、无权限返回缺项、重复执行无操作、错误系统组合退出 `2`。测试不得调用真实安装命令。
-- [ ] 运行 `python3 -m unittest discover -s tests -p test_dependency_scripts.py -v`，确认缺少脚本时用例失败。
-- [ ] 检查脚本按设计第 3 节输出版本、来源及缺项。验证旧 Sophus 头与配置，覆盖只有现代头的误匹配。检测 Livox 时使用已加载的 ROS 2 前缀。安装脚本复用同一套规则，仅处理有候选的缺失系统包。脚本直接执行和被复用时不得重复触发入口。
-- [ ] 分别执行 `bash -n scripts/check_dependencies.sh` 和 `bash -n scripts/install_dependencies.sh`。复跑单测，在 Noetic 终端运行检查和 `bash scripts/install_dependencies.sh --dry-run`，核对输出。提交 `Add dependency checks and an installation preview`。
+- [x] 先用 `tempfile` 和临时 `PATH` 提供包查询、安装及提权命令的替身。验证检查无写入、预览不安装、无权限返回缺项、重复执行无操作、错误系统组合退出 `2`。测试不得调用真实安装命令。
+- [x] 运行 `python3 -m unittest discover -s tests -p test_dependency_scripts.py -v`，确认缺少脚本时用例失败。
+- [x] 检查脚本按设计第 3 节输出版本、来源及缺项。验证旧 Sophus 头与配置，覆盖只有现代头的误匹配。检测 Livox 时使用已加载的 ROS 2 前缀。安装脚本复用同一套规则，仅处理有候选的缺失系统包。脚本直接执行和被复用时不得重复触发入口。
+- [x] 分别执行 `bash -n scripts/check_dependencies.sh` 和 `bash -n scripts/install_dependencies.sh`。复跑单测，在 Noetic 终端运行检查和 `bash scripts/install_dependencies.sh --dry-run`，核对输出。提交 `Add dependency checks and an installation preview`。
 
 ### P1-05　迁移数据转换、回放和启动说明
 
 **涉及文件**　`tools/{convert_ros1_bag,run_ros2_baseline,gaussian_replay_options}.py`、`tests/{test_ros2_tools,test_regression_tools}.py`、`tests/ros_common/shutdown_process.py`、`launch/mapping_avia.launch.py`、`tools/gaussian_viewer/{__main__,ros2}.py`。
 
-- [ ] 在 `test_ros2_tools.py` 增加微型三话题转换用例。验证目标类型库、Livox 类型名、记录时间、整型时间戳和逐话题摘要。使用含 `rosbags==0.10.9` 的 Python 3.10+，运行 `"$CONVERTER_PY" -m unittest discover -s tests -p test_ros2_tools.py -v`，其中 `CONVERTER_PY` 指向转换环境解释器。核对实际执行数，跳过不计通过。
-- [ ] 在 `test_regression_tools.py` 用模拟阅读器覆盖预读和播放均传空存储 ID、缺少 `metadata.yaml`、插件打不开和继承旧发现变量。断言失败时没有启动节点。验证轨迹归档读取与写入使用相同的序列名。
-- [ ] 将目标切换到 `Stores.ROS2_JAZZY`，保持 ROS 1 源类型库和 `Writer(..., version=8)`。由同一阅读入口打开两次 rosbag2。使用 `ros2_baseline` 写出并复制轨迹，保留 `trajectory.tum`。仅在回放和 ROS 2 关停测试中设置本机发现范围。
-- [ ] 更新 Launch 和查看器环境文案。重新运行两套 Python 测试，检查 `--help`、日志读取和失败退出。真实 SQLite3 / MCAP 插件验证留至第二阶段。提交 `Migrate bag conversion and DDS replay to Jazzy`。
+- [x] 在 `test_ros2_tools.py` 增加微型三话题转换用例。验证目标类型库、Livox 类型名、记录时间、整型时间戳和逐话题摘要。使用含 `rosbags==0.10.9` 的 Python 3.10+，运行 `"$CONVERTER_PY" -m unittest discover -s tests -p test_ros2_tools.py -v`，其中 `CONVERTER_PY` 指向转换环境解释器。核对实际执行数，跳过不计通过。
+- [x] 在 `test_regression_tools.py` 用模拟阅读器覆盖预读和播放均传空存储 ID、缺少 `metadata.yaml`、插件打不开和继承旧发现变量。断言失败时没有启动节点。验证轨迹归档读取与写入使用相同的序列名。
+- [x] 将目标切换到 `Stores.ROS2_JAZZY`，保持 ROS 1 源类型库和 `Writer(..., version=8)`。由同一阅读入口打开两次 rosbag2。使用 `ros2_baseline` 写出并复制轨迹，保留 `trajectory.tum`。仅在回放和 ROS 2 关停测试中设置本机发现范围。
+- [x] 更新 Launch 和查看器环境文案。重新运行两套 Python 测试，检查 `--help`、日志读取和失败退出。真实 SQLite3 / MCAP 插件验证留至第二阶段。提交 `Migrate bag conversion and DDS replay to Jazzy`。
 
 ### P1-06　验证独立核心与 Noetic
 
 **输入与证据**　只用已提交版本创建快照。从开发包调用 [run_regression.py](../tools/run_regression.py)，输出放到 `RUN`。使用单任务编译，逐项检查磁盘余量。可复用同配置的独立构建目录，禁止覆盖已有验证结果。
 
-- [ ] 确认 `Sophus_DIR` 已指向 P1-03 的构建目录。先验证模式 0。若使用 Noetic 前缀提供的 GTSAM，可加载该环境，检查 SDK 本身没有引入 catkin 或 ROS 消息依赖。
+- [x] 确认 `Sophus_DIR` 已指向 P1-03 的构建目录。先验证模式 0。若使用 Noetic 前缀提供的 GTSAM，可加载该环境，检查 SDK 本身没有引入 catkin 或 ROS 消息依赖。
 
 ```bash
 source /opt/ros/noetic/setup.bash
@@ -113,7 +115,7 @@ cmake -S "$PKG" -B "$RUN/core" -DLIVO_ATLAS_ROS_VERSION=0 \
 python3 tools/run_regression.py --sdk-build "$RUN/core" --jobs 1 --output "$RUN/sdk"
 ```
 
-- [ ] 确认 `livo_atlas_header_checks` 编译、CTest 非空且通过、安装后的 `tests/installed_consumer` 成功。为 Noetic 构建独立源码快照，避免 [run_baseline.py](../tools/run_baseline.py) 拒绝开发目录或误用另一份二进制。
+- [x] 确认 `livo_atlas_header_checks` 编译、CTest 非空且通过、安装后的 `tests/installed_consumer` 成功。为 Noetic 构建独立源码快照，避免 [run_baseline.py](../tools/run_baseline.py) 拒绝开发目录或误用另一份二进制。
 
 ```bash
 SNAP="$RUN/noetic-ws"
@@ -126,7 +128,7 @@ git archive HEAD | tar -x -C "$SNAP/src/livo-atlas"
 python3 tools/run_regression.py --ros-build "$SNAP/build" --jobs 1 --output "$RUN/noetic"
 ```
 
-- [ ] 检查 `summary.json` 中实际执行的 CTest、GTest XML 和 `shutdown_process_*`。单列未注册的 ROS 传输测试。用下面的命令先做短回放，确认回环归档可检查，再逐个执行完整 bag，使用各自的输出目录。
+- [x] 检查 `summary.json` 中实际执行的 CTest、GTest XML 和 `shutdown_process_*`。单列未注册的 ROS 传输测试。用下面的命令先做短回放，确认回环归档可检查，再逐个执行完整 bag，使用各自的输出目录。
 
 ```bash
 python3 tools/run_regression.py --replay ros1 --output "$RUN/retail-smoke" \
@@ -135,13 +137,36 @@ python3 tools/run_regression.py --replay ros1 --output "$RUN/retail-smoke" \
   --duration 30 --rate 0.5 --loop-closure --global-output --stage-timing
 ```
 
-- [ ] 用 `rosbag info` 分别读取 `Retail_Street.bag` 和 `CBD_Building_01.bag` 的实际时长，完整回放的 `--duration` 向上取整再加一秒。按数据集核对配置和话题。要求 `summary.json` 的回放阶段通过，`replay/summary.json` 记录正常关停和有效轨迹，`replay-inspection/report.yml` 的 `status` 为 `consistent`。磁盘不足时保留可用证据，明确记录未跑的部分。
+- [x] 用 `rosbag info` 分别读取 `Retail_Street.bag` 和 `CBD_Building_01.bag` 的实际时长，完整回放的 `--duration` 向上取整再加一秒。按数据集核对配置和话题。要求 `summary.json` 的回放阶段通过，`replay/summary.json` 记录正常关停和有效轨迹，`replay-inspection/report.yml` 的 `status` 为 `consistent`。磁盘不足时保留可用证据，明确记录未跑的部分。
 
 ### P1-07　整理交付材料
 
-- [ ] 更新 `README.md`、`docs/{core-build,ros-builds,regression-tools,development,validation}.md` 的现行操作。列明 Jazzy 源码迁移与实机验证状态。记录 VSCode Remote SSH 工作目录和 `compile_commands.json` 的生成方式，不包含实际连接信息。
-- [ ] 运行 `git grep -inE 'humble|p4_humble' -- CMakeLists.txt cmake package.xml src include launch scripts tools tests README.md`。另查 `docs/` 现行操作中的 `/opt/ros/humble` 和 `ros-humble-`。逐条区分拒绝旧版本的用例、历史日志样本和仍在生效的旧配置，保留真实历史报告。
-- [ ] 执行 `git diff --check` 和 `git diff --cached --check`，核对改动路径。提交 `Document Noetic and Jazzy development workflows`。交付记录包含测试提交、工具链、每项结果、待验项和本地报告路径。
+- [x] 更新 `README.md`、`docs/{core-build,ros-builds,regression-tools,development,validation}.md` 的现行操作。列明 Jazzy 源码迁移与实机验证状态。记录 VSCode Remote SSH 工作目录和 `compile_commands.json` 的生成方式，不包含实际连接信息。
+- [x] 运行 `git grep -inE 'humble|p4_humble' -- CMakeLists.txt cmake package.xml src include launch scripts tools tests README.md`。另查 `docs/` 现行操作中的 `/opt/ros/humble` 和 `ros-humble-`。逐条区分拒绝旧版本的用例、历史日志样本和仍在生效的旧配置，保留真实历史报告。
+- [x] 执行 `git diff --check` 和 `git diff --cached --check`，核对改动路径。提交 `Document Noetic and Jazzy development workflows`。交付记录包含测试提交、工具链、每项结果、待验项和本地报告路径。
+
+## 本地验收记录
+
+2026-12-20 在 Ubuntu 20.04 / Noetic 上执行。两份全程回放使用 `9136582` 的隔离快照，节点二进制相同。审阅后更新了 ROS 2 测试发现范围、回放输入筛选和依赖检查，使用 `7c576c8` 重跑工具、SDK 与 Noetic 测试。两次提交间没有修改算法、Noetic 节点、标定或运行参数。
+
+| 检查项 | 结果 |
+| --- | --- |
+| 构建 | GNU 9.4、CMake 3.16.3、Eigen 3.3.7、OpenCV 4.2、PCL 1.10、GTSAM 4.2.0、glog 0.4.0。两种模式均完成公共头独立编译。 |
+| 模式 0 | CTest 87/87 通过。安装消费者成功运行，显式传入旧 Sophus，构建和消费均关闭 CMake 用户包注册表。 |
+| 模式 1 | CTest 95/95 通过。独立运行的回调、时钟和轨迹退出三组 rostest 分别通过 47、4、1 项。安装后的轨迹与几何地图消费者均通过。 |
+| 工具 | Python 3.10 下 `unittest discover -s tests -p 'test_*.py'` 通过 218 项。Noetic 依赖检查与安装预览通过，未执行系统安装。 |
+| 转换 | 另从每份原始 bag 各抽取 3 条 IMU、3 条图像和 3 条 Livox 消息，按包内消息定义构造测试夹具。Jazzy 类型库转换写回后，记录时间、计数和载荷一致。 |
+
+两份完整 Noetic 回放速率均为 0.5 倍，显式启用回环、位姿图优化和全局发布。先做的 Retail Street 30 秒短回放收齐 6,681 条输入，归档一致。
+
+| 数据集 | 实收 / 原始消息 | LIO / VIO | 轨迹行 | 关键帧 / 子地图 | 完成查询 / 接受回环 | 已提交位姿版本 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Retail Street | 30,157 / 30,157 | 1,352 / 1,352 | 1,352 | 172 / 13 | 13 / 2 | 2 |
+| CBD Building 01 | 26,362 / 26,362 | 1,184 / 1,184 | 1,184 | 97 / 10 | 10 / 1 | 1 |
+
+两次的节点计数与原始 bag 一致，轨迹元素有限且时间递增，全局位姿与 TF 均有输出。节点收到 SIGINT 后以 0 退出，归档检查均为 `consistent`，没有未提交的预备版本。上述计数用于描述本轮运行，跨平台复验应结合各次实际输入判断。
+
+本机证据位于工作区 `validation/jazzy-migration.g08t09/`。构建结果见 `sdk-final/summary.json` 和 `noetic-final/summary.json`，工具测试见 `py-final.log`。回放结果见 `retail-smoke/`、`retail-full/` 和 `cbd-full/` 的 `replay/summary.json` 与 `replay-inspection/report.yml`。回放采用默认精简模式，摘要和轨迹可复查，恢复点云需重新回放。
 
 ## 第二阶段 · 服务器验收清单
 
