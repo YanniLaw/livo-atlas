@@ -212,7 +212,9 @@ Livox 类型名变为 `livox_ros_driver2/msg/CustomMsg`，ROS1 Header.seq 移除
 记录目标类型库 `ROS2_JAZZY`、输入/输出摘要、固定工具版本和官方消息定义摘要。目标目录必须不存在。
 
 转换工具继续生成 SQLite3。自动回放接受包含 `metadata.yaml` 的 SQLite3 和 MCAP 目录，
-预读和播放都通过 rosbag2 选择对应插件。已转换数据核对话题类型、输入计数、载荷和时间戳后可复用。
+预读和播放都通过 rosbag2 选择对应插件。两遍只处理配置启用的 IMU、图像和 Livox 自定义点云话题，
+跳过录包里已有的 `/clock`、`/tf` 和建图输出。启用的话题缺失或类型不匹配时，回放器会在启动节点前报错。
+已转换数据核对话题类型、输入计数、载荷和时间戳后可复用。
 缺少存储插件时先检查 `ros-jazzy-rosbag2-storage-sqlite3` 或 `ros-jazzy-rosbag2-storage-mcap`。
 
 正常 ROS2 播放可在节点启动后运行 `ros2 bag play Retail_Street.ros2 --clock --rate 0.5`。

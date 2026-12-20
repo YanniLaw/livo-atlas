@@ -17,7 +17,7 @@ import yaml
 
 PACKAGE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PACKAGE / "tools"))
-from run_ros2_baseline import load_config  # noqa: E402
+from run_ros2_baseline import load_config, use_local_discovery  # noqa: E402
 
 
 def wait_until(predicate, processes, seconds=30):
@@ -147,6 +147,7 @@ def main():
                                env=environment, check=True)
             command = [str(args.node), "__name:=laserMapping"]
         else:
+            use_local_discovery(environment)
             environment["ROS_DOMAIN_ID"] = "93"
             parameters = load_config(PACKAGE / "config/avia.yaml")
             parameters.update(load_config(PACKAGE / "config/camera_pinhole.yaml"))

@@ -277,7 +277,8 @@ def install_consumer(build, output, jobs, timeout):
     values = cache_values(build)
     for key in ('Eigen3_DIR', 'PCL_DIR', 'OpenCV_DIR', 'Sophus_DIR',
                 'glog_DIR', 'GTSAM_DIR', 'CMAKE_C_COMPILER',
-                'CMAKE_CXX_COMPILER', 'CMAKE_TOOLCHAIN_FILE'):
+                'CMAKE_CXX_COMPILER', 'CMAKE_TOOLCHAIN_FILE',
+                'CMAKE_FIND_USE_PACKAGE_REGISTRY'):
         if values.get(key) and not values[key].endswith('-NOTFOUND'):
             arguments.append('-D' + key + '=' + values[key])
     command(arguments, output / 'consumer-configure.log', timeout=timeout)

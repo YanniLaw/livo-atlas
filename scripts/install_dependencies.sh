@@ -16,7 +16,7 @@ fi
 packages=()
 for package in "${missing_packages[@]}"; do
   candidate=$(LC_ALL=C apt-cache policy "$package" | awk '/Candidate:/ {print $2}')
-  if [[ -z $candidate || $candidate == '(none)' ]]; then
+  if [[ -z $candidate || $candidate == '(none)' ]] || ! package_version_ok "$package" "$candidate"; then
     echo "[UNAVAILABLE] $package. Check apt sources or use CMAKE_PREFIX_PATH / GTSAM_DIR."
     manual_setup=1
   else

@@ -852,9 +852,42 @@ class RegressionToolsTest(unittest.TestCase):
                 run_ros2_baseline.open_bag(self.root)
         self.assertIn(str(self.root), str(error.exception))
 
+    def test_unreadable_bag_stops_before_starting_mapping(self):
+        bag = self.root / 'recording'
+        bag.mkdir()
+        argv = ['run_ros2_baseline.py', '--bag', str(bag), '--executable', 'node',
+                '--output', str(self.root / 'results')]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.dict(os.environ), \
+                mock.patch.object(subprocess, 'Popen') as spawn:
+            with self.assertRaisesRegex(ValueError, 'metadata.yaml'):
+                run_ros2_baseline.main()
+            spawn.assert_not_called()
+
+    def test_bag_replay_excludes_recorded_clock_tf_and_mapper_outputs(self):
+        stream = mock.Mock()
+        stream.has_next.side_effect = [True] * 5 + [False]
+        stream.read_next.side_effect = [
+            ('/clock', b'clock', 1), ('/tf', b'tf', 2), ('/left', b'image', 3),
+            ('/rgb_img', b'output', 4), ('/imu', b'imu', 5)]
+        selected = run_ros2_baseline.sensor_messages(stream, {'/left', '/imu'})
+        self.assertEqual(list(selected), [('/left', b'image', 3), ('/imu', b'imu', 5)])
+
+    def test_wrong_sensor_type_is_reported_before_ros_startup(self):
+        argv = ['run_ros2_baseline.py', '--bag', str(self.root), '--executable', 'node',
+                '--output', str(self.root / 'results')]
+        reader = mock.Mock()
+        reader.get_all_topics_and_types.return_value = [
+            SimpleNamespace(name='/livox/lidar', type='std_msgs/msg/String')]
+        with mock.patch.object(sys, 'argv', argv), mock.patch.dict(os.environ), \
+                mock.patch.object(run_ros2_baseline, 'open_bag', return_value=reader), \
+                mock.patch.object(subprocess, 'Popen') as spawn:
+            with self.assertRaisesRegex(ValueError, '/livox/lidar.*std_msgs/msg/String'):
+                run_ros2_baseline.main()
+            spawn.assert_not_called()
+
     def test_ros2_discovery_drops_inherited_legacy_override(self):
         with mock.patch.dict(os.environ, {'ROS_LOCALHOST_ONLY': '0', 'ROS_DOMAIN_ID': '71'}):
-            run_ros2_baseline.use_local_discovery()
+            run_ros2_baseline.use_local_discovery(os.environ)
             self.assertNotIn('ROS_LOCALHOST_ONLY', os.environ)
             self.assertEqual(os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'], 'LOCALHOST')
             self.assertEqual(os.environ['ROS_DOMAIN_ID'], '71')

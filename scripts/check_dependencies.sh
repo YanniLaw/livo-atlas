@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 # Report the dependencies of the currently sourced ROS development environment.
 
+package_version_ok() {
+  [[ $1 != ros-*-gtsam ]] || dpkg --compare-versions "$2" ge 4.2
+}
+
 check_package() {
   local package=$1 info
   info=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$package" 2>/dev/null)
   if [[ $info == installed\ * ]]; then
-    printf '[OK] %s %s\n' "$package" "${info#installed }"
+    local version=${info#installed }
+    if package_version_ok "$package" "$version"; then
+      printf '[OK] %s %s\n' "$package" "$version"
+    else
+      echo "[INCOMPATIBLE] $package $version. Set GTSAM_DIR to GTSAM 4.2 or later."
+      manual_setup=1
+    fi
   else
     printf '[MISSING] %s\n' "$package"
     missing_packages+=("$package")

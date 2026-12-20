@@ -162,7 +162,7 @@ def main():
                        'gaussian.evaluation.split_file': str(split),
                        'gaussian.finalize_on_shutdown': False})
     if args.ros_version == 2:
-        use_local_discovery()
+        use_local_discovery(os.environ)
     env = dict(os.environ, GLOG_logtostderr='1',
                ROS_HOME=str(output / 'ros-home'), ROS_LOG_DIR=str(output / 'ros-logs'))
     entered, released = output / 'shutdown-entered', output / 'shutdown-released'

@@ -160,10 +160,10 @@ def parse_arguments(arguments=None):
     return args
 
 
-def use_local_discovery():
+def use_local_discovery(environment):
     # The legacy variable overrides discovery range even when set to zero.
-    os.environ.pop('ROS_LOCALHOST_ONLY', None)
-    os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
+    environment.pop('ROS_LOCALHOST_ONLY', None)
+    environment['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
 
 
 def open_bag(directory):
@@ -179,6 +179,14 @@ def open_bag(directory):
     except RuntimeError as error:
         raise RuntimeError(f'Cannot open rosbag2 directory {directory}: {error}') from error
     return reader
+
+
+def sensor_messages(reader, topics):
+    # Recorded clocks, transforms and mapper output must not enter either pass.
+    while reader.has_next():
+        topic, data, timestamp = reader.read_next()
+        if topic in topics:
+            yield topic, data, timestamp
 
 
 def copy_trajectory(output, parameters):
@@ -197,39 +205,9 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     os.environ['ROS_DOMAIN_ID'] = str(args.domain)
-    use_local_discovery()
+    use_local_discovery(os.environ)
     before = open_bag(args.bag)
 
-    import numpy as np
-    import psutil
-    import rclpy
-    from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
-    from rclpy.serialization import serialize_message
-    from rclpy.utilities import get_rmw_implementation_identifier
-    from rosgraph_msgs.msg import Clock
-    from nav_msgs.msg import Odometry, Path as RosPath
-    from geometry_msgs.msg import PoseStamped
-    from tf2_msgs.msg import TFMessage
-    from sensor_msgs.msg import Image, PointCloud2
-    from rosidl_runtime_py.utilities import get_message
-    import yaml
-    from output_digest import cloud_digest, image_digest
-
-    types = {item.name: item.type for item in before.get_all_topics_and_types()}
-    expected = Counter()
-    expected_hash = defaultdict(hashlib.sha256)
-    start = None
-    while before.has_next():
-        topic, data, timestamp = before.read_next()
-        if start is None:
-            start = timestamp
-        if timestamp >= start + round(args.duration * 1e9):
-            break
-        expected[topic] += 1
-        expected_hash[topic].update(data)
-    del before
-    if start is None or not expected:
-        raise ValueError('Bag has no selected input')
     default_configs = Path(__file__).resolve().parents[1] / 'config'
     parameters = load_config(default_configs / 'backend.yaml')
     parameters.update(load_config(default_configs / 'gaussian.yaml'))
@@ -249,6 +227,42 @@ def main():
     if image_enabled:
         topics['image'] = parameters.get('common.img_topic', '/left_camera/image')
     mapper_topics = set(topics.values())
+    types = {item.name: item.type for item in before.get_all_topics_and_types()}
+    sensor_types = {'lidar': 'livox_ros_driver2/msg/CustomMsg',
+                    'imu': 'sensor_msgs/msg/Imu', 'image': 'sensor_msgs/msg/Image'}
+    for sensor, topic in topics.items():
+        if types.get(topic) != sensor_types[sensor]:
+            raise ValueError(f"Expected {sensor_types[sensor]} on {topic}, "
+                             f"got {types.get(topic, 'missing topic')}")
+    expected = Counter()
+    expected_hash = defaultdict(hashlib.sha256)
+    start = None
+    for topic, data, timestamp in sensor_messages(before, mapper_topics):
+        if start is None:
+            start = timestamp
+        if timestamp >= start + round(args.duration * 1e9):
+            break
+        expected[topic] += 1
+        expected_hash[topic].update(data)
+    del before
+    if start is None or not expected:
+        raise ValueError('Bag has no selected input')
+
+    import numpy as np
+    import psutil
+    import rclpy
+    from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
+    from rclpy.serialization import serialize_message
+    from rclpy.utilities import get_rmw_implementation_identifier
+    from rosgraph_msgs.msg import Clock
+    from nav_msgs.msg import Odometry, Path as RosPath
+    from geometry_msgs.msg import PoseStamped
+    from tf2_msgs.msg import TFMessage
+    from sensor_msgs.msg import Image, PointCloud2
+    from rosidl_runtime_py.utilities import get_message
+    import yaml
+    from output_digest import cloud_digest, image_digest
+
     if args.image_queue_size is not None:
         parameters['publish.image_queue_size'] = args.image_queue_size
     if args.stage_timing:
@@ -442,16 +456,14 @@ def main():
                 if process.poll() is not None:
                     raise RuntimeError('Node failed during startup: ' +
                                        '\n'.join(read_node_logs(output)))
-                if all(pub.get_subscription_count() >= 1 + (topic in mapper_topics)
-                       for topic, pub in publishers.items()):
+                if all(pub.get_subscription_count() >= 2 for pub in publishers.values()):
                     # The mapper and the raw-payload observer request QoS independently.
-                    input_topics = mapper_topics.intersection(publishers)
                     mapper_reliability = {
                         topic: endpoint.qos_profile.reliability.short_key
-                        for topic in input_topics
+                        for topic in publishers
                         for endpoint in observer.get_subscriptions_info_by_topic(topic)
                         if endpoint.node_name == 'laserMapping'}
-                    if mapper_reliability.keys() == input_topics:
+                    if mapper_reliability.keys() == publishers.keys():
                         break
             else:
                 raise TimeoutError('DDS inputs did not discover the required subscribers')
@@ -467,8 +479,7 @@ def main():
             began = time.monotonic()
             last_published_timestamp = start
             confirmed_running_until = began
-            while stream.has_next():
-                topic, data, timestamp = stream.read_next()
+            for topic, data, timestamp in sensor_messages(stream, mapper_topics):
                 if timestamp >= start + round(args.duration * 1e9):
                     break
                 due = began + (timestamp - start) * 1e-9 / args.rate

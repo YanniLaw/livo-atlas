@@ -23,7 +23,11 @@ class DependencyScriptsTest(unittest.TestCase):
         self.stub('dpkg-query', """
             package=${!#}
             if [[ "$package" == "$MISSING" ]]; then exit 1; fi
-            echo 'installed 4.2.0'
+            if [[ $package == ros-*-gtsam ]]; then
+              echo "installed ${GTSAM_VERSION-4.2.0}"
+            else
+              echo 'installed 1.0'
+            fi
         """)
         self.stub('apt-cache', 'echo "  Candidate: ${CANDIDATE-4.2.0}"')
         self.stub('sudo', 'exec "$@"')
@@ -104,6 +108,12 @@ class DependencyScriptsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn('Sophus_DIR', result.stdout)
         self.assertIn('livox_ros_driver2', result.stdout)
+        self.assertFalse(self.calls.exists())
+
+    def test_old_gtsam_package_is_not_accepted_or_installed(self):
+        self.assertEqual(self.invoke(GTSAM_VERSION='4.1.1-1').returncode, 1)
+        result = self.invoke('install', MISSING='ros-jazzy-gtsam', CANDIDATE='4.1.1-1')
+        self.assertEqual(result.returncode, 1)
         self.assertFalse(self.calls.exists())
 
     def test_explicit_gtsam_configuration_takes_precedence(self):
