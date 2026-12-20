@@ -70,7 +70,7 @@ The [**FAST-Calib**](https://github.com/hku-mars/FAST-Calib) toolkit is recommen
 ### 2.1 Ubuntu and ROS
 
 开发平台为 Ubuntu 20.04 / ROS1 Noetic 与 Ubuntu 24.04 / ROS2 Jazzy。ROS2 仅接受 Jazzy。
-Jazzy 已在 Ubuntu 24.04 官方 ROS 容器中完成编译和两份数据集的 DDS 回放，详见[容器验收记录](docs/ros2-jazzy-migration-plan.md#本地-jazzy-容器验收)和[同机回放配置](docs/ros-builds.md#同机-fast-dds-回放)。
+Jazzy 默认使用 [Cyclone DDS](docs/ros-builds.md#默认中间件)，运行依赖为 `ros-jazzy-rmw-cyclonedds-cpp`。加载工作区后即可[同机回放](docs/ros-builds.md#同机-cyclone-dds-回放)，详见[容器验收记录](docs/ros2-jazzy-migration-plan.md#jazzy-默认使用-cyclone-dds)。
 新机器请先看[依赖检查与安装](docs/development.md)及[双版本构建](docs/ros-builds.md)。
 
 ### 2.2 PCL && Eigen && OpenCV

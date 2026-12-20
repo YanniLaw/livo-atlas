@@ -36,6 +36,9 @@ cmake --build "$Sophus_DIR" --target Sophus --parallel 1
 
 ### Livox 和回放工具
 
+Jazzy 默认使用 Cyclone DDS，依赖脚本包含 `ros-jazzy-rmw-cyclonedds-cpp`。
+编译后加载当前工作区即可选用默认实现，详见[中间件选择与检查](ros-builds.md#默认中间件)。
+
 Jazzy 接入需要 `livox_ros_driver2` 消息，即使传感器配置选择普通点云。按[官方驱动说明](https://github.com/Livox-SDK/livox_ros_driver2)在独立工作区构建 Jazzy 版本。先加载 `/opt/ros/jazzy/setup.bash`，再加载驱动工作区的 `install/setup.bash`。独立核心无需驱动。
 
 ROS 1 bag 转换使用独立的 Python 3.10+ 环境，固定 `rosbags==0.10.9`、`numpy==1.26.4`。输入为官方 Livox 消息目录与原始 bag。DDS 回放从加载过 Jazzy 和工作区的终端调用系统 Python，避免转换环境覆盖 ROS Python 包。见[转换和回放](ros-builds.md#将官方-ros1-bag-转为-rosbag2)。

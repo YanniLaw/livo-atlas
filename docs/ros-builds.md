@@ -100,7 +100,7 @@ OpenMP 和观测话题。 [Noetic 回放工具](../tools/run_baseline.py) · [Ja
 Jazzy 回放工具将 stderr 保存到 `node-stderr.log`，并与 `node.log` 一起读取统计记录。
 
 Jazzy 接入需要 rclcpp、sensor_msgs、nav_msgs、geometry_msgs、visualization_msgs、
-tf2、tf2_ros、rcl_interfaces、builtin_interfaces、cv_bridge、pcl_conversions，以及官方
+tf2、tf2_ros、rcl_interfaces、builtin_interfaces、cv_bridge、pcl_conversions、rmw_cyclonedds_cpp，以及官方
 [livox_ros_driver2](https://github.com/Livox-SDK/livox_ros_driver2)。先在独立工作区构建并 source
 该驱动的 Jazzy 安装环境。这里使用其消息接口；算法库不链接硬件 SDK。
 
@@ -152,6 +152,24 @@ nice -n 10 colcon build --packages-select livo_atlas --executor sequential \
 source install/setup.bash
 ```
 
+### 默认中间件
+
+加载工作区后默认使用 Eclipse Cyclone DDS。若安装脚本尚未运行，可用
+`sudo apt install ros-jazzy-rmw-cyclonedds-cpp` 安装运行依赖。
+在每个启动节点、驱动、ROS CLI 或回放工具的终端加载同一个工作区。
+可用以下命令检查实际加载的实现，默认应输出 `rmw_cyclonedds_cpp`。
+
+```bash
+python3 -c 'from rclpy.utilities import get_rmw_implementation_identifier as rmw; print(rmw())'
+```
+
+[工作区钩子](../cmake/ros2_middleware.sh)会保留已设置的非空 `RMW_IMPLEMENTATION`。
+如果终端曾指定其他实现，运行 `unset RMW_IMPLEMENTATION` 后重新加载 `install/setup.bash` 即可恢复默认值。
+切换中间件后，重新启动相关进程。如果 ROS CLI 仍在使用原来的守护进程，可运行 `ros2 daemon stop` 再查询。
+详见 [ROS 2 Jazzy 的 RMW 选择说明](https://github.com/ros2/ros2_documentation/blob/jazzy/source/How-To-Guides/Working-with-multiple-RMW-implementations.rst)。
+
+### 验证和启动
+
 在独立 CMake 工程中调用已安装的包时，使用 `project(my_node LANGUAGES C CXX)`。
 本次 Ubuntu 24.04 的 PCL 1.14 通过 VTK 引用了 `MPI::MPI_C`。仅启用 C++ 时，链接相关目标的工程会在 CMake 生成阶段失败。
 
@@ -183,7 +201,7 @@ launch 直接读取既有 `config/avia.yaml` 与 `config/camera_pinhole.yaml`，
 整数/浮点标定统一接受。普通配置先校验，话题先解析，随后才创建LivoSystem与输出文件。
 Noetic现在也会拒绝非法协方差/地图/预处理配置和非有限IMU；合法数据维持原结果。
 
-两端订阅队列的深度固定为 LiDAR 100、IMU 2000、图像 20。Jazzy 传感器订阅使用
+两端订阅队列的深度固定为 LiDAR 100、IMU 2000、图像 20。Jazzy 传感器订阅默认使用
 `best_effort` 和 `volatile`，可以接收 best-effort 或 reliable 发布器的数据。大图像在传输拥塞时可能丢帧，
 回放时可降低播放速率，并用节点的接收计数核对 bag。核心内的排队与同步上限由 `sensor_buffer` 设置。
 
@@ -220,8 +238,48 @@ Livox 类型名变为 `livox_ros_driver2/msg/CustomMsg`，ROS1 Header.seq 移除
 已转换数据核对话题类型、输入计数、载荷和时间戳后可复用。
 缺少存储插件时先检查 `ros-jazzy-rosbag2-storage-sqlite3` 或 `ros-jazzy-rosbag2-storage-mcap`。
 
+### 同机 Cyclone DDS 回放
+
+无需配置 Fast DDS 的 XML。先加载当前工作区，再从工作区根目录运行自动验收工具。
+工具启动节点，并在本次回放生成的参数中仅对启用的输入话题请求 `reliable`，与回放发布器匹配。
+
+```bash
+python3 src/livo-atlas/tools/run_ros2_baseline.py \
+  --bag Retail_Street.ros2 --output /path/to/new-validation-case \
+  --executable install/livo_atlas/lib/livo_atlas/fastlivo_mapping \
+  --duration 30 --rate 0.5
+```
+
+核对 `summary.json` 中的 `rmw`、`mapper_input_reliability`、`node_input_counts` 和 `input_serialized_payloads_exact`。
+原始订阅可能包含 CDR 尾部对齐字节。工具按每条录制消息的实际长度校验载荷，只允许补齐至 4 字节边界的全零后缀。
+额外字节数按话题记入 `input_cdr_padding_bytes`。校验保留原始消息末尾已有的零字节。
+
+手动回放时，在另一个已加载工作区的终端运行 `ros2 bag play Retail_Street.ros2 --clock --rate 0.5`。
+如果播放器提供可靠传输，可在传给 `backend_config` 的临时 YAML 副本顶层添加以下内容，然后用该副本启动节点。
+仅当发布器提供 `reliable` 时使用这些覆盖项，以免无法连接 `best_effort` 传感器。话题名应使用实际的完整名称。
+
+```yaml
+qos_overrides./livox/lidar.subscription.reliability: reliable
+qos_overrides./livox/imu.subscription.reliability: reliable
+qos_overrides./left_camera/image.subscription.reliability: reliable
+```
+
+`--save-products` 保存 PCD、图像和 COLMAP；`--default-threads` 检查默认并行配置。
+`--save-keyframes` 启用并保存独立关键帧数据集；Noetic 工具支持相同选项。
+`--save-submaps` 同时启用关键帧及子地图，退出时归档完整数据集；两端使用方式见[子地图说明](submap-dataset.md)。
+两端节点的 `publish.image_queue_size` 默认值均为 1。Jazzy 自动验收工具在没有显式值时使用 32，给大图像重传留出空间。
+两个回放工具均可用 `--image-queue-size` 覆盖，摘要记录生效深度。
+Jazzy 记录器订阅输出图像的队列深度至少为 20，并随显式发布深度增大。
+该历史仍然有界：应用发布返回成功不代表每个观察者都已收到，长时间阻塞仍可能淘汰旧样本。
+640×512 BGR的32张原始像素约30MiB，实际内存还包括序列化、接收队列和其他消息。
+默认值、两端节点启用方式及重读命令见[关键帧数据集](keyframe-dataset.md)。
+工具保留输入字节摘要、观察者与节点接收计数、轨迹、发布摘要、文件摘要及退出状态，
+失败返回非零。输出目录必须不存在。默认输出目录仍遵循 ROS_HOME/HOME，显式指定目录
+便于迁移和保存运行证据。
+
 ### 同机 Fast DDS 回放
 
+仅在需要显式切回 Fast DDS 时使用本节。
 在 Jazzy 的 `rmw_fastrtps_cpp` 下回放大图像时，先核对摘要中的 `node_input_counts`。
 即使观察端收齐所有消息，节点的 `best_effort` 订阅也可能发生传输丢帧。
 若日志中 `sensor_input sensor=image` 的 `transport_lost` 增长，可使用
@@ -232,34 +290,12 @@ Docker 验证时使用独立容器和 `--shm-size=1g`。加载 Jazzy、驱动和
 手动播放时，节点和播放器均应在启动前加载。使用自动脚本时，只需在运行脚本的终端加载。
 
 ```bash
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 export FASTRTPS_DEFAULT_PROFILES_FILE="$(ros2 pkg prefix --share livo_atlas)/config/fastdds_replay.xml"
 test -r "$FASTRTPS_DEFAULT_PROFILES_FILE"
 ```
 
 已有自定义 Fast DDS 配置时，先核对传输设置。结束本次回放后关闭测试终端，即可恢复原有环境。
-
-正常 ROS2 播放可在节点启动后运行 `ros2 bag play Retail_Street.ros2 --clock --rate 0.5`。
-自动验收工具会自行启动节点，通过 Jazzy 原生序列化发布接口进行 DDS 回放：
-
-```bash
-python3 src/livo-atlas/tools/run_ros2_baseline.py \
-  --bag Retail_Street.ros2 --output /path/to/new-validation-case \
-  --executable install/livo_atlas/lib/livo_atlas/fastlivo_mapping \
-  --duration 30 --rate 0.5
-```
-
-`--save-products` 保存 PCD、图像和 COLMAP；`--default-threads` 检查默认并行配置。
-`--save-keyframes` 启用并保存独立关键帧数据集；Noetic 工具支持相同选项。
-`--save-submaps` 同时启用关键帧及子地图，退出时归档完整数据集；两端使用方式见[子地图说明](submap-dataset.md)。
-两端共用 `publish.image_queue_size` 正整数参数，默认1，适合实时显示。
-需要完整记录时可显式配置32，或在两个回放工具中增加 `--image-queue-size 32`；工具摘要记录生效深度。
-Jazzy 记录器订阅输出图像的队列深度至少为 20，并随显式发布深度增大。
-该历史仍然有界：应用发布返回成功不代表每个观察者都已收到，长时间阻塞仍可能淘汰旧样本。
-640×512 BGR的32张原始像素约30MiB，实际内存还包括序列化、接收队列和其他消息。
-默认值、两端节点启用方式及重读命令见[关键帧数据集](keyframe-dataset.md)。
-工具保留输入字节摘要、观察者与节点接收计数、轨迹、发布摘要、文件摘要及退出状态，
-失败返回非零。输出目录必须不存在。默认输出目录仍遵循 ROS_HOME/HOME，显式指定目录
-便于迁移和保存运行证据。
 
 ## 数值复现范围
 
