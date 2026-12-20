@@ -25,7 +25,7 @@
   <depend>sensor_msgs</depend>
   <depend>visualization_msgs</depend>
   <depend>cv_bridge</depend>
-  <depend>image_transport</depend>
+  <depend condition="$ROS_VERSION == 1">image_transport</depend>
   <depend>libgoogle-glog-dev</depend>
   <build_depend>pkg-config</build_depend>
   <build_export_depend>pkg-config</build_export_depend>

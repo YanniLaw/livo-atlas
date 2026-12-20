@@ -11,6 +11,10 @@ add_test(NAME regression_tools_test COMMAND ${Python3_EXECUTABLE}
   -m unittest discover -s tests -p test_regression_tools.py)
 set_tests_properties(regression_tools_test PROPERTIES
   WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} TIMEOUT 60)
+add_test(NAME dependency_scripts_test COMMAND ${Python3_EXECUTABLE}
+  -m unittest discover -s tests -p test_dependency_scripts.py)
+set_tests_properties(dependency_scripts_test PROPERTIES
+  WORKING_DIRECTORY ${PROJECT_SOURCE_DIR} TIMEOUT 60)
 add_test(NAME shutdown_result_test COMMAND ${Python3_EXECUTABLE}
   -m unittest tests.test_shutdown_result)
 set_tests_properties(shutdown_result_test PROPERTIES
