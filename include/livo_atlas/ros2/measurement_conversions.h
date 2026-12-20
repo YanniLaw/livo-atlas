@@ -1,6 +1,7 @@
 #ifndef LIVO_ATLAS_ROS2_MEASUREMENT_CONVERSIONS_H_
 #define LIVO_ATLAS_ROS2_MEASUREMENT_CONVERSIONS_H_
 
+#include <builtin_interfaces/msg/time.hpp>
 #include <livox_ros_driver2/msg/custom_msg.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>

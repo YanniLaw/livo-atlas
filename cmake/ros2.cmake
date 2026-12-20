@@ -46,7 +46,7 @@ target_link_libraries(livo_atlas_ros2_node livo_atlas_core
 # The middleware loads its generated type support at runtime.
 add_dependencies(livo_atlas_ros2_node ${PROJECT_NAME})
 ament_target_dependencies(livo_atlas_ros2_node
-  rclcpp rcl_interfaces sensor_msgs nav_msgs geometry_msgs diagnostic_msgs
+  rclcpp rcl_interfaces builtin_interfaces sensor_msgs nav_msgs geometry_msgs diagnostic_msgs
   visualization_msgs tf2 tf2_ros cv_bridge pcl_conversions livox_ros_driver2)
 set_target_properties(livo_atlas_ros2_conversions
   livo_atlas_ros2_node PROPERTIES INSTALL_RPATH "$ORIGIN" INSTALL_RPATH_USE_LINK_PATH TRUE)

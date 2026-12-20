@@ -1,5 +1,6 @@
 #include "livo_atlas/ros2/gaussian_render_publisher.h"
 
+#include <builtin_interfaces/msg/time.hpp>
 #include <cstdint>
 #include <rclcpp/qos.hpp>
 #include <rclcpp/utilities.hpp>

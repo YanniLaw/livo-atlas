@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <rcl_interfaces/msg/parameter_descriptor.hpp>
 #include <rclcpp/node_interfaces/node_topics_interface.hpp>
 #include <stdexcept>
 #include <string>

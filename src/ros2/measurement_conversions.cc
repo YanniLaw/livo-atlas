@@ -1,6 +1,6 @@
 #include "livo_atlas/ros2/measurement_conversions.h"
 
-#include <cv_bridge/cv_bridge.h>
+#include <cv_bridge/cv_bridge.hpp>
 #include <pcl/common/io.h>
 #include <pcl_conversions/pcl_conversions.h>
 
