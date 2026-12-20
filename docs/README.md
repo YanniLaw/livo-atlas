@@ -1,5 +1,7 @@
 # livo-atlas 重构文档
 
+ROS 2 Jazzy 迁移的[设计方案](ros2-jazzy-migration-design.md)与[实施计划](ros2-jazzy-migration-plan.md)分别说明支持范围、本地迁移任务和服务器验收条件。计划中的 P1 编号仅用于本次迁移，与下方早期重构记录分开。
+
 按下面的顺序阅读、实施：
 
 1. [目标架构与阶段验收](superpowers/specs/2026-10-11-refactor-architecture-design.md)：重构范围、模块边界、迁移顺序及未来 SLAM/3DGS 接口。
