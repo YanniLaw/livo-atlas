@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(livo_atlas_admission_consumer LANGUAGES CXX)
+project(livo_atlas_admission_consumer LANGUAGES C CXX)
 
 option(USE_CATKIN "Consume catkin's flattened library exports" OFF)
 if(USE_CATKIN)

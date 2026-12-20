@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(installed_geometry_consumer LANGUAGES CXX)
+project(installed_geometry_consumer LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(LIVO_ATLAS_CONSUMER_ROS_VERSION "1" CACHE STRING "1=Noetic, 2=Jazzy")
 add_executable(geometry_consumer main.cc)

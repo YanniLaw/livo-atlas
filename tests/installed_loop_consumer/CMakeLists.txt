@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(livo_atlas_loop_consumer LANGUAGES CXX)
+project(livo_atlas_loop_consumer LANGUAGES C CXX)
 
 if(USE_CATKIN)
   find_package(catkin REQUIRED COMPONENTS livo_atlas)
