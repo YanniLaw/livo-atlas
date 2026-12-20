@@ -43,7 +43,7 @@ ROS1 和 ROS2 构建同样需要 GTSAM。使用独立前缀时，可在已配置
 # Noetic
 catkin_make -DGTSAM_DIR=/path/to/gtsam-install/lib/cmake/GTSAM
 
-# Humble
+# Jazzy
 colcon build --packages-select livo_atlas --cmake-args \
   -DGTSAM_DIR=/path/to/gtsam-install/lib/cmake/GTSAM
 ```

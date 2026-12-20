@@ -4,7 +4,7 @@
 
 跨电脑的构建、CTest、安装消费和可选 bag 回归入口见 [工程回归工具](docs/regression-tools.md)。
 
-当前提供普通 C++17 核心库、ROS1 Noetic 和 ROS2 Humble；两个 ROS 版本共用
+当前源码面向独立 C++17 核心库、ROS1 Noetic 和 ROS2 Jazzy。两个 ROS 版本共用
 `src/app/livo_main.cc` 入口、`LivoSystem` 处理流程和参数清单，接入层只负责
 各自的 ROS API。构建操作见
 [双版本说明](docs/ros-builds.md)，职责目录和旧头路径迁移见
@@ -69,8 +69,9 @@ The [**FAST-Calib**](https://github.com/hku-mars/FAST-Calib) toolkit is recommen
 
 ### 2.1 Ubuntu and ROS
 
-本分支已验证 Ubuntu 20.04 / ROS1 Noetic 与 Ubuntu 22.04 / ROS2 Humble。
-依赖和构建命令见 [双版本说明](docs/ros-builds.md)。
+开发平台为 Ubuntu 20.04 / ROS1 Noetic 与 Ubuntu 24.04 / ROS2 Jazzy。ROS2 仅接受 Jazzy。
+Jazzy 实机编译和 DDS 回放待验证，进度见[迁移计划](docs/ros2-jazzy-migration-plan.md)。
+新机器请先看[依赖检查与安装](docs/development.md)及[双版本构建](docs/ros-builds.md)。
 
 ### 2.2 PCL && Eigen && OpenCV
 
@@ -82,16 +83,8 @@ OpenCV>=4.2, Follow [Opencv Installation](http://opencv.org/).
 
 ### 2.3 Sophus
 
-Sophus Installation for the non-templated/double-only version.
-
-```bash
-git clone https://github.com/strasdat/Sophus.git
-cd Sophus
-git checkout a621ff
-mkdir build && cd build && cmake ..
-make
-sudo make install
-```
+Use the [pinned non-template Sophus build](docs/development.md#复现旧-sophus).
+Keep its build tree available and export `Sophus_DIR` before configuring.
 
 ### 2.4 livo-atlas core
 
@@ -101,24 +94,44 @@ for the current build entry points and supported dependencies.
 
 ## 3. Build
 
-For this refactored package, follow [core / Noetic builds](docs/core-build.md).
-In an existing Noetic workspace containing `src/livo-atlas`:
+Build from the workspace containing `src/livo-atlas`. Use separate workspaces for
+[Noetic](docs/ros-builds.md#noetic) and [Jazzy](docs/ros-builds.md#jazzy).
+For [standalone C++](docs/core-build.md), select `-DLIVO_ATLAS_ROS_VERSION=0`.
 
-```
+```bash
+# ROS 1
 source /opt/ros/noetic/setup.bash
-cd ~/livo-atlas_ws
-catkin_make -DCATKIN_BLACKLIST_PACKAGES="vikit_common;vikit_ros" -j1
+catkin_make --only-pkg-with-deps livo_atlas -j1 -DSophus_DIR="$Sophus_DIR"
 source devel/setup.bash
+```
+
+```bash
+# ROS 2, after building livox_ros_driver2 in its own workspace
+source /opt/ros/jazzy/setup.bash
+source /path/to/livox_driver_ws/install/setup.bash
+colcon build --packages-select livo_atlas --cmake-args -DSophus_DIR="$Sophus_DIR"
+source install/setup.bash
 ```
 
 ## 4. Run our examples
 
 Download FAST-LIVO2-Dataset from [Global-LVBA](https://github.com/xuankuzcr/Global-LVBA) Section IV.
 
-```
+Launch the node and play the dataset in separate terminals with the same workspace sourced.
+
+```bash
+# ROS 1
 roslaunch livo_atlas mapping_avia.launch
 rosbag play YOUR_DOWNLOADED.bag
 ```
+
+```bash
+# ROS 2, after converting the ROS 1 bag
+ros2 launch livo_atlas mapping_avia.launch.py use_sim_time:=true
+ros2 bag play Retail_Street.ros2 --clock --rate 0.5
+```
+
+See [bag conversion and replay](docs/ros-builds.md#将官方-ros1-bag-转为-rosbag2).
 
 
 ## 5. License

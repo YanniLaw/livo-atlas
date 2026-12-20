@@ -1,7 +1,7 @@
 # ROS1 基线与回归验证
 
-本文命令从包含 `src/livo-atlas`、`src/rpg_vikit` 和 `Retail_Street.bag` 的工作区根目录执行。
-所有路径根据当前目录生成，不依赖本机用户名。目标环境是 ROS1 Noetic；Humble 流程见 [ros-builds.md](ros-builds.md)。
+当前工作区只需 `src/livo-atlas` 和用于回放的 bag。当前源码快照和回归命令见[本地验证步骤](ros2-jazzy-migration-plan.md)。以下为早期重构的基线与历史复现命令。
+所有路径根据当前目录生成，不依赖本机用户名。目标环境是 ROS1 Noetic；Jazzy 流程见 [ros-builds.md](ros-builds.md)。
 
 ## 1. 准备环境和记录版本
 

@@ -12,7 +12,7 @@
 
 统一入口 tools/run_regression.py 使用已配置的 --sdk-build、--ros-build 路径，先构建再
 执行 CTest。ROS 构建从 CMakeCache 检查版本，并要求当前终端已 source 对应 Noetic 或
-Humble。不自动启动 Docker、切换 ROS 环境或猜测宿主路径。--ctest-regex 可以明确选择
+Jazzy。不自动启动 Docker、切换 ROS 环境或猜测宿主路径。--ctest-regex 可以明确选择
 子集；报告保留实际测试数。Noetic 的未注册 rostest/transport 程序不属于 CTest 覆盖。
 
 SDK 成功后安装到本次输出下的 stages/consumer/sdk-install，再构建并运行已有 installed_consumer，
@@ -58,8 +58,8 @@ tools/analyze_timing.py 独立分析 GLOG，标准库逐行读取并汇总次数
 ## 验收
 
 先测非固定大小/版本的基准、坏参数、资源上限和输入只读，再测零用例、CTest/GTest失败、
-缺少环境、回放失败和保留策略。最后运行实际 SDK、Noetic、Humble 测试、安装后消费、
-真实数据集基准与原生 Noetic 回放。Humble 完整 bag 回放留给后续步骤，不能用单元测试
+缺少环境、回放失败和保留策略。最后运行实际 SDK、Noetic、Jazzy 测试、安装后消费、
+真实数据集基准与原生 Noetic 回放。Jazzy 完整 bag 回放留给后续步骤，不能用单元测试
 结果替代。
 
 ## 在另一台电脑运行
@@ -75,7 +75,7 @@ cmake -S . -B build-core -DLIVO_ATLAS_ROS_VERSION=0 \
 python3 tools/run_regression.py --sdk-build build-core --jobs 2 \
   --output ../regression/sdk
 
-# 在已 source 的 Noetic 或 Humble 终端传入对应构建目录。
+# 在已 source 的 Noetic 或 Jazzy 终端传入对应构建目录。
 python3 tools/run_regression.py --ros-build /path/to/configured/build \
   --jobs 2 --output ../regression/ros
 
@@ -118,12 +118,14 @@ python3 tools/run_regression.py --replay ros1 \
   --loop-closure --semantic-output --stage-timing
 ```
 
-`--replay-args` 必须放最后，其余参数直接交给旧回放器。Humble 用 `--replay ros2`，
+`--replay-args` 必须放最后，其余参数直接交给旧回放器。Jazzy 用 `--replay ros2`，
 通过其 `--executable`、`--config`、`--camera` 等参数提供当前环境输入。
+两种回放均检查 `ROS_VERSION` 和 `ROS_DISTRO`。Jazzy 回放读取带元数据的 SQLite3 或 MCAP
+目录。节点内部序列使用 `ros2_baseline`，对外轨迹保持为 `replay/trajectory.tum`。
 回放目录由统一入口创建，不能指向既有数据。成功回放的检查工具必须与数据格式匹配。
 统一入口拒绝 `--legacy-output`，因为该模式可覆盖源码快照中的历史输出。
 `--gaussian-output` 必须位于本轮输出的 `replay/` 内。回环请求或回放摘要声明启用回环时，
-缺少归档也会失败并保留产物。Humble 的 stdout 和 GLOG stderr 分开读取，合并统计；
+缺少归档也会失败并保留产物。Jazzy 的 stdout 和 GLOG stderr 分开读取，合并统计；
 精简同时覆盖两端使用的 `node_output` 和 `node-output` 产品目录。
 
 日志分析也可单独运行，输出文件不可已存在：
@@ -546,7 +548,7 @@ TSan 验证关闭 OpenMP，测试入口仅限制预编译 OpenCV 的内部工作
 
 构建参数和依赖入口见上述实施计划与 [构建说明](core-build.md)。Noetic 需显式构建
 `all tests`；catkin 的缺省 `all` 不会重建全部 GTest，旧测试与新库混用不能算作回归。
-CMake 3.16 在构建目录中执行 CTest。Humble 测试需 source ROS 和外部消息包环境。
+CMake 3.16 在构建目录中执行 CTest。ROS 2 测试需加载对应的 ROS 和外部消息包环境。
 复制变化的验证源码后更新其时间戳，确保实际重编译；未改变的文件不重复触发构建。
 本轮保留了这些验证环境问题的初始失败现场及修正后的完整重跑记录。
 

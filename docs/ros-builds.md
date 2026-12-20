@@ -1,13 +1,14 @@
-# Noetic 与 Humble 使用说明
+# Noetic 与 Jazzy 使用说明
 
-同一份源码通过 `LIVO_ATLAS_ROS_VERSION=0|1|2` 选择独立核心、Noetic 或 Humble。
+同一份源码通过 `LIVO_ATLAS_ROS_VERSION=0|1|2` 选择独立核心、Noetic 或 Jazzy。
 默认从已 source 的 `ROS_VERSION` 推断；没有 ROS 环境时默认 1。显式 CMake 缓存参数优先。
-两套 ROS 使用各自的构建目录和依赖；已验证的平台是 Ubuntu20.04/Noetic 与
-Ubuntu22.04/Humble。跨系统需要重新编译。
+目标平台为 Ubuntu 20.04 / Noetic 和 Ubuntu 24.04 / Jazzy。模式 2 同时检查
+`ROS_VERSION=2` 与 `ROS_DISTRO=jazzy`。选择全新的工作区，避免复用其他发行版的缓存。
+Jazzy 编译、安装消费和原生 DDS 验收仍待完成，见[实施计划](ros2-jazzy-migration-plan.md)。
 
 算法库、相机、同步器、文件输出和运行调度共用；`src/core` 的公开 `LivoSystem`
 统一处理普通测量，`LoadLivoConfig` 统一参数键、默认值、标定装配和校验。
-`src/ros1` 与 `src/ros2` 各自只处理参数来源、消息转换、订阅/定时器与发布。
+`src/ros1` 与 `src/ros2` 各自处理参数来源、消息转换、订阅与发布。
 `include/livo_atlas/ros_common/` 声明两端共用的时间转换、消息构造和输入诊断，处理循环和诊断的实现在 `src/ros_common/`。
 核心安装与外部 CMake 消费见 [core-build.md](core-build.md)。
 
@@ -16,7 +17,7 @@ Ubuntu22.04/Humble。跨系统需要重新编译。
 选择 ROS 初始化、订阅和执行器。`cmake/node.cmake` 把共用节点实现编入选定的 ROS 节点库，
 可执行文件和节点测试链接同一个实现。共用入口创建一个 `app::LivoNode`，通过
 `Spin()` 和 `Finish()` 启停。节点直接持有订阅、发布器、`LivoSystem` 及可选的轨迹、几何和高斯输出。
-Noetic 使用 `AsyncSpinner`，Humble 使用 `MultiThreadedExecutor` 和独立传感器回调组。
+Noetic 使用 `AsyncSpinner`，Jazzy 使用 `MultiThreadedExecutor` 和独立传感器回调组。
 消息转换可并行，估计、传播和位姿提交在同一个处理线程串行执行。退出时，应用节点等待
 执行器及处理线程结束，再排空输入、封口系统并收尾各输出。
 两端默认使用 4 个执行器线程，可在 [backend.yaml](../config/backend.yaml) 中设置 `ros.executor_threads`。
@@ -83,7 +84,7 @@ LiDAR 预处理、同步、前端计算、关键帧写入、位姿提交、ROS �
 
 两端回放工具支持 `--stage-timing`，在摘要里输出 `stage_timing_seconds` 和 `sensor_buffer_peaks`。
 `timing_seconds` 保留 LIO 与 VIO 的前端耗时，支持历史日志。比较分位数时固定输入、构建类型、CPU 亲和性、
-OpenMP 和观测话题。 [Noetic 回放工具](../tools/run_baseline.py) · [Humble 回放工具](../tools/run_ros2_baseline.py)
+OpenMP 和观测话题。 [Noetic 回放工具](../tools/run_baseline.py) · [Jazzy 回放工具](../tools/run_ros2_baseline.py)
 
 两端的 `/path` 固定保留最近 2000 个已发布位姿，达到上限后按发布顺序淘汰最旧位姿。
 轨迹文件和版本化的 `/keyframe_path` 仍按各自的配置输出。回放摘要记录实际路径长度和序列化大小。
@@ -96,16 +97,15 @@ OpenMP 和观测话题。 [Noetic 回放工具](../tools/run_baseline.py) · [Hu
 各阶段报告记录相应实验使用的依赖版本。
 
 应用日志统一使用 glog，默认输出到 stderr。Noetic 回放工具将日志收进 `mapping.log`。
-Humble 回放工具将 stderr 保存到 `node-stderr.log`，并与 `node.log` 一起读取统计记录。
+Jazzy 回放工具将 stderr 保存到 `node-stderr.log`，并与 `node.log` 一起读取统计记录。
 
-Humble 接入需要 rclcpp、sensor_msgs、nav_msgs、geometry_msgs、visualization_msgs、
-tf2_ros、cv_bridge、pcl_conversions，以及官方
+Jazzy 接入需要 rclcpp、sensor_msgs、nav_msgs、geometry_msgs、visualization_msgs、
+tf2、tf2_ros、rcl_interfaces、builtin_interfaces、cv_bridge、pcl_conversions，以及官方
 [livox_ros_driver2](https://github.com/Livox-SDK/livox_ros_driver2)。先在独立工作区构建并 source
-该驱动的 Humble 安装环境。这里使用其消息接口；算法库不链接硬件 SDK。
+该驱动的 Jazzy 安装环境。这里使用其消息接口；算法库不链接硬件 SDK。
 
-本阶段在已有 Humble 容器里使用官方提交
-`21445540f0d100dc86a7e6df312dd70bbdb4afdf` 的精确消息定义建立包外消息夹具，
-运行了真实 DDS 回放。它验证消息与接入兼容性，物理驱动和硬件仍需实机联调。
+从新机器部署时，先按[开发环境说明](development.md)准备旧 Sophus，并检查系统包和 Livox 消息。
+驱动和硬件联调独立于离线 DDS 回放验证。
 `rpg_vikit` 不再是任何构建分支的依赖。
 
 ## Noetic
@@ -129,7 +129,7 @@ cmake -S src -B build -U GTSAM_DIR -U GTSAM_INCLUDE_DIR -U glog_DIR
 ```bash
 source /opt/ros/noetic/setup.bash
 catkin_make --only-pkg-with-deps livo_atlas \
-  -DLIVO_ATLAS_ROS_VERSION=1 -DCMAKE_BUILD_TYPE=Release -j1
+  -DLIVO_ATLAS_ROS_VERSION=1 -DCMAKE_BUILD_TYPE=Release -DSophus_DIR="$Sophus_DIR" -j1
 source devel/setup.bash
 roslaunch livo_atlas mapping_avia.launch rviz:=false
 ```
@@ -137,28 +137,27 @@ roslaunch livo_atlas mapping_avia.launch rviz:=false
 订阅、参数和活动发布话题沿用现有 Noetic 接口。已有 bag 验证流程见
 [validation.md](validation.md)。只构建 livo-atlas 不需要重建旁边保留的 vikit 源码。
 
-## Humble
+## Jazzy
 
-将这个包放入 Humble 工作区的 `src/livo-atlas`，在工作区根目录执行。
+将这个包放入 Jazzy 工作区的 `src/livo-atlas`，在工作区根目录执行。
 `/path/to/...` 替换为本机实际目录。
 
 ```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
 source /path/to/livox_driver_ws/install/setup.bash
 export CMAKE_BUILD_PARALLEL_LEVEL=1
 nice -n 10 colcon build --packages-select livo_atlas --executor sequential \
   --cmake-args -DLIVO_ATLAS_ROS_VERSION=2 -DCMAKE_BUILD_TYPE=Release \
-  -DSophus_DIR=/path/to/compatible-sophus-config -DBUILD_TESTING=ON
+  -DSophus_DIR="$Sophus_DIR" -DBUILD_TESTING=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 source install/setup.bash
 ```
 
 运行共用 C++ 测试和 DDS 测试：
 
 ```bash
-export ROS_DOMAIN_ID=74
-export ROS_LOCALHOST_ONLY=1
-OMP_THREAD_LIMIT=1 colcon test --packages-select livo_atlas --executor sequential \
-  --ctest-args --output-on-failure
+env -u ROS_LOCALHOST_ONLY ROS_DOMAIN_ID=74 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST \
+  OMP_THREAD_LIMIT=1 colcon test --packages-select livo_atlas --executor sequential \
+    --ctest-args --output-on-failure
 colcon test-result --verbose
 ```
 
@@ -177,11 +176,11 @@ launch 直接读取既有 `config/avia.yaml` 与 `config/camera_pinhole.yaml`，
 `extrin_calib.extrinsic_R`、`vio.patch_size`、`output.directory`。标定数组支持整数或浮点数。
 自定义参数在启动后只读；内建 `use_sim_time` 由 rclcpp 管理。
 
-两端配置均由公共清单读取。Noetic保留斜杠键和私有相机参数，Humble使用点号键；
+两端配置均由公共清单读取。Noetic保留斜杠键和私有相机参数，Jazzy使用点号键；
 整数/浮点标定统一接受。普通配置先校验，话题先解析，随后才创建LivoSystem与输出文件。
 Noetic现在也会拒绝非法协方差/地图/预处理配置和非有限IMU；合法数据维持原结果。
 
-两端订阅队列的深度固定为 LiDAR 100、IMU 2000、图像 20。Humble 传感器订阅使用
+两端订阅队列的深度固定为 LiDAR 100、IMU 2000、图像 20。Jazzy 传感器订阅使用
 `best_effort` 和 `volatile`，可以接收 best-effort 或 reliable 发布器的数据。大图像在传输拥塞时可能丢帧，
 回放时可降低播放速率，并用节点的接收计数核对 bag。核心内的排队与同步上限由 `sensor_buffer` 设置。
 
@@ -197,7 +196,7 @@ Noetic现在也会拒绝非法协方差/地图/预处理配置和非有限IMU；
 ## 将官方 ROS1 bag 转为 rosbag2
 
 迁移工具需要 Python3.10+ 和 `rosbags==0.10.9`，不属于节点或核心的运行依赖。
-可在独立 Python 环境安装；Humble 原生回放工具使用系统 ROS Python 环境。
+可在独立 Python 环境安装；Jazzy 原生回放工具使用系统 ROS Python 环境。
 
 ```bash
 python3 -m venv .venv-rosbags
@@ -210,10 +209,14 @@ python3 -m venv .venv-rosbags
 目前工具支持本工程官方 bag 的 Imu、Image、Livox CustomMsg 三类消息。
 Livox 类型名变为 `livox_ros_driver2/msg/CustomMsg`，ROS1 Header.seq 移除；
 传感器字段、整数时间戳和 bag 记录时间逐消息核验。目录中的 `conversion-summary.json`
-记录输入/输出摘要、固定工具版本和官方消息定义摘要。目标目录必须不存在。
+记录目标类型库 `ROS2_JAZZY`、输入/输出摘要、固定工具版本和官方消息定义摘要。目标目录必须不存在。
+
+转换工具继续生成 SQLite3。自动回放接受包含 `metadata.yaml` 的 SQLite3 和 MCAP 目录，
+预读和播放都通过 rosbag2 选择对应插件。已转换数据核对话题类型、输入计数、载荷和时间戳后可复用。
+缺少存储插件时先检查 `ros-jazzy-rosbag2-storage-sqlite3` 或 `ros-jazzy-rosbag2-storage-mcap`。
 
 正常 ROS2 播放可在节点启动后运行 `ros2 bag play Retail_Street.ros2 --clock --rate 0.5`。
-自动验收工具会自行启动节点，通过 Humble 原生序列化发布接口进行 DDS 回放：
+自动验收工具会自行启动节点，通过 Jazzy 原生序列化发布接口进行 DDS 回放：
 
 ```bash
 python3 src/livo-atlas/tools/run_ros2_baseline.py \
@@ -227,7 +230,7 @@ python3 src/livo-atlas/tools/run_ros2_baseline.py \
 `--save-submaps` 同时启用关键帧及子地图，退出时归档完整数据集；两端使用方式见[子地图说明](submap-dataset.md)。
 两端共用 `publish.image_queue_size` 正整数参数，默认1，适合实时显示。
 需要完整记录时可显式配置32，或在两个回放工具中增加 `--image-queue-size 32`；工具摘要记录生效深度。
-Humble 记录器订阅输出图像的队列深度至少为 20，并随显式发布深度增大。
+Jazzy 记录器订阅输出图像的队列深度至少为 20，并随显式发布深度增大。
 该历史仍然有界：应用发布返回成功不代表每个观察者都已收到，长时间阻塞仍可能淘汰旧样本。
 640×512 BGR的32张原始像素约30MiB，实际内存还包括序列化、接收队列和其他消息。
 默认值、两端节点启用方式及重读命令见[关键帧数据集](keyframe-dataset.md)。

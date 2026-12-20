@@ -12,7 +12,7 @@ Qt5 查看窗口通过 `gaussian_view/request`、`gaussian_view` 和 `gaussian_v
 建图开始前启动窗口。[Gaussian 启动参数](gaussian-online-free-camera.md#参数与消息) ·
 [轨迹启动参数](keyframe-trajectory.md#配置与构建)
 
-Noetic 与 Humble 使用同一入口。先加载对应 ROS 和工程环境。查看器与在线节点在
+Noetic 与 Jazzy 使用同一入口。先加载对应 ROS 和工程环境。查看器与在线节点在
 同一主机运行，Python 需要对应的 `rospy` 或 `rclpy`、生成的 `livo_atlas.msg`、
 PyQt5、NumPy 和 PyYAML。Ubuntu 提供 `python3-pyqt5` 软件包。
 
@@ -23,8 +23,8 @@ source /path/to/livo-atlas_ws/devel/setup.bash
 ```
 
 ```bash
-# Humble
-source /opt/ros/humble/setup.bash
+# Jazzy
+source /opt/ros/jazzy/setup.bash
 source /path/to/livo-atlas_ros2_ws/install/setup.bash
 ```
 
@@ -37,7 +37,7 @@ source /path/to/livo-atlas_ros2_ws/install/setup.bash
 
 `--focus-distance` 默认为 4 m，`--interval-ms` 默认为 250 ms。若节点采用更长的相机
 派发间隔，可相应提高客户端间隔。同一在线会话使用一个交互相机请求流。
-Humble 的 `/keyframe_trajectory` 使用 reliable、transient local，查看器晚启动时
+Jazzy 的 `/keyframe_trajectory` 使用 reliable、transient local，查看器晚启动时
 可收到节点留存的最新轨迹。相机请求、图像和过期通知话题使用 reliable、volatile。
 这些话题的深度均为 1。
 

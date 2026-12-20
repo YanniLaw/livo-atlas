@@ -62,7 +62,7 @@ ROS1 使用参数路径，例如 `/global_output/geometry/enabled`；ROS2 使用
 | `/geometry_map` | `livo_atlas/GeometryMap` | 版本、参数、来源区间及内嵌点云 |
 | `/global_map` | `sensor_msgs/PointCloud2` | 同次结果的标准显示云 |
 
-Noetic 使用 latch 和队列 1；Humble 使用 reliable、transient-local、深度 1。两条话题不是
+Noetic 使用 latch 和队列 1；Jazzy 使用 reliable、transient-local、深度 1。两条话题不是
 跨话题原子事务：需要点和来源严格配对时，应读取 `/geometry_map` 内的 `cloud`。
 点云固定为小端 `FLOAT32` 的 `x/y/z/intensity`，偏移 `0/4/8/12`，`point_step=16`。
 这是一种显示精度，不会回写原始观测。
@@ -133,6 +133,6 @@ python3 tools/run_ros2_baseline.py --bag /数据/Retail_Street.ros2 \
 
 工具将消息元数据、来源和 XYZI 保存到 `geometry-map.json`。这是验证用途的完整记录，
 长时间运行或高点数会占用较多观察进程内存和磁盘；它不是在线地图数据库。
-Humble 工具分别保存节点的 `node.log` 和 `node-stderr.log`，glog 的计时和诊断记录默认在
+Jazzy 工具分别保存节点的 `node.log` 和 `node-stderr.log`，glog 的计时和诊断记录默认在
 `node-stderr.log`。工具读取两份日志来汇总计时并检查退出状态。
 最终精确结果仍可从权威观测和位姿使用既有离线导出重建。

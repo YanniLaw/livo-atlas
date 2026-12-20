@@ -28,7 +28,7 @@ cmake --install /path/to/build
 公共头不包含 ROS、GTSAM 或 PCL registration 类型。静态工程库使用 `BUILD_SHARED_LIBS=OFF`；
 关闭 OpenMP 使用 `LIVO_ATLAS_USE_OPENMP=OFF`。
 安装消费示例见[测试工程](../tests/installed_admission_consumer/CMakeLists.txt)。
-Noetic 和 Humble 的工作空间准备见[双 ROS 构建](ros-builds.md)。
+Noetic 和 Jazzy 的工作空间准备见[双 ROS 构建](ros-builds.md)。
 
 ## 运行已结束的数据集
 

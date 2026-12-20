@@ -30,7 +30,7 @@ rosparam set /output/directory /absolute/path/to/new-run
 roslaunch livo_atlas mapping_avia.launch rviz:=false
 ```
 
-Humble 将 `config/avia.yaml` 复制为自己的配置文件，加入上述两组配置，仍使用原相机配置：
+Jazzy 将 `config/avia.yaml` 复制为自己的配置文件，加入上述两组配置，仍使用原相机配置：
 
 ```bash
 ros2 launch livo_atlas mapping_avia.launch.py \
@@ -39,7 +39,7 @@ ros2 launch livo_atlas mapping_avia.launch.py \
   output_directory:=/absolute/path/to/new-run
 ```
 
-Humble 直接传参数时使用点号键，例如 `-p submaps.enabled:=true`。
+Jazzy 直接传参数时使用点号键，例如 `-p submaps.enabled:=true`。
 普通 C++ 设置 `SystemOptions.keyframes.enabled=true` 和 `SystemOptions.submaps={true,20}`。
 原 config/launch 文件未加入新的默认保存行为。
 
@@ -52,9 +52,9 @@ OMP_THREAD_LIMIT=1 python3 src/livo-atlas/tools/run_baseline.py \
   --workspace "$PWD" --bag Retail_Street.bag \
   --output validation/my-submaps-noetic --duration 136 --rate 0.5 --save-submaps
 
-# Humble，先按 ros-builds.md 转换输入并构建。
+# Jazzy，先按 ros-builds.md 转换输入并构建。
 OMP_THREAD_LIMIT=1 python3 src/livo-atlas/tools/run_ros2_baseline.py \
-  --bag Retail_Street.ros2 --output validation/my-submaps-humble \
+  --bag Retail_Street.ros2 --output validation/my-submaps-jazzy \
   --executable install/livo_atlas/lib/livo_atlas/fastlivo_mapping \
   --duration 136 --rate 0.5 --save-submaps
 ```
@@ -126,7 +126,7 @@ XYZ/强度遵循关键帧契约，附带 normal/curvature 不作为已变换的�
 ```
 
 标准输出为 JSON，包含 submaps、frames、points、pose_version。成功返回 0，数据/版本错误返回 1，
-参数错误返回 2。只检查数据，不创建优化版本或改写资产。Humble 安装时工具位于包安装前缀的 bin 目录。
+参数错误返回 2。只检查数据，不创建优化版本或改写资产。Jazzy 安装时工具位于包安装前缀的 bin 目录。
 
 链接 `livo_atlas::io` 的普通 C++ 消费者可调用：
 

@@ -23,10 +23,10 @@ global_output:
   map_frame: map
 ```
 
-ROS1 使用对应的 `/global_output/enabled` 等参数；Humble 的共享参数名是
+ROS1 使用对应的 `/global_output/enabled` 等参数；Jazzy 的共享参数名是
 `global_output.enabled`、`global_output.publish_tf`、`global_output.map_frame`。
-现有 Humble launch 可通过 `config:=/absolute/avia.yaml` 读取同一嵌套 YAML。
-参数在启动时读取，Humble 以只读参数声明；更换配置后重新启动。
+现有 Jazzy launch 可通过 `config:=/absolute/avia.yaml` 读取同一嵌套 YAML。
+参数在启动时读取，Jazzy 以只读参数声明；更换配置后重新启动。
 
 默认 `enabled=false`，`publish_tf=true`，`map_frame=map`。
 开启要求关键帧存储和 online 子地图；没有 GTSAM 或没有开启回环时也可使用，
@@ -50,7 +50,7 @@ map_frame --map_from_odom--> camera_init --原始 body 位姿--> aft_mapped
 | `camera_init -> aft_mapped` | 原动态 TF | 保留原有发布分支、表示和数值 |
 
 不增加 body 的第二条 TF 父边。`publish_tf=false` 时只保留原始 TF，并继续发送 `/global_pose`。
-全局位姿队列为 1；Noetic 不 latch，Humble 为 reliable/volatile。
+全局位姿队列为 1；Noetic 不 latch，Jazzy 为 reliable/volatile。
 消息没有新增 twist、协方差或精确后端版本字段。
 
 原始点云、path、odometry 和 IMU propagation 继续使用原有坐标。
@@ -123,7 +123,7 @@ OMP_THREAD_LIMIT=1 nice -n 10 python3 tools/run_baseline.py \
 OMP_THREAD_LIMIT=1 nice -n 10 python3 tools/run_ros2_baseline.py \
   --bag /absolute/Retail_Street.ros2 \
   --executable /absolute/install/lib/livo_atlas/fastlivo_mapping \
-  --output /absolute/new_humble_run --duration 136 --rate 1 \
+  --output /absolute/new_jazzy_run --duration 136 --rate 1 \
   --cpu-affinity 0 --image-queue-size 32 --global-output
 ```
 

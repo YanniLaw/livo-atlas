@@ -1,7 +1,7 @@
 # 独立核心与 ROS 构建
 
 相机模型、图像基础操作、同步、预处理、前端、文件输出与运行调度均为普通
-C++17 库。`cmake/ros1.cmake` 和 `cmake/ros2.cmake` 分别加载 Noetic 与 Humble
+C++17 库。`cmake/ros1.cmake` 和 `cmake/ros2.cmake` 分别加载 Noetic 与 Jazzy
 接入库；公共 `cmake/node.cmake` 从同一个 `src/app/livo_main.cc` 创建节点。双版本操作见 [ros-builds.md](ros-builds.md)。
 `rpg_vikit` 不再是 livo-atlas 的构建或运行依赖；工作区里原有的依赖源码可以保留。
 
@@ -131,7 +131,7 @@ build-catkin-consumer/catkin_consumer
 该示例应在独立 CMake 工程中运行，以验证导出的库文件；它会拒绝借用原工程目标。
 各模式的实际验证范围见[本轮记录](p4-naming-validation.md)。
 
-`LIVO_ATLAS_ROS_VERSION=2` 提供 Humble 接入，要求已 source Humble 环境。
+`LIVO_ATLAS_ROS_VERSION=2` 提供 Jazzy 接入，要求已 source Jazzy 环境。
 其 ament 安装导出同一套 namespaced core target；mode 0 不需要 ROS。
 独立 SDK 提供关键帧、子地图、位姿版本、离线 COLMAP 导出及 GTSAM 回环试算和在线接纳。
 
@@ -204,7 +204,7 @@ VIO 阶段的时间字段则是处理后的记录时刻，阶段归属由更新�
 
 ## 源码组织与 include 迁移
 
-Noetic 与 Humble 的可执行文件都从 `src/app/livo_main.cc` 编译。公共
+Noetic 与 Jazzy 的可执行文件都从 `src/app/livo_main.cc` 编译。公共
 `cmake/node.cmake` 创建一次 `fastlivo_mapping`；目标私有宏
 `LIVO_ATLAS_ROS_VERSION=1|2` 只选择入口里的初始化、适配器、执行器与退出处理。
 mode0 提供普通库、离线数据集检查和COLMAP导出工具。`cmake/ros1.cmake` / `cmake/ros2.cmake` 保留各自接入库和包导出。
@@ -229,7 +229,7 @@ src/
 ├── gaussian/                        # Gaussian 地图与渲染
 ├── ros_common/                      # 共用的节点处理与消息辅助代码
 ├── ros1/                            # Noetic 订阅、发布与消息转换
-└── ros2/                            # Humble 订阅、发布与消息转换
+└── ros2/                            # Jazzy 订阅、发布与消息转换
 ```
 
 每个模块的头文件集中在 `include/livo_atlas/<模块>/`，实现集中在 `src/<模块>/`。例如，异步位姿图的声明位于 `include/livo_atlas/pose_graph/pose_graph.h`，实现位于 `src/pose_graph/pose_graph.cc`。源码构建可以包含全部声明，安装后的 SDK 提供 CMake 清单中的公开头。[目录与命名设计](superpowers/specs/2026-12-02-module-headers-and-loop-names-design.md)
@@ -263,7 +263,7 @@ SDK 已移除 `include/livo_atlas/backend/`。从旧版本升级时，按下表�
 处理线程调用 `ProcessSensors()` 推进分发和同步，通过 `HandleBackendReady()` 交付位姿图提交。
 退出时应用节点等待 ROS 回调和处理线程结束，排空可同步的输入，最后收尾系统和输出。
 
-从旧的 ROS 参数读取接口迁移时，把 `livo_atlas/ros1/node_options.h` 或 `livo_atlas/ros2/node_options.h` 的文件名改为 `livo_config.h`。在对应的 `livo_atlas::ros1` 或 `livo_atlas::ros2` 命名空间中用 `ReadLivoConfig(node)` 替代 `ReadNodeOptions(node).livo`。例如可以直接读取 `config.imu_topic` 和 `config.system`。外部工程链接相应的 `livo_atlas_ros1_node` 或 `livo_atlas_ros2_node` 库后重新编译。已有 YAML 可继续使用。[Noetic 接口](../include/livo_atlas/ros1/livo_config.h) · [Humble 接口](../include/livo_atlas/ros2/livo_config.h)
+从旧的 ROS 参数读取接口迁移时，把 `livo_atlas/ros1/node_options.h` 或 `livo_atlas/ros2/node_options.h` 的文件名改为 `livo_config.h`。在对应的 `livo_atlas::ros1` 或 `livo_atlas::ros2` 命名空间中用 `ReadLivoConfig(node)` 替代 `ReadNodeOptions(node).livo`。例如可以直接读取 `config.imu_topic` 和 `config.system`。外部工程链接相应的 `livo_atlas_ros1_node` 或 `livo_atlas_ros2_node` 库后重新编译。已有 YAML 可继续使用。[Noetic 接口](../include/livo_atlas/ros1/livo_config.h) · [Jazzy 接口](../include/livo_atlas/ros2/livo_config.h)
 
 两端的参数读取都调用 `LoadLivoConfig()`。外部 C++ 使用者升级时，按下表更新成员、类型及对应头文件，重新编译。YAML 和 ROS 参数键继续沿用原名。
 

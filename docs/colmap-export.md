@@ -21,7 +21,7 @@ install-sdk/bin/livo_atlas_export_colmap \
 ```
 
 输入应已正常停止写入，输出目录必须不存在。现有目录即使为空也拒绝覆盖。
-导出工具与两个数据集检查工具一起安装进 bin。Humble colcon 的安装路径为
+导出工具与两个数据集检查工具一起安装进 bin。Jazzy colcon 的安装路径为
 `install/livo_atlas/bin/livo_atlas_export_colmap`，普通 SDK 为自己的安装前缀/bin。
 两端使用同一工具源文件和普通接口；运行它不需要启动 ROS、COLMAP 或 CUDA。
 

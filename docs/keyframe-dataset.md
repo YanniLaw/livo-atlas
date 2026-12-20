@@ -1,6 +1,6 @@
 # 关键帧数据集
 
-P5-01 在共用 `LivoSystem` 中加入关键帧选择和存储。功能默认关闭，Noetic、Humble
+P5-01 在共用 `LivoSystem` 中加入关键帧选择和存储。功能默认关闭，Noetic、Jazzy
 和普通 C++ 接口使用同一实现。它提供后续后端与重建所需的数据基础；GTSAM、回环、
 全局地图融合和新的 COLMAP/3DGS 导出仍待实现。子地图分组与版本重建见
 [子地图说明](submap-dataset.md)。现有 `Frame`、`SubSparseMap` 继续用于视觉跟踪。
@@ -33,7 +33,7 @@ roslaunch livo_atlas mapping_avia.launch rviz:=false
 Noetic 参数使用斜杠，例如 `/keyframes/time_threshold`。原 launch 仍读取原有两份
 配置；也可将上面的组加入自己的 Avia 配置副本，通过现有配置流程加载。
 
-Humble 将 `config/avia.yaml` 复制为自己的配置文件，加入上述组并设 `enabled: true`：
+Jazzy 将 `config/avia.yaml` 复制为自己的配置文件，加入上述组并设 `enabled: true`：
 
 ```bash
 ros2 launch livo_atlas mapping_avia.launch.py \
@@ -42,7 +42,7 @@ ros2 launch livo_atlas mapping_avia.launch.py \
   output_directory:=/absolute/path/to/new-run
 ```
 
-直接向 Humble 可执行文件传参数时使用点号，如 `-p keyframes.enabled:=true`。
+直接向 Jazzy 可执行文件传参数时使用点号，如 `-p keyframes.enabled:=true`。
 普通 C++ 调用方设置 `SystemOptions::keyframes`，然后正常创建和驱动 `LivoSystem`。
 数据集固定保存到 `output.directory/keyframes`；已有该目录时拒绝启动，避免覆盖。
 在输出文件创建前检查阈值和已有数据集。
@@ -55,9 +55,9 @@ OMP_THREAD_LIMIT=1 python3 src/livo-atlas/tools/run_baseline.py \
   --workspace "$PWD" --bag Retail_Street.bag --output validation/my-p5-noetic \
   --duration 30 --rate 0.5 --save-keyframes
 
-# Humble，使用已转换的 bag 与实际安装的节点。
+# Jazzy，使用已转换的 bag 与实际安装的节点。
 OMP_THREAD_LIMIT=1 python3 src/livo-atlas/tools/run_ros2_baseline.py \
-  --bag Retail_Street.ros2 --output validation/my-p5-humble \
+  --bag Retail_Street.ros2 --output validation/my-p5-jazzy \
   --executable install/livo_atlas/lib/livo_atlas/fastlivo_mapping \
   --duration 30 --rate 0.5 --save-keyframes
 ```

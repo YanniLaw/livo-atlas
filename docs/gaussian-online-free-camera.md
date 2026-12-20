@@ -2,7 +2,7 @@
 
 虚拟相机可在 SLAM 回放期间查询当前高斯地图。冻结地图上的两块互补选取和此前的选块质量
 对照见[两块覆盖对照](gaussian-pair-coverage.md)。
-Noetic 和 Humble 共用鼠标交互查看器，可旋转、平移和缩放虚拟相机。[交互查看器](gaussian-interactive-viewer.md)
+Noetic 和 Jazzy 共用鼠标交互查看器，可旋转、平移和缩放虚拟相机。[交互查看器](gaussian-interactive-viewer.md)
 
 ## 参数与消息
 
@@ -30,7 +30,7 @@ gaussian:
 20,000 个高斯。
 
 `gaussian_view/expired` 上的 `livo_atlas/GaussianViewExpiry` 携带 `request_id` 和
-`pose_version`。Noetic 发布队列深度为 1，Humble 使用 reliable、volatile、深度为 1。
+`pose_version`。Noetic 发布队列深度为 1，Jazzy 使用 reliable、volatile、深度为 1。
 
 `latency_seconds` 从 mapper 接收请求计至接受回执，`worker_seconds` 还包含该作业的
 socket 收发。`render_seconds` 包含选中参数的读取、光栅化和 RGB 打包。显存字段为

@@ -17,6 +17,7 @@
 ```bash
 PKG="$PWD"
 SOPHUS_SRC="$HOME/.local/src/livo-sophus-a621ff2e"
+mkdir -p "$HOME/.local/src"
 git clone https://github.com/strasdat/Sophus.git "$SOPHUS_SRC"
 git -C "$SOPHUS_SRC" checkout --detach a621ff2e56c56c839a6c40418d42c3c254424b5c
 git -C "$SOPHUS_SRC" apply --check "$PKG/scripts/patches/sophus-a621ff2e.patch"
@@ -33,3 +34,49 @@ cmake --build "$Sophus_DIR" --target Sophus --parallel 1
 Jazzy 接入需要 `livox_ros_driver2` 消息，即使传感器配置选择普通点云。按[官方驱动说明](https://github.com/Livox-SDK/livox_ros_driver2)在独立工作区构建 Jazzy 版本。先加载 `/opt/ros/jazzy/setup.bash`，再加载驱动工作区的 `install/setup.bash`。独立核心无需驱动。
 
 ROS 1 bag 转换使用独立的 Python 3.10+ 环境，固定 `rosbags==0.10.9`、`numpy==1.26.4`。输入为官方 Livox 消息目录与原始 bag。DDS 回放从加载过 Jazzy 和工作区的终端调用系统 Python，避免转换环境覆盖 ROS Python 包。见[转换和回放](ros-builds.md#将官方-ros1-bag-转为-rosbag2)。
+
+## 检查与安装
+
+在已经安装目标 ROS 基础环境的 Ubuntu 上，从包根目录运行。为免串用前缀，每个新终端仅加载一个 ROS 版本。Noetic 使用 `source /opt/ros/noetic/setup.bash`。Jazzy 使用以下示例。
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source /path/to/livox_driver_ws/install/setup.bash
+export Sophus_DIR="$HOME/.local/src/livo-sophus-a621ff2e/build"
+bash scripts/check_dependencies.sh
+bash scripts/install_dependencies.sh --dry-run
+```
+
+检查脚本读取系统包状态、GTSAM 配置、旧 Sophus 路径和 Jazzy 的 Livox 消息目录。版本和文件检查只能用于预检。编译、链接和 DDS 回放分别验收，见[构建说明](ros-builds.md)。
+
+安装预览只列出缺项和可安装的包。准备好修改本机系统包时，执行 `bash scripts/install_dependencies.sh`。安装脚本仅在有缺失软件包且存在候选版本时调用 `apt-get install`。它不更新系统软件源，也不会下载 Sophus、构建硬件驱动或安装 CUDA。
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 检查通过、安装并复检通过，或成功生成预览 |
+| 1 | 仍有缺项、版本不符或安装失败 |
+| 2 | 参数错误，或当前系统与 ROS 版本不匹配 |
+
+首次部署若缺少 Eigen 等基础开发包，可先安装系统包，再按本文准备 Sophus 与 Livox，最后复检。共享机器没有安装权限时可让管理员准备系统包，或将用户构建的依赖前缀加入 `CMAKE_PREFIX_PATH`。检查脚本按 Ubuntu 软件包名检查通用依赖，手动安装时还需通过 CMake 配置确认实际解析结果。
+
+## 跨电脑开发
+
+1. 在目标机器创建单独工作区，把同一 Git 提交检出到 `src/livo-atlas`。用 `git rev-parse HEAD` 核对版本。仅在本地提交的修改不会随远程克隆自动出现。
+2. 使用 VSCode Remote SSH 打开服务器上的工作区根目录。从集成终端加载 Jazzy、Livox 和依赖路径，再编译工程。开发调试建议使用 `RelWithDebInfo`，内存紧张时限制构建并发。
+3. C/C++ 扩展的 `compileCommands` 指向工作区内的 `build/livo_atlas/compile_commands.json`。使用 clangd 时传入对应的 `--compile-commands-dir`。本地与远程各自使用本机生成的数据库。
+4. 数据集与结果放在源码树外。每次启动指定新的 `output_directory`，回归工具的 `--output` 同样需要新目录。保留提交号、构建元数据、输入摘要与 `summary.json` 便于跨机对照。
+
+从 Jazzy 工作区根目录执行以下开发构建。切换编译器或发行版时使用新构建目录。
+
+```bash
+export CMAKE_BUILD_PARALLEL_LEVEL=1
+colcon build --packages-select livo_atlas --cmake-args \
+  -DLIVO_ATLAS_ROS_VERSION=2 -DSophus_DIR="$Sophus_DIR" \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+  -DBUILD_TESTING=ON
+source install/setup.bash
+ros2 launch livo_atlas mapping_avia.launch.py use_sim_time:=true
+```
+
+独立核心选择 `-DLIVO_ATLAS_ROS_VERSION=0`，参见[普通 CMake 工程](core-build.md#普通-cmake-工程)。
+Noetic 使用[单独的 catkin 工作区](ros-builds.md#noetic)。Jazzy 当前为源码迁移版本，实机状态以[实施计划](ros2-jazzy-migration-plan.md)为准。

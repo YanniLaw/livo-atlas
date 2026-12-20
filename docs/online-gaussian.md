@@ -6,8 +6,7 @@
 [阶段验证记录](p6-03c2b-validation.md)。普通 C++ 核心保持与 ROS、torch、CUDA 分离。
 
 两个模式均使用同一个 `src/app/livo_main.cc` 和同一个 Python worker 入口。ROS1 Noetic
-与 ROS2 Humble 的区别仍在接入和参数表示；分别使用 `/` 和 `.` 分隔参数。实际 GPU
-覆盖在 Noetic 主机，Humble 验证构建、配置、安装消费及真实入口与受控 socket peer。
+与 ROS2 Jazzy 的区别仍在接入和参数表示；分别使用 `/` 和 `.` 分隔参数。旧版的 GPU 和 DDS 实测范围见各阶段记录。Jazzy 运行验证待完成。
 
 共享入口用 `SetOnlineSubmapDeltaCallback` 将观测交给 `OnlineGaussianMapper::ObserveDelta`。
 追加传入新关键帧的修正位姿和本轮成员修订，封存传入最后一次成员修订。派发训练或联合渲染时
@@ -38,10 +37,11 @@ catkin_make -j1 -DLIVO_ATLAS_ROS_VERSION=1 \
 source devel/setup.bash
 ```
 
-ROS2 Humble 使用现有工作空间和 `livox_ros_driver2` 环境，例如：
+ROS2 Jazzy 使用现有工作空间和 `livox_ros_driver2` 环境，例如：
 
 ```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
+source /path/to/livox_driver_ws/install/setup.bash
 colcon build --packages-select livo_atlas --parallel-workers 1 --cmake-args \
   -DLIVO_ATLAS_ROS_VERSION=2 \
   -DSophus_DIR=/path/to/Sophus/build
@@ -128,7 +128,7 @@ roslaunch livo_atlas mapping_avia.launch rviz:=false \
 程序在仿真时间暂停时仍使用墙钟轮询 worker。节点结束时先完成后端及其最后的位姿通知，
 再停止 Gaussian。
 
-## ROS2 Humble
+## ROS2 Jazzy
 
 ```bash
 ros2 launch livo_atlas mapping_avia.launch.py \

@@ -1,6 +1,6 @@
 # 版本化关键帧轨迹（C3b-01）
 
-同一份普通 C++ 轨迹可由 SDK、Noetic 和 Humble 消费。每个关键帧采用该版本自己的位姿，
+同一份普通 C++ 轨迹可由 SDK、Noetic 和 Jazzy 消费。每个关键帧采用该版本自己的位姿，
 优化提交后历史轨迹会重发。使用 [C3b 设计](superpowers/specs/2026-11-15-p6-02c3b-history-design.md)
 和[验收记录](p6-02c3b1-validation.md)了解范围和证据。几何地图显示留给 C3b-02。
 
@@ -26,15 +26,15 @@ global_output:
 ```
 
 轨迹默认关闭。开启时频率必须有限且在 `(0,10]` Hz，帧数预算在 `[1,100000]`。
-ROS1 参数如 `/global_output/trajectory/max_keyframes`；Humble 如
+ROS1 参数如 `/global_output/trajectory/max_keyframes`；Jazzy 如
 `global_output.trajectory.max_keyframes`，沿用启动时读取、重启后生效的方式。
 它需要全局输出、关键帧存储和 online 子地图；回环、GTSAM、几何体素构建各自独立。
 频率限制按上次消费者完成的 steady clock 计时；初始空状态和停止排空可绕过正常限频。
 
-Humble 在只用 CMake 安装的前缀中，执行消费者或回放工具前也要激活：
+Jazzy 在只用 CMake 安装的前缀中，执行消费者或回放工具前也要激活：
 
 ```bash
-source /opt/ros/humble/setup.bash
+source /opt/ros/jazzy/setup.bash
 source /absolute/livox_install/setup.bash
 source /absolute/livo_install/share/livo_atlas/local_setup.bash
 ```
@@ -49,7 +49,7 @@ source /absolute/livo_install/share/livo_atlas/local_setup.bash
 | `/keyframe_trajectory` | `livo_atlas/KeyframeTrajectory` | 有明确 producer、revision、位姿版本和前沿的完整结果 |
 | `/keyframe_path` | `nav_msgs/Path` | RViz 等标准工具显示同一组关键帧 |
 
-Noetic 为 latch、队列 1；Humble 为 reliable、transient_local、depth 1。
+Noetic 为 latch、队列 1；Jazzy 为 reliable、transient_local、depth 1。
 两个消息先构造完成再分别发送，跨话题不保证原子交付，也不承诺停止时最后一条必达。
 晚加入订阅者在发布器仍运行时可取得保留的最新状态。
 
@@ -129,7 +129,7 @@ OMP_THREAD_LIMIT=1 nice -n 10 python3 tools/run_baseline.py \
 OMP_THREAD_LIMIT=1 nice -n 10 python3 tools/run_ros2_baseline.py \
   --bag /absolute/Retail_Street.ros2 \
   --executable /absolute/install/lib/livo_atlas/fastlivo_mapping \
-  --output /absolute/new_humble_run --duration 136 --rate 1 \
+  --output /absolute/new_jazzy_run --duration 136 --rate 1 \
   --cpu-affinity 0 --image-queue-size 32 --keyframe-trajectory
 ```
 

@@ -21,7 +21,7 @@ nice -n 10 cmake --build /path/to/build -- -j1
 cmake --install /path/to/build
 ```
 
-可追加 `-DBUILD_SHARED_LIBS=OFF` 验证静态工程库。Noetic 和 Humble 节点启动时通过
+可追加 `-DBUILD_SHARED_LIBS=OFF` 验证静态工程库。Noetic 和 Jazzy 节点启动时通过
 `loop_closure.enabled` 启用在线检测。[双 ROS 说明](ros-builds.md)
 
 ## 验证已结束的数据集
